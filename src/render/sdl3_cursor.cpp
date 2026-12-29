@@ -46,8 +46,9 @@ void sdl3_cursor::apply() {
     before_ = SDL_GetCursor();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
   }
-  if (image.visible == hidden_) {
-    hidden_ = !image.visible;
+  // A cursor in the picture replaces the window's.
+  if (const bool hide = image.mode == cursor_mode::none || image.in_picture(); hide != hidden_) {
+    hidden_ = hide;
     if (hidden_)
       SDL_HideCursor();
     else

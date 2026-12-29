@@ -734,12 +734,14 @@ class _Cursor:
         return _genie.manager('cursor').cursor()
 
     @property
-    def visible(self):
-        return _genie.manager('cursor').visible()
+    def mode(self):
+        """Who draws the cursor: 'None' (there is none), 'System' or 'Sprite'
+        (the engine, into the picture, so post effects change it too)."""
+        return _genie.manager('cursor').mode()
 
-    @visible.setter
-    def visible(self, value):
-        _genie.manager('cursor').set_visible(bool(value))
+    @mode.setter
+    def mode(self, value):
+        _genie.manager('cursor').set_mode(str(value))
 
 cursor = _Cursor()
 

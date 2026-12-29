@@ -1396,17 +1396,22 @@ class Pointer(Behaviour):
     def on_start(self):
         genie.cursor.set('cursors/hand.cursor')
         self.path = genie.cursor.path
-        genie.cursor.visible = False
-        self.shown = genie.cursor.visible
+        genie.cursor.mode = 'Sprite'
+        self.mode = genie.cursor.mode
+        try:
+            genie.cursor.mode = 'Bent'
+        except Exception:
+            self.refused = True
     def on_tick(self, dt):
-        genie.cursor.visible = True
+        genie.cursor.mode = 'None'
 )");
   auto obj = add_object("Pointer", 0, 0, {"scripts/pointer.py"});
   frames(1);
   EXPECT_EQ(var<std::string>(*obj, "path"), "cursors/hand.cursor");
-  EXPECT_FALSE(var<bool>(*obj, "shown"));
+  EXPECT_EQ(var<std::string>(*obj, "mode"), "Sprite");
+  EXPECT_TRUE(var<bool>(*obj, "refused"));
   EXPECT_EQ(cursor_->cursor(), "cursors/hand.cursor");
-  EXPECT_TRUE(cursor_->visible());
+  EXPECT_EQ(cursor_->mode(), genie::cursor_mode::none);
 }
 
 // find_path()'s point array is readable from scripts and survives send().

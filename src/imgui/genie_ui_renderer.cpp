@@ -15,7 +15,6 @@
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
-#include "src/input/cursor_manager.hpp"
 #include "src/imgui/render_settings.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/input/input_manager.hpp"
@@ -563,20 +562,6 @@ void composite_image(
   }
 }
 
-/// The game's mouse cursor (spec/12_input "Mouse cursors"), while the pointer
-/// is over the game: anywhere in the player's window, else over the picture.
-void show_game_cursor(viewport_frame& f) {
-  const context& gs = f.gs;
-  if (!gs.cursor_manager || gs.simulation_now() == context::simulation_state::stopped)
-    return;
-  // Also while a button is held, which makes the view the active item.
-  constexpr ImGuiHoveredFlags kFlags = ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
-  if (!(gs.owns_window ? ImGui::IsWindowHovered(kFlags) : ImGui::IsItemHovered(kFlags)))
-    return;
-  if (const cursor_image image = gs.cursor_manager->image(); image.custom())
-    f.gpu.show_cursor(image);
-}
-
 /// The grid, gizmos and editor tools over the composite, drawn on the window
 /// draw list (see their own doc comments), and the pointer's events.
 void draw_view_overlays(viewport_frame& f, const wish::ui_element& node, key_t scene_key, const view_2d& screen_view) {
@@ -604,8 +589,8 @@ void draw_view_overlays(viewport_frame& f, const wish::ui_element& node, key_t s
   // Not marked when nothing of it shows (a tab behind another).
   if (active_view && ImGui::IsItemVisible())
     f.gpu.mark_view_region(game_view ? captured_view::game : captured_view::scene, window_region(screen_view));
-  if (game_view)
-    show_game_cursor(f);
+  if (f.cursor)
+    f.gpu.show_cursor(*f.cursor);
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && gs.editor_manager && active_view) {
     // Publish what the Scene view shows so an agent can resolve "here"
@@ -797,6 +782,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   f.enter(perf::system_id::geometry_build);
   f.lights = collect_frame_lights(*gpu, *sc, lights_of(f));
   build_scene_geometry(f);
+  find_game_cursor(f);
+  draw_game_cursor(f);
   const viewport_images images = run_viewport_passes(f);
 
   // Offscreen capture (render_scene_offscreen()): read the final image back

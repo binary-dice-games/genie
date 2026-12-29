@@ -775,6 +775,7 @@ add_library(genie_core STATIC
   imgui/frame_lights.hpp
   imgui/frame_lights.cpp
   imgui/scene_geometry.cpp
+  imgui/game_cursor.cpp
   imgui/viewport_passes.cpp
   imgui/viewport_common.hpp
   imgui/viewport_common.cpp

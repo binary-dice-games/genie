@@ -325,14 +325,25 @@ which are explicit. An injected action skips deadzones and clamping.
 What the pointer looks like over the game ([docs/cursors.md](../../docs/cursors.md)).
 `cursor_manager` (`"__GenieCursorManager"`, `context::cursor_manager`, Python's
 `genie.cursor`) keeps the chosen `.cursor` asset (`cursor_asset`,
-[../03_assets/DESIGN.md](../03_assets/DESIGN.md)), whether the cursor shows, and
-when its animation started. It is thread-safe and knows nothing about windows:
+[../03_assets/DESIGN.md](../03_assets/DESIGN.md)), who draws it (`cursor_mode`:
+`none`, `system` or `sprite`; the project's `"cursor.mode"` until the game sets
+one), and when its animation started. It is thread-safe and knows nothing about windows:
 `image(now)` answers which picture to show.
 
 - **The game view asks, the renderer applies.** Drawing a game view that the
   pointer is over calls `deferred_capable_renderer::show_cursor()`; a frame
   without the call shows the usual cursor. So the editor's own panels keep
   theirs, and no state has to be undone when the pointer leaves.
+- **A sprite cursor is geometry** (`src/imgui/game_cursor.cpp`): one unlit quad
+  after the last layer, so the camera's whole chain applies to it. That is what
+  keeps the mouse right under an effect that moves the picture: the cursor and
+  what it points at move together, and input stays in the unmoved picture's
+  coordinates. The alternative, effects that declare how they move a point, would
+  need the warp written twice per effect and composed over the chain; only touch
+  would gain from it. Overlay layers (spec/34 3.9) are laid over the chain's
+  result, so when one of their quads reaches under the cursor, the cursor goes to
+  their list instead of vanishing behind them. The window's own cursor is hidden
+  meanwhile (`cursor_image::in_picture()`).
 - **`sdl3_cursor`** (`src/render/sdl3_cursor.hpp`), shared by both renderers,
   makes one `SDL_Cursor` per frame when first shown. While the game's cursor
   shows, `ImGuiConfigFlags_NoMouseCursorChange` keeps Dear ImGui's backend from
@@ -342,7 +353,7 @@ when its animation started. It is thread-safe and knows nothing about windows:
   works on every platform.
 - **Real time, not game time**: a cursor belongs to the player, so a paused
   game does not freeze it.
-- The cursor stays across scenes; Stop in the editor resets it.
+- The cursor and its mode stay across scenes; Stop in the editor resets them.
 
 ## Wiring
 

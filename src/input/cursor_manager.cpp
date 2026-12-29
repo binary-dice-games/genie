@@ -3,11 +3,29 @@
 #include "src/input/cursor_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/config/config.hpp"
 #include "src/scripting/script_attributes.hpp"
+
+#include <stdexcept>
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+std::optional<cursor_mode> parse_cursor_mode(std::string_view name) {
+  for (const cursor_mode mode : {cursor_mode::none, cursor_mode::system, cursor_mode::sprite})
+    if (name == to_string(mode))
+      return mode;
+  return std::nullopt;
+}
+
+const char* to_string(cursor_mode mode) {
+  switch (mode) {
+    case cursor_mode::none: return "None";
+    case cursor_mode::sprite: return "Sprite";
+    default: return "System";
+  }
+}
 
 cursor_manager_ptr cursor_manager::instantiate(std::shared_ptr<asset_manager> assets) {
   auto mgr = std::make_shared<cursor_manager>(dynamic::instantiate("genie"_key, "__GenieCursorManager"_key));
@@ -45,22 +63,28 @@ std::string cursor_manager::cursor() const {
   return path_;
 }
 
-void cursor_manager::set_visible(bool visible) {
+void cursor_manager::set_mode(cursor_mode mode) {
   std::lock_guard lock(mtx_);
-  visible_ = visible;
+  mode_ = mode;
 }
 
-bool cursor_manager::visible() const {
-  std::lock_guard lock(mtx_);
-  return visible_;
+cursor_mode cursor_manager::mode() const {
+  {
+    std::lock_guard lock(mtx_);
+    if (mode_)
+      return *mode_;
+  }
+  return parse_cursor_mode(config::get_as<std::string>("cursor.mode", "System")).value_or(cursor_mode::system);
 }
 
 void cursor_manager::reset() {
   reset_cursor();
-  set_visible(true);
+  std::lock_guard lock(mtx_);
+  mode_.reset();
 }
 
 cursor_image cursor_manager::image(clock::time_point now) {
+  const cursor_mode shown_mode = mode();
   std::lock_guard lock(mtx_);
   if (asset_) {
     // Read every frame: a rebaked cursor replaces the asset's content.
@@ -73,7 +97,7 @@ cursor_image cursor_manager::image(clock::time_point now) {
   }
   cursor_image out;
   out.data = shown_;
-  out.visible = visible_;
+  out.mode = shown_mode;
   if (shown_)
     out.frame = shown_->frame_at(waiting_ ? 0.0 : std::chrono::duration<double>(now - started_).count());
   return out;
@@ -98,22 +122,26 @@ void register_cursor_manager() {
              },
           attr<DisplayName>("cursor"), attr<Scriptable>(),
           attr<Description>("Path of the cursor in use, empty for the system's.")});
-  proto->addMethod("set_visible"_rkey,
+  proto->addMethod("set_mode"_rkey,
       method{[self_of](dynamic& self, const dynamic& p) -> dynamic {
-               self_of(self).set_visible(p.get_as<bool>("visible"_key, true));
+               const auto name = p.get_as<std::string>("mode"_key, std::string{});
+               const auto mode = parse_cursor_mode(name);
+               if (!mode)
+                 throw std::runtime_error("cursor mode \"" + name + "\": expected None, System or Sprite");
+               self_of(self).set_mode(*mode);
                return dynamic{};
              },
-          attr<DisplayName>("set_visible"), attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"visible:bool"}),
-          attr<Description>("Hide or show the mouse cursor over the game. Params: \"visible\" (bool).")});
-  proto->addMethod("visible"_rkey,
+          attr<DisplayName>("set_mode"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{"mode:str"}),
+          attr<Description>("Choose who draws the mouse cursor over the game. Params: \"mode\" (string): \"None\", "
+                            "\"System\" (the operating system) or \"Sprite\" (the engine, into the picture).")});
+  proto->addMethod("mode"_rkey,
       method{[self_of](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;
-               result["value"_key] = self_of(self).visible();
+               result["value"_key] = std::string{to_string(self_of(self).mode())};
                return result;
              },
-          attr<DisplayName>("visible"), attr<Scriptable>(),
-          attr<Description>("Whether the mouse cursor shows over the game.")});
+          attr<DisplayName>("mode"), attr<Scriptable>(),
+          attr<Description>("Who draws the mouse cursor: \"None\", \"System\" or \"Sprite\".")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Cursor Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("The mouse cursor the game shows (spec/12_input, \"Mouse cursors\")."));

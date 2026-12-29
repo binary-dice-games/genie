@@ -35,7 +35,7 @@ import genie
 
 genie.cursor.set('cursors/wait.cursor')
 genie.cursor.path               # 'cursors/wait.cursor'; '' is the system's
-genie.cursor.visible = False    # no cursor at all
+genie.cursor.mode = 'Sprite'    # who draws it (below)
 genie.cursor.reset()            # the system's cursor
 ```
 
@@ -48,7 +48,7 @@ In C++ the same is in the session's `cursor_manager`:
 
 ```cpp
 ctx.cursor_manager->set_cursor("cursors/wait.cursor");
-ctx.cursor_manager->set_visible(false);
+ctx.cursor_manager->set_mode(genie::cursor_mode::sprite);
 ctx.cursor_manager->reset_cursor();
 ```
 
@@ -56,7 +56,36 @@ The game's cursor shows only over the game: the whole window of the player,
 and the Game panel while playing in the editor, where Stop brings the system's
 cursor back.
 
-Screenshots do not show the cursor: the system draws it, not the game.
+## Who draws it
 
-The chess example uses three: an arrow, a hand over what can be clicked and an
-animated hourglass (`examples/chess/assets/scripts/chess/pointer.py`).
+| `genie.cursor.mode` | |
+|---|---|
+| `'None'` | There is no cursor, e.g. while a gamepad plays. |
+| `'System'` | The operating system draws it over the finished picture. The default: it follows the mouse without delay, however slow the game. |
+| `'Sprite'` | The engine draws the `.cursor` asset into the picture, before the camera's post effects. |
+
+A project starts in the mode of its `genie.project`, and Stop goes back to it:
+
+```json
+"settings": {"cursor": {"mode": "Sprite"}}
+```
+
+**Use `Sprite` with an effect that moves the picture**, such as a CRT's curved
+glass or a wave. The effect moves the cursor as it moves the button under it, so
+what the cursor points at is what a click hits; the system's cursor would be off
+by as much as the picture is bent. Good to know:
+
+- It has the size the system would give it, also with an internal resolution,
+  and is not lit. Every effect and the camera's tint change it.
+- It moves once per frame, so a slow game has a slow cursor.
+- Without a `.cursor` asset there is no picture to draw, and the system's cursor
+  shows.
+- Over something on a layer with **After Post-Processing**, which effects do not
+  move, it is drawn after them too, so it is never behind the HUD.
+- A finger on a touch screen has no cursor and touches the picture as shown: under a
+  bent picture, touches near the edges are a little off.
+- Screenshots show it. They do not show the system's.
+
+The chess example uses three cursors, an arrow, a hand over what can be clicked
+and an animated hourglass, drawn as sprites under its curved screen
+(`examples/chess/assets/scripts/chess/pointer.py`).

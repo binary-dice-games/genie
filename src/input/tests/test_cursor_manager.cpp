@@ -3,6 +3,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/config/config.hpp"
 #include "src/input/cursor_manager.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -81,11 +82,32 @@ TEST_F(CursorManagerTest, AMissingFileKeepsShowingTheLastCursor) {
   EXPECT_THROW(cursors_->set_cursor("../none.cursor"), std::runtime_error);
 }
 
-TEST_F(CursorManagerTest, HiddenIsKeptApartFromTheCursor) {
-  cursors_->set_visible(false);
+TEST_F(CursorManagerTest, TheModeIsKeptApartFromTheCursor) {
+  cursors_->set_mode(genie::cursor_mode::none);
   EXPECT_TRUE(cursors_->image(now_).custom());
   set("hand.cursor");
-  EXPECT_FALSE(cursors_->image(now_).visible);
-  cursors_->reset();
+  EXPECT_EQ(cursors_->image(now_).mode, genie::cursor_mode::none);
+  cursors_->set_mode(genie::cursor_mode::sprite);
+  EXPECT_TRUE(cursors_->image(now_).in_picture());
+  cursors_->reset_cursor(); // no picture to draw: the system's shows
+  EXPECT_FALSE(cursors_->image(now_).in_picture());
   EXPECT_FALSE(cursors_->image(now_).custom());
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::sprite);
+}
+
+TEST_F(CursorManagerTest, TheProjectChoosesTheModeAGameStartsWith) {
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::system);
+  const auto project = [](const char* mode) {
+    genie::config::load_layers({bdg::bison::extensions::from_json(
+        std::string{R"({"cursor": {"mode": ")"} + mode + R"("}})")});
+  };
+  project("Sprite");
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::sprite);
+  cursors_->set_mode(genie::cursor_mode::none);
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::none);
+  cursors_->reset();
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::sprite);
+  project("Bent"); // no such mode
+  EXPECT_EQ(cursors_->mode(), genie::cursor_mode::system);
+  genie::config::load_layers({});
 }

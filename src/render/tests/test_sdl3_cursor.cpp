@@ -73,9 +73,20 @@ TEST_F(Sdl3CursorTest, AFrameWithoutARequestGivesTheCursorBack) {
 }
 
 TEST_F(Sdl3CursorTest, HiddenCursorShowsAgainOutsideTheGame) {
-  frame({nullptr, 0, false});
+  frame({nullptr, 0, genie::cursor_mode::none});
   EXPECT_FALSE(SDL_CursorVisible());
   cursor_.apply();
+  EXPECT_TRUE(SDL_CursorVisible());
+  EXPECT_EQ(SDL_GetCursor(), system_);
+}
+
+TEST_F(Sdl3CursorTest, ACursorInThePictureHidesTheWindows) {
+  const auto hand = data(1);
+  frame({hand, 0, genie::cursor_mode::sprite});
+  EXPECT_FALSE(SDL_CursorVisible());
+  EXPECT_NE(frame({hand, 0, genie::cursor_mode::system}), system_);
+  EXPECT_TRUE(SDL_CursorVisible());
+  frame({nullptr, 0, genie::cursor_mode::sprite}); // nothing to draw
   EXPECT_TRUE(SDL_CursorVisible());
   EXPECT_EQ(SDL_GetCursor(), system_);
 }

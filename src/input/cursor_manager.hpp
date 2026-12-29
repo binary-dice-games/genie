@@ -5,8 +5,9 @@
  *        as "__GenieCursorManager" (spec/12_input/DESIGN.md "Mouse cursors").
  *
  * The game picks a `.cursor` asset (`genie.cursor.set()` in a script,
- * set_cursor() in C++); the renderer reads image() every frame and gives it
- * to the window while the pointer is over the game view.
+ * set_cursor() in C++) and who draws it (cursor_mode). The renderer reads
+ * image() every frame and, while the pointer is over the game view, gives it to
+ * the window or draws it into the picture.
  *
  * Thread-safe: every method may be called from any thread.
  */
@@ -18,7 +19,9 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace bdg::genie {
 
@@ -26,16 +29,34 @@ class asset_manager;
 class cursor_manager;
 using cursor_manager_ptr = std::shared_ptr<cursor_manager>;
 
+/// @brief Who draws the mouse cursor over the game.
+enum class cursor_mode : uint8_t {
+  none,   ///< Nobody: there is no cursor.
+  system, ///< The operating system, over the finished picture.
+  /// The engine, into the picture before its post effects, which change the
+  /// cursor like everything else.
+  sprite,
+};
+
+/// @brief The mode called @p name: "None", "System" or "Sprite".
+std::optional<cursor_mode> parse_cursor_mode(std::string_view name);
+const char* to_string(cursor_mode mode);
+
 /// @brief What the pointer looks like in one frame.
 struct cursor_image {
   /// The cursor's pictures; null: the system's cursor.
   std::shared_ptr<const baked::cursor_data> data;
-  size_t frame = 0;    ///< Index in `data->frames`.
-  bool visible = true; ///< False: no cursor at all.
+  size_t frame = 0; ///< Index in `data->frames`.
+  cursor_mode mode = cursor_mode::system;
 
   /// @brief Whether the window must differ from its usual cursor.
   bool custom() const {
-    return data != nullptr || !visible;
+    return data != nullptr || mode == cursor_mode::none;
+  }
+  /// @brief Whether the engine draws it. Without pictures there is nothing to
+  ///        draw, and the system's cursor shows.
+  bool in_picture() const {
+    return data != nullptr && mode == cursor_mode::sprite;
   }
 };
 
@@ -64,12 +85,14 @@ class cursor_manager : public bison::dynamic {
   /// @brief The path given to set_cursor(), empty for the system's cursor.
   std::string cursor() const;
 
-  /// @brief Hide or show the cursor over the game, e.g. while a gamepad
-  ///        plays. Kept apart from which cursor it is.
-  void set_visible(bool visible);
-  bool visible() const;
+  /// @brief Choose who draws the cursor; kept apart from which cursor it is.
+  void set_mode(cursor_mode mode);
+  /// @brief The mode in use: set_mode()'s, else the project's `"cursor.mode"`
+  ///        setting, else `system`.
+  cursor_mode mode() const;
 
-  /// @brief The system's cursor, visible: what a new game starts with.
+  /// @brief The system's cursor in the project's mode: what a new game starts
+  ///        with.
   void reset();
 
   /// @brief The cursor to show at @p now. Called every frame by the renderer.
@@ -83,7 +106,7 @@ class cursor_manager : public bison::dynamic {
   std::shared_ptr<const baked::cursor_data> shown_; ///< stays while asset_ loads
   clock::time_point started_{};
   bool waiting_ = false; ///< asset_ was not shown yet
-  bool visible_ = true;
+  std::optional<cursor_mode> mode_; ///< Empty: the project's.
 };
 
 /// @brief Register "__GenieCursorManager" and its script methods. Safe to

@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_file.hpp"
 #include "src/input/cursor_manager.hpp"
 #include "src/imgui/sight_pass.hpp"
 #include "src/render/text_layout.hpp"
@@ -2924,7 +2925,7 @@ TEST_F(RenderViewportDeferredTest, GameCursorShowsOnlyOverARunningGameView) {
   sa.start();
   genie::context* gs = sa.ctx;
   ASSERT_NE(build_particle_scene(*gs, 0.0f, 0.4f), nullptr);
-  gs->cursor_manager->set_visible(false); // the one state that needs no asset
+  gs->cursor_manager->set_mode(genie::cursor_mode::none); // the one state that needs no asset
   auto asks = [&](bool game_view, genie::context::simulation_state state, ImVec2 mouse) {
     gs->simulation.store(static_cast<int32_t>(state));
     auto vp = make_deferred_viewport(200, 200);
@@ -2944,5 +2945,150 @@ TEST_F(RenderViewportDeferredTest, GameCursorShowsOnlyOverARunningGameView) {
   EXPECT_EQ(asks(true, state::running, outside), 0u);
   EXPECT_EQ(asks(true, state::stopped, inside), 0u);
   EXPECT_EQ(asks(false, state::running, inside), 0u);
+  sa.stop();
+}
+
+namespace {
+
+/// @brief Makes an 8 x 4 cursor that points with its pixel (2, 1) the game's.
+void show_sprite_cursor(genie::context& gs) {
+  genie::baked::cursor_data data;
+  data.width = 8;
+  data.height = 4;
+  data.hotspot_x = 2;
+  data.hotspot_y = 1;
+  data.frames = {std::string(8 * 4 * 4, '\x7f')};
+  std::string error;
+  ASSERT_TRUE(genie::baked::write_file(
+      gs.resource_dir / "hand.cursor", genie::baked::encode_cursor(data), error))
+      << error;
+  gs.asset_manager->load_sync("hand.cursor", "CursorAsset"_key);
+  gs.cursor_manager->set_cursor("hand.cursor");
+  gs.cursor_manager->set_mode(genie::cursor_mode::sprite);
+}
+
+/// @brief Where a frame drew the cursor.
+struct drawn_cursor {
+  bool drawn = false;
+  int pass = 0;            ///< 0: with the scene, before its effects.
+  bool last = false;       ///< Nothing of its pass is over it.
+  genie::rect area;        ///< Render pixels from the view's top left.
+  float emissive = 0.0f;
+};
+
+drawn_cursor cursor_of(const mock_deferred_renderer& renderer, float width, float height) {
+  // The only dynamic texture of these scenes.
+  const ImTextureID texture{0x60000001u};
+  drawn_cursor out;
+  for (const auto& draw : renderer.draws) {
+    if (out.drawn && draw.pass_index == out.pass)
+      out.last = false;
+    if (out.drawn || draw.textures.empty() || draw.textures[0] != texture || draw.vertex_count != 4)
+      continue;
+    genie::test::captured_geometry_vertex v[4];
+    std::memcpy(v, draw.vertex_bytes.data(), sizeof(v));
+    const auto pixel = [&](float x, float y) {
+      return genie::vec2{(x + 1.0f) * 0.5f * width, (y + 1.0f) * 0.5f * height};
+    };
+    out = {true, draw.pass_index, true, {pixel(v[0].x, v[0].y), pixel(v[2].x, v[2].y)}, v[0].emissive};
+  }
+  return out;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, ASpriteCursorIsDrawnOverTheSceneBeforeItsEffects) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+  show_sprite_cursor(*gs);
+  gs->simulation.store(static_cast<int32_t>(genie::context::simulation_state::running));
+  auto vp = make_deferred_viewport(200, 200);
+  (*vp)["game_view"_key] = true;
+  mock_deferred_renderer renderer;
+  ImVec2 origin;
+  ImGui::GetIO().AddMousePosEvent(120.0f, 130.0f);
+  for (int i = 0; i < 4; ++i) {
+    renderer.draws.clear();
+    renderer.pass_descs.clear();
+    renderer.cursors.clear();
+    in_frame([&] {
+      origin = ImGui::GetCursorScreenPos();
+      genie::render_viewport(renderer, *vp, *gs);
+    });
+  }
+  const drawn_cursor cursor = cursor_of(renderer, 200.0f, 200.0f);
+  ASSERT_TRUE(cursor.drawn);
+  EXPECT_EQ(cursor.pass, 0);
+  EXPECT_TRUE(cursor.last);
+  EXPECT_FLOAT_EQ(cursor.emissive, 1.0f); // not lit
+  EXPECT_NEAR(cursor.area.min.x, 120.0f - origin.x - 2.0f, 0.01f);
+  EXPECT_NEAR(cursor.area.min.y, 130.0f - origin.y - 1.0f, 0.01f);
+  EXPECT_NEAR(cursor.area.max.x - cursor.area.min.x, 8.0f, 0.01f);
+  EXPECT_NEAR(cursor.area.max.y - cursor.area.min.y, 4.0f, 0.01f);
+  EXPECT_EQ(renderer.dynamic_texture_updates, 1); // uploaded once
+  ASSERT_EQ(renderer.cursors.size(), 1u);
+  EXPECT_TRUE(renderer.cursors[0].in_picture()); // the window hides its own
+
+  // A finger points without one.
+  renderer.draws.clear();
+  renderer.cursors.clear();
+  ImGui::GetIO().AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+  ImGui::GetIO().AddMousePosEvent(121.0f, 130.0f);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  EXPECT_FALSE(cursor_of(renderer, 200.0f, 200.0f).drawn);
+  sa.stop();
+}
+
+// Layers drawn after post-processing cover the picture and what is in it.
+TEST_F(RenderViewportDeferredTest, ASpriteCursorIsNeverBehindTheHud) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  auto scene = gs->scene_manager->find("DeferredTestScene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  add_perspective_camera(*lyr, 0.0f);
+  scene->add_layer("Cameras"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  scene->for_each_component<genie::camera_component>("CameraComponent"_key,
+      [&](genie::layer&, genie::object&, genie::camera_component& c) { c["exposure"_key] = 0.5f; }); // needs a chain
+  auto hud = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*hud)["screen_space"_key] = true;
+  (*hud)["after_post_processing"_key] = true;
+  auto panel = genie::object::create("Panel");
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 10.0f;
+  (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
+  panel->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  panel->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  hud->add_object("Panel"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(panel)});
+  scene->add_layer("Hud"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(hud)});
+  show_sprite_cursor(*gs);
+  gs->simulation.store(static_cast<int32_t>(genie::context::simulation_state::running));
+
+  auto vp = make_deferred_viewport(200, 200);
+  (*vp)["game_view"_key] = true;
+  mock_deferred_renderer renderer;
+  auto pass_at = [&](float x, float y) {
+    for (int i = 0; i < 4; ++i) {
+      renderer.draws.clear();
+      renderer.pass_descs.clear();
+      in_frame([&] {
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImGui::GetIO().AddMousePosEvent(origin.x + x, origin.y + y); // for the next frame
+        genie::render_viewport(renderer, *vp, *gs);
+      });
+    }
+    const drawn_cursor cursor = cursor_of(renderer, 200.0f, 200.0f);
+    EXPECT_TRUE(cursor.drawn);
+    EXPECT_TRUE(cursor.last);
+    return cursor.pass;
+  };
+  EXPECT_EQ(pass_at(20.0f, 20.0f), 0);  // over the scene
+  EXPECT_GT(pass_at(100.0f, 100.0f), 0); // over the panel, in the middle
   sa.stop();
 }
