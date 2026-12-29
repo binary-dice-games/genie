@@ -4,6 +4,7 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/game_ui/ui_panel.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/packaging/vfs.hpp"
@@ -197,6 +198,9 @@ json get_object(tool_context& tc, const json& a) {
     kids.push_back({{"id", c.id().id}, {"name", c.get_as<std::string>("name"_key, std::string{})}});
   });
   out["children"] = kids;
+  // Not a field: whether the panel shows now (a script opens and closes it).
+  if (auto* panel = obj.component_as<ui_panel_component>())
+    out["panel_open"] = panel->is_open();
   out["prefab"] = prefab_info(obj);
   out["info"] = object_info_summary(obj, true);
   return out;
@@ -460,13 +464,21 @@ json get_asset(tool_context& tc, const json& a) {
     }
   }
   json out = {{"path", path}, {"class", key_name(class_of(*as))}, {"fields", fields_to_json(*as, class_of(*as), true)}};
-  // A tileset's groups are nested data: list what paint_tiles needs.
+  // A tileset's groups and tiles are nested data: list what paint_tiles needs.
   if (auto* tileset = dynamic_cast<tileset_asset*>(as.get())) {
     json groups = json::array();
     for (const auto& g : tileset->definition().groups)
       groups.push_back(
           {{"id", g.id}, {"name", g.name}, {"kind", g.kind == tile_group_kind::Terrain ? "terrain" : "stamp"}});
     out["groups"] = std::move(groups);
+    json tiles = json::array();
+    for (const auto& t : tileset->definition().tiles) {
+      json tile = {{"id", t.id}, {"name", t.image.empty() ? t.animation : t.image}};
+      if (t.group != 0)
+        tile["group"] = t.group;
+      tiles.push_back(std::move(tile));
+    }
+    out["tiles"] = std::move(tiles);
   }
   if (json info = asset_info_summary(tc, path); !info.is_null())
     out["info"] = std::move(info);

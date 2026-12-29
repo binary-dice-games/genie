@@ -389,6 +389,23 @@ TEST_F(McpMetadataTest, TheShippedDemoSidecarsParseAndSearchFindsThem) {
 
 // ── set_layer, scene view, scripts and project info (spec/22 5.3b) ──────────
 
+TEST_F(McpMetadataTest, SetSceneSetsTheScenesFields) {
+  ok("create_scene", {{"name", "G"}});
+  const size_t d = depth();
+  ok("set_scene", {{"scene", "G"}, {"fields", {{"cell_size", 16.0}, {"physics_plane", "Vertical"}}}});
+  EXPECT_EQ(depth(), d + 1) << "one undo step";
+  auto cell_size = [&] {
+    float size = 0.0f;
+    with_context([&](genie::context& gs) { size = gs.scene_manager->find("G"_key)->cell_size(); });
+    return size;
+  };
+  EXPECT_FLOAT_EQ(cell_size(), 16.0f);
+  ok("undo");
+  EXPECT_FLOAT_EQ(cell_size(), 32.0f);
+  EXPECT_EQ(fail("set_scene", {{"scene", "G"}, {"fields", {{"grid", 16.0}}}})["code"], "unknown_field");
+  EXPECT_EQ(fail("set_scene", {{"scene", "G"}, {"fields", {{"layers", json::array()}}}})["code"], "unknown_field");
+}
+
 TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
   ok("create_scene", {{"name", "L"}, {"layers", {"Ground", "Actors", "Sky"}}});
   auto names = [&] {

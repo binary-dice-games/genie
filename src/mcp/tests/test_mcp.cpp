@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
+#include "src/game_ui/ui_panel.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
@@ -447,6 +448,47 @@ TEST_F(McpTest, PaintTilesIsOneUndoStep) {
     tile = map->get_tile({2, 1});
   });
   EXPECT_EQ(tile, 0);
+}
+
+TEST_F(McpTest, PaintTilesTakesATileByItsName) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  const json asset = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
+  ASSERT_EQ(asset["tiles"].size(), 5U);
+  EXPECT_EQ(asset["tiles"][1], (json{{"id", 2}, {"name", "w"}, {"group", 2}}));
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  const json cells = json::array({json::array({1, 1})});
+  EXPECT_EQ(ok("paint_tiles", {{"object", id}, {"tile", "w"}, {"cells", cells}})["changed"], 1);
+  int32_t tile = -1;
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+    tile = map->get_tile({1, 1});
+  });
+  EXPECT_EQ(tile, 2);
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "nope"}, {"cells", cells}})["code"], "not_found");
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "c"}, {"cells", cells}})["code"], "invalid_argument")
+      << "three tiles show that image";
+}
+
+TEST_F(McpTest, GetObjectTellsWhetherAPanelIsOpen) {
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Menu"},
+       {"components", json::array({json{{"class", "UiRectComponent"}}, json{{"class", "UiPanelComponent"}}})}})["id"]
+                .get<uint32_t>();
+  EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], false);
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    obj->component_as<genie::ui_panel_component>()->set_open(true); // as the UI does
+  });
+  EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], true);
+  auto plain = ok("create_object", {{"name", "Plain"}})["id"].get<uint32_t>();
+  EXPECT_FALSE(ok("get_object", {{"object", plain}}).contains("panel_open"));
 }
 
 TEST_F(McpTest, PaintTilesWithDepthPaintsFacingFacesByColumnAndLevel) {

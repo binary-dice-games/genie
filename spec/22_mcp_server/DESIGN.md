@@ -174,12 +174,12 @@ Read-only (annotation `readOnlyHint`):
 |---|---|---|
 | `get_editor_state` | — | session id, play state, active scene, loaded scenes, selection, `revision`, undo/redo labels and depths, build capabilities |
 | `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names; optionally each object's world position |
-| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer |
+| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer; `panel_open` for a menu panel |
 | `find_objects` | `scene?`, `name?` (substring), `class?`, `component?`, `limit?` | Matching objects (id, path, class) |
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |
 | `list_assets` | `folder?`, `type?` (`texture`/`atlas`/`sound`/`font`/`shader`/`video`), `search?`, `limit?` | Entries under `resource_dir`: path, type; an atlas lists its images and animation names; a texture its size |
-| `get_asset` | `path`, `class` | The asset's fields (e.g. atlas images, a tileset's groups), loading it synchronously if nothing uses it yet |
+| `get_asset` | `path`, `class` | The asset's fields (e.g. atlas images, a tileset's groups and tiles), loading it synchronously if nothing uses it yet |
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
 | `get_screenshot` | `target?` (`editor`/`scene`/`game`), `max_size?`, `delay_ms?` | PNG of the window or of one view, with the world rectangle a view shows (section 5.3a) |
@@ -241,6 +241,8 @@ handler may not wait for it. It sets `tool_context::after_unlock`, which
 
 All are edit tools (one undo step, refused in play mode).
 
+- `set_scene` (`scene?`, `fields`) reuses `set_scene_field_command` for the
+  fields the Inspector's scene section shows; hidden ones (`layers`) are refused.
 - `set_layer` (`layer`, `name?`, `index?`, `fields?`) reuses the Hierarchy and
   Inspector layer commands. `index` counts ordinary layers only. `locked` is
   not settable: it is the user's protection, and locked layers are refused.

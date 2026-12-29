@@ -597,6 +597,26 @@ json set_layer(tool_context& tc, const json& a) {
   return {{"layer", result_name}};
 }
 
+json set_scene(tool_context& tc, const json& a) {
+  const auto sc = resolve_scene(tc, a);
+  if (!a.contains("fields") || !a["fields"].is_object())
+    throw tool_error("invalid_argument", "'fields' must be an object");
+  const auto reflected = reflect_class(key_t{"Scene"});
+  json names = json::array();
+  for (const auto& f : reflected)
+    names.push_back(key_name(f.key));
+  for (const auto& [field_name, value] : a["fields"].items()) {
+    const auto rf = std::find_if(reflected.begin(), reflected.end(),
+        [&](const reflected_field& f) { return key_name(f.key) == field_name; });
+    if (rf == reflected.end())
+      throw tool_error("unknown_field", "a scene has no field '" + field_name + "'", "fields: " + names.dump());
+    dynamic wrapper;
+    json_to_field_wrapper(tc.ctx, rf->key, field_name, *rf->proto, value, wrapper);
+    run(tc, std::make_unique<set_scene_field_command>(sc.key, rf->key, std::move(wrapper)));
+  }
+  return {{"scene", key_name(sc.key)}};
+}
+
 json set_play_state(tool_context& tc, const json& a) {
   const std::string s = require_string(a, "state");
   if (s == "play")
@@ -794,6 +814,10 @@ void register_write_tools(tool_registry& reg) {
       {{"scene", kSceneProp}, {"layer", {{"type", "string"}}}, {"name", {{"type", "string"}}},
        {"index", {{"type", "integer"}, {"minimum", 0}}}, {"fields", kFieldsProp}},
       {"layer"}, E, "Set layer", set_layer);
+  add("set_scene",
+      "Set a scene's own fields, as the Inspector's scene section does: cell_size (the grid tilemaps lie on), "
+      "physics_plane, navigation settings... describe_class \"Scene\" lists them. Describe a scene with set_info.",
+      {{"scene", kSceneProp}, {"fields", kFieldsProp}}, {"fields"}, E, "Set scene fields", set_scene);
   add("create_scene", "Create an empty scene with named layers (back to front) and make it active. Undoable.",
       {{"name", {{"type", "string"}}},
        {"layers", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Default [\"Layer\"]."}}},

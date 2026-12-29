@@ -95,6 +95,10 @@ Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
 `camera_distance`, `screen_space` and `after_post_processing`, as one undo
 step. Layers the user locked, and sketch layers, are refused.
 
+Scenes: `set_scene {scene?, fields}` sets the scene's own fields, as the
+Inspector's scene section does: `cell_size` (the grid tilemaps lie on),
+`physics_plane`, the navigation settings and so on.
+
 Scripts ([scripting.md](scripting.md)): `read_script`, `write_script` (whole
 source; one that does not compile is refused with the error and nothing is
 written), `attach_script {object, path, class_name?}` and
@@ -106,7 +110,11 @@ the `info` object of `genie.project` and the guide file it names (`GUIDE.md`
 if none), which `get_project_context` returns to later conversations.
 
 `get_asset` loads the asset if nothing uses it yet; for a tileset it also
-lists the `groups` (id, name, terrain or stamp) that `paint_tiles` takes.
+lists the `groups` (id, name, terrain or stamp) and the `tiles` (id, name,
+group) that `paint_tiles` takes. A tile's name is the image it shows.
+
+`get_object` returns `panel_open` for an object with a `UiPanelComponent`:
+whether the menu panel is open now, for example to wait for one after a click.
 
 Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,
 time per engine system with percentiles, scene/draw/texture counters, per-layer
@@ -186,7 +194,7 @@ Objects that belong to a prefab instance cannot be deleted or reparented
 Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
 `TilemapComponent` with a terrain group (random variants and automatic
 transitions), a stamp group (a [block stamp](tilemaps.md#block-stamps) stands on
-`level`), an exact tile id, or `erase`, over a `rect`
+`level`), one exact `tile` by id or name, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
 and the cells left without an exact transition tile.
 
