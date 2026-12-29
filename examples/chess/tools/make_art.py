@@ -29,10 +29,6 @@ def save(image, *path):
     image.save(file)
 
 
-def shade(color, amount):
-    return tuple(max(0, min(255, c + amount)) for c in color[:3]) + (255,)
-
-
 # -- Interface ---------------------------------------------------------------
 
 def frame(size, fill, edge, top, bottom):
@@ -73,17 +69,6 @@ def interface():
     for x in (9, 16, 23):
         d.rectangle([x - 1, 18, x, 19], rgb('c23b3b'))
     save(crown, 'textures', 'ui', 'crown_color.png')
-    # The menu's background: a dark checkered floor.
-    back = Image.new('RGBA', (320, 180), rgb('1d1726'))
-    d = ImageDraw.Draw(back)
-    for row in range(12):
-        near = row / 11
-        y0, y1 = 90 + 90 * near ** 1.6, 90 + 90 * ((row + 1) / 11) ** 1.6
-        width = 18 + 44 * near
-        for col in range(-12, 12):
-            if (row + col) % 2:
-                d.rectangle([160 + col * width, y0, 160 + (col + 1) * width - 1, y1], shade(rgb('2c2238'), int(14 * near)))
-    save(back, 'textures', 'ui', 'background_color.png')
 
 
 # -- Mouse cursors: 16 x 16, shown twice as large ---------------------------

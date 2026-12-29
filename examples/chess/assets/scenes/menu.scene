@@ -26,7 +26,8 @@
               "class": "CameraComponent",
               "fields": {
                 "background_color": [0.07, 0.05, 0.1, 1.0],
-                "orthographic_size": 180.0,
+                "orthographic_size": 90.0,
+                "perspective": 0.6,
                 "post_effects": {
                   "$obj": {
                     "fields": {
@@ -46,7 +47,9 @@
             },
             {
               "class": "PoseComponent",
-              "fields": {}
+              "fields": {
+                "position": [0.0, -85.0, 0.0]
+              }
             }
           ],
           "fields": {
@@ -188,6 +191,388 @@
           },
           "id": "#e76f5523",
           "key": "#53963026"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The board the kings stand on: 8 x 8 squares, one tile each"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "cell_size": [32.0, 32.0],
+                "chunks": {
+                  "$list": [
+                    {
+                      "$ints": [
+                        -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        1348727, 4858223, 1348727, 4858223
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        0, 0, 0, 0, 4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 4858223, 1348727, 4858223, 1348727, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 1348727, 4858223, 1348727, 4858223, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    }
+                  ]
+                },
+                "color": [0.5, 0.46, 0.56, 1.0],
+                "tileset": "tilesets/obsidian_veins.tileset"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Board",
+            "sibling_order": 4
+          },
+          "id": "#2ab6667f",
+          "key": "#f658a23c"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The frame: a ring of tiles around the squares, 10 x 10"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "cell_size": [32.0, 32.0],
+                "chunks": {
+                  "$list": [
+                    {
+                      "$ints": [
+                        -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3697902,
+                        5139893, 5139893, 5139893, 5139893, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2707173,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 121366,
+                        746474, 746474, 746474, 746474, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 5139893, 5139893, 5139893, 5139893, 7280183, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    },
+                    {
+                      "$ints": [
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 646350, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 746474, 746474, 746474, 746474, 5398393, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0
+                      ]
+                    }
+                  ]
+                },
+                "color": [0.5, 0.46, 0.56, 1.0],
+                "tileset": "tilesets/obsidian_veins.tileset"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Frame",
+            "sibling_order": 5
+          },
+          "id": "#538b48ec",
+          "key": "#1365ea4d"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A king of one of the sets, standing on the board"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-112.0, -112.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 45.25,
+                "image": "textures/kings.atlas#jade_temple-wk",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 45.25
+              }
+            }
+          ],
+          "fields": {
+            "name": "KingFarLeft",
+            "sibling_order": 6
+          },
+          "id": "#ef0ba507",
+          "key": "#5f60c818"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A king of one of the sets, standing on the board"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-80.0, -48.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 45.25,
+                "image": "textures/kings.atlas#classic_wood-wk",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 45.25
+              }
+            }
+          ],
+          "fields": {
+            "name": "KingLeft",
+            "sibling_order": 7
+          },
+          "id": "#1014c0b1",
+          "key": "#cea56dd3"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A king of one of the sets, standing on the board"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [80.0, -48.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 45.25,
+                "image": "textures/kings.atlas#classic_wood-bk",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 45.25
+              }
+            }
+          ],
+          "fields": {
+            "name": "KingRight",
+            "sibling_order": 8
+          },
+          "id": "#cdc53e8c",
+          "key": "#7dfee5eb"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A king of one of the sets, standing on the board"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [112.0, -112.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 45.25,
+                "image": "textures/kings.atlas#frost_crystal-bk",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 45.25
+              }
+            }
+          ],
+          "fields": {
+            "name": "KingFarRight",
+            "sibling_order": 9
+          },
+          "id": "#06d7ab54",
+          "key": "#ca64a700"
         }
       ]
     },
@@ -212,222 +597,13 @@
                       "class": "AgentInfoComponent",
                       "fields": {
                         "authored_by": "#c424f79f",
-                        "description": "Checkered floor"
-                      }
-                    },
-                    {
-                      "class": "PoseComponent",
-                      "fields": {}
-                    },
-                    {
-                      "class": "SpriteComponent",
-                      "fields": {
-                        "emissive": 1.0,
-                        "height": 330.0935,
-                        "image": "textures/ui.atlas#background",
-                        "size_mode": "Manual",
-                        "width": 697.984
-                      }
-                    },
-                    {
-                      "class": "UiRectComponent",
-                      "fields": {
-                        "anchor_max": [1.0, 1.0],
-                        "anchor_min": [0.0, 0.0],
-                        "offset_max": [0.0, 0.0],
-                        "offset_min": [0.0, 0.0]
-                      }
-                    }
-                  ],
-                  "fields": {
-                    "name": "Floor"
-                  },
-                  "id": "#1fc78881",
-                  "key": "#a0075721"
-                },
-                {
-                  "children": [],
-                  "class": "Object",
-                  "components": [
-                    {
-                      "class": "AgentInfoComponent",
-                      "fields": {
-                        "authored_by": "#c424f79f",
-                        "description": "Decoration"
-                      }
-                    },
-                    {
-                      "class": "PoseComponent",
-                      "fields": {
-                        "position": [-246.75, -6.75, 0.0]
-                      }
-                    },
-                    {
-                      "class": "SpriteComponent",
-                      "fields": {
-                        "emissive": 1.0,
-                        "height": 90.5,
-                        "image": "textures/kings.atlas#jade_temple-wk",
-                        "size_mode": "Manual",
-                        "width": 90.5
-                      }
-                    },
-                    {
-                      "class": "UiRectComponent",
-                      "fields": {
-                        "offset_max": [-201.5, 38.5],
-                        "offset_min": [-292.0, -52.0]
-                      }
-                    }
-                  ],
-                  "fields": {
-                    "name": "KingFarLeft",
-                    "sibling_order": 1
-                  },
-                  "id": "#f7db8888",
-                  "key": "#17268784"
-                },
-                {
-                  "children": [],
-                  "class": "Object",
-                  "components": [
-                    {
-                      "class": "AgentInfoComponent",
-                      "fields": {
-                        "authored_by": "#c424f79f",
-                        "description": "Decoration"
-                      }
-                    },
-                    {
-                      "class": "PoseComponent",
-                      "fields": {
-                        "position": [-170.75, 11.25, 0.0]
-                      }
-                    },
-                    {
-                      "class": "SpriteComponent",
-                      "fields": {
-                        "emissive": 1.0,
-                        "height": 90.5,
-                        "image": "textures/kings.atlas#classic_wood-wk",
-                        "size_mode": "Manual",
-                        "width": 90.5
-                      }
-                    },
-                    {
-                      "class": "UiRectComponent",
-                      "fields": {
-                        "offset_max": [-125.5, 56.5],
-                        "offset_min": [-216.0, -34.0]
-                      }
-                    }
-                  ],
-                  "fields": {
-                    "name": "KingLeft",
-                    "sibling_order": 2
-                  },
-                  "id": "#e545de68",
-                  "key": "#cc7c7e17"
-                },
-                {
-                  "children": [],
-                  "class": "Object",
-                  "components": [
-                    {
-                      "class": "AgentInfoComponent",
-                      "fields": {
-                        "authored_by": "#c424f79f",
-                        "description": "Decoration"
-                      }
-                    },
-                    {
-                      "class": "PoseComponent",
-                      "fields": {
-                        "position": [170.75, 11.25, 0.0]
-                      }
-                    },
-                    {
-                      "class": "SpriteComponent",
-                      "fields": {
-                        "emissive": 1.0,
-                        "height": 90.5,
-                        "image": "textures/kings.atlas#classic_wood-bk",
-                        "size_mode": "Manual",
-                        "width": 90.5
-                      }
-                    },
-                    {
-                      "class": "UiRectComponent",
-                      "fields": {
-                        "offset_max": [216.0, 56.5],
-                        "offset_min": [125.5, -34.0]
-                      }
-                    }
-                  ],
-                  "fields": {
-                    "name": "KingRight",
-                    "sibling_order": 3
-                  },
-                  "id": "#8bb8b127",
-                  "key": "#cbcacf00"
-                },
-                {
-                  "children": [],
-                  "class": "Object",
-                  "components": [
-                    {
-                      "class": "AgentInfoComponent",
-                      "fields": {
-                        "authored_by": "#c424f79f",
-                        "description": "Decoration"
-                      }
-                    },
-                    {
-                      "class": "PoseComponent",
-                      "fields": {
-                        "position": [246.75, -6.75, 0.0]
-                      }
-                    },
-                    {
-                      "class": "SpriteComponent",
-                      "fields": {
-                        "emissive": 1.0,
-                        "height": 90.5,
-                        "image": "textures/kings.atlas#frost_crystal-bk",
-                        "size_mode": "Manual",
-                        "width": 90.5
-                      }
-                    },
-                    {
-                      "class": "UiRectComponent",
-                      "fields": {
-                        "offset_max": [292.0, 38.5],
-                        "offset_min": [201.5, -52.0]
-                      }
-                    }
-                  ],
-                  "fields": {
-                    "name": "KingFarRight",
-                    "sibling_order": 4
-                  },
-                  "id": "#3844d6b6",
-                  "key": "#8a8c0d5a"
-                },
-                {
-                  "children": [],
-                  "class": "Object",
-                  "components": [
-                    {
-                      "class": "AgentInfoComponent",
-                      "fields": {
-                        "authored_by": "#c424f79f",
                         "description": "Caption"
                       }
                     },
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -105.04675, 0.0]
+                        "position": [0.0, -119.95708, 0.0]
                       }
                     },
                     {
@@ -440,7 +616,7 @@
                         "height": 52.0,
                         "text": "CHESS",
                         "vertical_align": "Middle",
-                        "width": 697.984
+                        "width": 640.15265
                       }
                     },
                     {
@@ -474,7 +650,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -62.046753, 0.0]
+                        "position": [0.0, -76.95708, 0.0]
                       }
                     },
                     {
@@ -486,7 +662,7 @@
                         "font_size": 10.0,
                         "height": 18.0,
                         "vertical_align": "Middle",
-                        "width": 697.984
+                        "width": 640.15265
                       }
                     },
                     {
@@ -566,7 +742,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -10.046753, 0.0]
+                        "position": [0.0, -24.957077, 0.0]
                       }
                     },
                     {
@@ -700,7 +876,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 15.953247, 0.0]
+                        "position": [0.0, 1.042923, 0.0]
                       }
                     },
                     {
@@ -834,7 +1010,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 41.953247, 0.0]
+                        "position": [0.0, 27.042923, 0.0]
                       }
                     },
                     {
@@ -968,7 +1144,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 67.95325, 0.0]
+                        "position": [0.0, 53.042923, 0.0]
                       }
                     },
                     {
@@ -1102,7 +1278,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 119.95325, 0.0]
+                        "position": [0.0, 105.04292, 0.0]
                       }
                     },
                     {
@@ -1236,7 +1412,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -36.046753, 0.0]
+                        "position": [0.0, -50.957077, 0.0]
                       }
                     },
                     {
@@ -1370,7 +1546,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 93.95325, 0.0]
+                        "position": [0.0, 79.04292, 0.0]
                       }
                     },
                     {
@@ -7992,7 +8168,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "scale": [0.79371446, 0.79371446]
+                "scale": [0.50011927, 0.50011927]
               }
             },
             {

@@ -32,7 +32,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
-| `menu.scene` | Main menu, single player, join, settings, credits | Background, UI (screen space, `Index`) |
+| `menu.scene` | Main menu, single player, join, settings, credits | Background (a board of tiles with four kings, camera with *Perspective* 0.6), UI (screen space, `Index`) |
 | `game.scene` | Board, in-game UI, result | Board, Markers (`Flat` sprites), Pieces (`YSort`), UI (screen space, `Index`) |
 
 Every scene has a directional light: sprites are black without a light.

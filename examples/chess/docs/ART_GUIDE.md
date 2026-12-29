@@ -91,7 +91,7 @@ hover -16 dB, clicks -7 dB, moves -3 dB, music -5 dB.
 | Kings (16 pairs) | `textures/kings/<set>-<side>k_color.png` | Pack, 181 x 181 |
 | Markers | `textures/markers/{thin,bold}-{selected,legal_move,capture,last_move}_color.png` | Pack |
 | Pictures for the settings | `textures/previews/` | Put together from the pack |
-| Frames, buttons, crown, menu background | `textures/ui/` | `tools/make_art.py` |
+| Frames, buttons, crown | `textures/ui/` | `tools/make_art.py` |
 | CRT effect | `postfx/crt*` | The engine's demo; 360 lines, lighter |
 | Mouse cursors | `cursors/{arrow,hand}.png`, `cursors/wait/` | `tools/make_art.py` |
 | Sounds, music | `audio/` | `tools/make_art.py` |

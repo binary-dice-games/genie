@@ -315,6 +315,21 @@ A log of how the game was built, in order: the raw material of its tutorial.
   button lights up.
 - **Learned:** nothing else changed. No script and no click knows about the glass.
 
+## Step 18: a real board behind the menu
+
+- **Goal:** the menu's floor was one drawn picture with an invented perspective,
+  and its squares did not line up. Use the game's own board.
+- **Did:** two tilemaps in the menu's *Background* layer, as in `game.scene`: 8 x 8
+  squares and the ring of the frame, with the tileset *Obsidian Veins*. The kings
+  left the user interface and stand on squares, with shadows.
+- **In the editor:** paint the board as in step 11. On the camera, set
+  *Perspective* to 0.6 and *Orthographic Size* to 90, and move it to y = -85, so
+  that the far edge of the board is below the title. Give both tilemaps the
+  *Color* (0.5, 0.46, 0.56): a dark board leaves the buttons readable.
+- **Check:** [the menu](images/18_menu.png).
+- **Learned:** a picture that imitates what the engine can do looks wrong next to
+  the real thing. The perspective of the camera costs one field.
+
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
@@ -331,6 +346,7 @@ to work around them came after step 15.
 | The game needs | What the engine does | In the game now | Suggestion |
 |---|---|---|---|
 | Music that goes on | `play_music()` and `crossfade_to()` play a track once, and there is no way to repeat it | The menu's music ends after 20 seconds, the game's after 26, and then it is silent | Repeat music by default, with `loop=False` for a track that should play once |
+| A layer added over MCP | `set_layer` changes a layer that exists, and no tool adds one to a scene | The menu's kings share the layer of the board, which is enough there | Add `create_layer` and `delete_layer` |
 
 ### Changed in the engine without asking first
 

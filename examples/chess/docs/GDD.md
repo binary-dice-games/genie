@@ -92,6 +92,9 @@ that can move, and a running hourglass while the computer thinks.
 
 ### Main menu
 
+Behind the menu stands a dark board in perspective, with four kings of three
+of the piece sets on it.
+
 Single Player, Local Game, Host Game, Join Game, Settings, Credits, Quit. Single
 Player asks for the colour and the level and remembers both. Join asks for the host's
 address in a text field, remembers the last one, and says why when joining fails.
