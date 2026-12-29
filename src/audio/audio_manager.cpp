@@ -17,6 +17,7 @@
 
 #include "src/audio/audio_manager.hpp"
 #include "src/config/config.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/persistence/save_participant.hpp"
 
@@ -639,6 +640,18 @@ std::filesystem::path audio_manager::resolve_sound_path(sound_asset& sa) {
   return wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
 }
 
+std::filesystem::path audio_manager::load_sound_file(const std::string& sound_name) {
+  try {
+    auto sound = std::dynamic_pointer_cast<sound_asset>(assets_->load(sound_name, "SoundAsset"_key));
+    const std::filesystem::path file = sound ? resolve_sound_path(*sound) : std::filesystem::path{};
+    // load() reports a missing file.
+    return !file.empty() && vfs::exists(file) ? file : std::filesystem::path{};
+  } catch (const std::runtime_error& e) {
+    log_warning(kLogAudio, "cannot play '" + sound_name + "': " + e.what());
+    return {};
+  }
+}
+
 // ── tick() ────────────────────────────────────────────────────────────────────
 
 void audio_manager::release_scene_state() {
@@ -1081,11 +1094,7 @@ std::optional<waveform> read_waveform(
 // ── music / crossfade ─────────────────────────────────────────────────────────
 
 void audio_manager::start_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {
-  auto found = assets_->find(sound_name, "SoundAsset"_key);
-  auto* sa = dynamic_cast<sound_asset*>(found.get());
-  if (!sa)
-    return;
-  auto path = resolve_sound_path(*sa);
+  const std::filesystem::path path = load_sound_file(sound_name);
   if (path.empty())
     return;
 
@@ -1095,6 +1104,7 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
       &impl_->music_current->sound);
   if (result != MA_SUCCESS) {
     impl_->music_current.reset();
+    log_warning(kLogAudio, "cannot play '" + sound_name + "': not a sound file genie can decode");
     return;
   }
   impl_->music_current->name = path.filename().string();
@@ -1107,17 +1117,16 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
 }
 
 void audio_manager::play_ui_sound(const std::string& sound_name, float volume) {
-  auto found = assets_->find(sound_name, "SoundAsset"_key);
-  auto* sa = dynamic_cast<sound_asset*>(found.get());
-  if (!sa)
-    return;
-  auto path = resolve_sound_path(*sa);
+  const std::filesystem::path path = load_sound_file(sound_name);
   if (path.empty())
     return;
   auto slot = std::make_unique<engine_impl::music_slot>();
   if (ma_sound_init_from_file(&impl_->engine, path.string().c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION,
-          &impl_->sfx_bus, nullptr, &slot->sound) != MA_SUCCESS)
+          &impl_->sfx_bus, nullptr, &slot->sound) != MA_SUCCESS) {
+    log_warning(kLogAudio, "cannot play '" + sound_name + "': not a sound file genie can decode");
     return;
+  }
+  slot->name = path.filename().string();
   ma_sound_set_volume(&slot->sound, volume);
   ma_sound_start(&slot->sound);
   impl_->ui_sounds.push_back(std::move(slot));

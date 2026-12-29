@@ -129,7 +129,7 @@ Per-session singleton (mirrors `asset_manager`/`scene_manager`/
 `event_manager`), registered `"__GenieAudioManager"`, reachable as
 `genie::context::audio_manager`. Constructed via
 `audio_manager::instantiate(asset_manager_ptr, resource_dir)` — resolving a
-sound by name needs `asset_manager::find()`, and resolving its `"path"`
+sound by name needs `asset_manager::load()`, and resolving its `"path"`
 field to a real filesystem path needs `resource_dir`, the same way
 `resolve_texture()` re-resolves `texture_asset::"path"`. Needs no
 `sync_context_ptr`: its only background-thread-adjacent work is miniaudio's
@@ -201,7 +201,10 @@ sound.
 
 **Music/crossfade bus.** `play_music`/`crossfade_to`/`stop_music` are bison
 methods resolving the same `sound_asset` class `audio_source` uses (not a
-separate asset kind), played via `MA_SOUND_FLAG_NO_SPATIALIZATION`. Volume
+separate asset kind), played via `MA_SOUND_FLAG_NO_SPATIALIZATION`. They and
+`play_ui_sound()` load the asset themselves (`asset_manager::load()`): their
+caller names a file that no component of the scene refers to, so nothing else
+would. A sound that cannot be played is reported in the log. Volume
 fades are applied once, at call time, via
 `ma_sound_set_fade_in_milliseconds()`; miniaudio's own mixing thread ramps
 the volume continuously and sample-accurately with no further per-frame work

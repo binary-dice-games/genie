@@ -136,8 +136,8 @@ class audio_manager : public bison::dynamic {
    *        independent music bus, stopping whatever was previously
    *        playing on it immediately (no fade). Use `crossfade_to()`
    *        instead to fade between two tracks.
-   * @param sound_name  Lookup name resolved via the same `asset_manager`/
-   *                    `"SoundAsset"_key` cache `audio_source` uses.
+   * @param sound_name  Resource path of the sound, loaded if nothing did
+   *                    yet. A missing file is reported in the log.
    * @param volume      Playback volume (post fade-in, if any).
    * @param fade_in_ms  Fade-in duration; `0` starts at full volume
    *                    immediately.
@@ -161,8 +161,9 @@ class audio_manager : public bison::dynamic {
   /**
    * @brief Play @p sound_name once, not spatialized, on the music group's
    *        sibling (UI clicks, spec/44_game_ui section 6.1). Several may
-   *        overlap; finished ones are released by tick(). A no-op if the
-   *        sound is not loaded or cannot be opened.
+   *        overlap; finished ones are released by tick(). The sound is loaded
+   *        if nothing did yet; one that cannot be played is reported in the
+   *        log.
    */
   void play_ui_sound(const std::string& sound_name, float volume);
 
@@ -364,6 +365,9 @@ class audio_manager : public bison::dynamic {
 
   void start_or_update_source(bison::key_t id, object& obj, audio_source& src);
   std::filesystem::path resolve_sound_path(sound_asset& sa);
+  /// The file of @p sound_name, loading its asset if nothing did yet. Empty,
+  /// with a message in the log, when it cannot be played.
+  std::filesystem::path load_sound_file(const std::string& sound_name);
   void start_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms);
 };
 
