@@ -429,7 +429,19 @@
           },
           "id": "#538b48ec",
           "key": "#1365ea4d"
-        },
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "description": "The kings, sorted by where they stand",
+        "name": "Pieces",
+        "order": 1,
+        "sort_mode": "YSort"
+      },
+      "key": "Pieces",
+      "objects": [
         {
           "children": [],
           "class": "Object",
@@ -464,7 +476,7 @@
             "sibling_order": 6
           },
           "id": "#ef0ba507",
-          "key": "#5f60c818"
+          "key": "#f103215f"
         },
         {
           "children": [],
@@ -500,7 +512,7 @@
             "sibling_order": 7
           },
           "id": "#1014c0b1",
-          "key": "#cea56dd3"
+          "key": "#51ab9c62"
         },
         {
           "children": [],
@@ -536,7 +548,7 @@
             "sibling_order": 8
           },
           "id": "#cdc53e8c",
-          "key": "#7dfee5eb"
+          "key": "#99922b05"
         },
         {
           "children": [],
@@ -572,7 +584,7 @@
             "sibling_order": 9
           },
           "id": "#06d7ab54",
-          "key": "#ca64a700"
+          "key": "#057a4793"
         }
       ]
     },
@@ -580,7 +592,7 @@
       "class": "Layer",
       "fields": {
         "name": "UI",
-        "order": 1,
+        "order": 2,
         "screen_space": true
       },
       "key": "UI",

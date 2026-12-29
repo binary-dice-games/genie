@@ -321,7 +321,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
   and its squares did not line up. Use the game's own board.
 - **Did:** two tilemaps in the menu's *Background* layer, as in `game.scene`: 8 x 8
   squares and the ring of the frame, with the tileset *Obsidian Veins*. The kings
-  left the user interface and stand on squares, with shadows.
+  left the user interface for a layer *Pieces* (`YSort`) and stand on squares,
+  with shadows.
 - **In the editor:** paint the board as in step 11. On the camera, set
   *Perspective* to 0.6 and *Orthographic Size* to 90, and move it to y = -85, so
   that the far edge of the board is below the title. Give both tilemaps the
@@ -343,10 +344,7 @@ to work around them came after step 15.
 
 ### Waiting for the user's decision
 
-| The game needs | What the engine does | In the game now | Suggestion |
-|---|---|---|---|
-| Music that goes on | `play_music()` and `crossfade_to()` play a track once, and there is no way to repeat it | The menu's music ends after 20 seconds, the game's after 26, and then it is silent | Repeat music by default, with `loop=False` for a track that should play once |
-| A layer added over MCP | `set_layer` changes a layer that exists, and no tool adds one to a scene | The menu's kings share the layer of the board, which is enough there | Add `create_layer` and `delete_layer` |
+Nothing at the moment.
 
 ### Changed in the engine without asking first
 
@@ -362,6 +360,8 @@ Bugs fixed before the rule; the user can still decide otherwise.
 
 | Gap | Decision |
 |---|---|
+| Music that goes on: `play_music()` and `crossfade_to()` played a track once, so the menu was silent after 20 seconds and the game after 26 | Changed: music repeats, and `loop=False` plays a track once |
+| MCP could change a scene's layers, not add one | Added: `create_layer`, `delete_layer`. The menu's kings have a layer of their own |
 | No music and no button sounds: scripts and widgets could only play a sound that something else had loaded, and nothing said so | Fixed: they load it, and the log names one that cannot be played |
 | A script's 20 ms count the time other programs take too. With every core busy, the computer player was once stopped in the middle of a step of under 1 ms | Stays: the limit is there to keep the frame rate, so real time is what counts. `computer.py` ends its part of a frame with 10 ms to spare |
 | A script that was attached to an object and imported by another one existed twice, each with its own variables. The buttons and pieces told one copy of `pointer.py` where the mouse is, the object read the other, and the hand never showed | Changed: a script file is loaded once, however it is used |

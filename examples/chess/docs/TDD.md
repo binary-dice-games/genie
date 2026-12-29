@@ -32,7 +32,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
-| `menu.scene` | Main menu, single player, join, settings, credits | Background (a board of tiles with four kings, camera with *Perspective* 0.6), UI (screen space, `Index`) |
+| `menu.scene` | Main menu, single player, join, settings, credits | Background (a board of tiles; camera with *Perspective* 0.6), Pieces (four kings, `YSort`), UI (screen space, `Index`) |
 | `game.scene` | Board, in-game UI, result | Board, Markers (`Flat` sprites), Pieces (`YSort`), UI (screen space, `Index`) |
 
 Every scene has a directional light: sprites are black without a light.
@@ -179,7 +179,7 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 | 6 | Main menu, settings | Choices apply at once and are kept | done |
 | 7 | Network | A whole game between two apps | done |
 | 8 | Result screen, animation | Each result shows correctly | done |
-| 9 | Sound and music | Every event is heard | done; the music does not repeat yet (NOTES, "Engine gaps") |
+| 9 | Sound and music | Every event is heard | done |
 | 11 | The real art: board of tiles, pieces, markers | As the art guide shows | done |
 | 12 | Pickers in the settings, credits | Every option can be chosen | done |
 | 13 | Mouse cursors | Arrow, hand, hourglass | done; the hand waits for the engine ([NOTES](NOTES.md)) |
