@@ -19,10 +19,13 @@ Engine commit, editor flags, anything a reader must install or prepare.
 - **Screenshot:** `images/01_<name>.png`
 - **Learned:** mistakes, dead ends, surprises, and the reason behind a choice.
 
-## Engine issues found
+## Engine gaps
 
-| Issue | Workaround | Reported to the user |
-|---|---|---|
+What the engine lacks or gets wrong, found while building this game. Do not work
+around them: the user decides what happens (see `examples/CLAUDE.md`).
+
+| The game needs | What the engine does | Suggestion | User's decision |
+|---|---|---|---|
 
 ## Ideas for the tutorial
 

@@ -1,14 +1,16 @@
 # Working on the examples
 
-Each folder here is a small game that teaches users the engine, and later the
-subject of a tutorial. Clear beats clever: a beginner reads every scene and
-script. `README.md` lists the games and the folder layout.
+**Purpose: work on real projects to find what is missing or wrong in the
+engine.** A gap you report is worth as much as a feature of the game.
+
+Each folder here is a small game, which also teaches users the engine and is
+later the subject of a tutorial. Clear beats clever: a beginner reads every scene
+and script. `README.md` lists the games and the folder layout.
 
 ## Rules
 
-- **Editor and scripts only.** No `src/` folder in a game, and no engine change
-  to make a game work. If the engine lacks something or has a bug, record it in
-  the game's `NOTES.md` and ask the user what to do.
+- **Report gaps, never work around them** (below).
+- **Editor and scripts only.** No `src/` folder in a game.
 - **Work through the editor's MCP server** for everything it can do: scenes,
   objects, prefabs, tilemaps, scripts, metadata, screenshots. Never edit a
   `.scene` or `.prefab` file by hand.
@@ -18,6 +20,26 @@ script. `README.md` lists the games and the folder layout.
   part of what a reader studies.
 - **Only assets we may publish.** Original or openly licensed; write the origin
   and license in the `.info` and in the art guide's asset list.
+
+## When the engine falls short
+
+It falls short when it has a bug, when something a game developer would expect is
+missing, or when it exists but is awkward: you need extra objects, prepared
+images, a raised limit, a fixed delay or a long script for something simple.
+
+1. **Stop on that feature.** Do not work around it, not even for now, and do not
+   change the engine on your own, not even for a small bug.
+2. **Make sure.** Read the engine's docs and try it the intended way once: a
+   wrong use of the engine is not a gap.
+3. **Tell the user** what the game needs, what you expected from the engine, what
+   happens instead, and what you suggest. **The user decides** whether it is a gap
+   to close in the engine.
+4. **Record it** in the "Engine gaps" table of the game's `NOTES.md`, with the
+   user's decision once there is one.
+5. **Go on** with parts of the game that do not depend on it.
+
+An approved engine change follows the repository's `CLAUDE.md` (tests, docs,
+design), goes in a commit of its own, and then the game uses it the intended way.
 
 ## Order of work
 
@@ -98,6 +120,7 @@ as `docs/images/<step>_<name>.png`.
 ## Finished when
 
 - [ ] Every item of the GDD's "Done when" holds, and the documents match the game.
+- [ ] Every engine gap was reported, and nothing in the game works around one.
 - [ ] No errors or warnings in the log during a full play-through.
 - [ ] `--build` succeeds and the built game runs.
 - [ ] Scenes, prefabs, scripts and assets have agent info (`set_info`).
