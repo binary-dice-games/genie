@@ -2,6 +2,7 @@
 /// @file prefab_codec.cpp
 /// @brief Implementation of the object subtree <-> prefab JSON codec.
 #include "src/scene/prefab_codec.hpp"
+#include "src/baked/document_text.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/object_ref.hpp"
 
@@ -30,16 +31,6 @@ bison::key_t class_of(const dynamic& d) {
   return d.get_as<bison::key_t>(dynamic::CLASS, bison::key_t{0U});
 }
 
-json fields_json(const dynamic& d, bison::key_t klass) {
-  json out = json::object();
-  d.forEach([&](bison::key_t k, const field& f) {
-    if (is_structural(k))
-      return;
-    out[codec_key_name(k)] = field_to_value(f, class_field_proto(klass, k));
-  });
-  return out;
-}
-
 void read_fields(dynamic& d, bison::key_t klass, const json& node) {
   auto it = node.find("fields");
   if (it == node.end())
@@ -58,7 +49,7 @@ json object_json(const object& obj, const node_options& options) {
   const bison::key_t klass = class_of(obj);
   json node = json::object();
   node["class"] = codec_key_name(klass.id != 0U ? klass : "Object"_key);
-  node["fields"] = fields_json(obj, klass);
+  node["fields"] = fields_to_json(obj, klass, is_structural);
   if (const auto id = obj.id();
       id.id != 0U && (options.all_ids || options.referenced.count(id.id)))
     node["id"] = codec_key_name(id);
@@ -80,7 +71,7 @@ json object_json(const object& obj, const node_options& options) {
       c["class"] = codec_key_name(ck);
       if (key.id != ck.id)
         c["key"] = codec_key_name(key);
-      c["fields"] = fields_json(comp, ck);
+      c["fields"] = fields_to_json(comp, ck, is_structural);
       sorted.emplace_back(codec_key_name(key), std::move(c));
     });
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
@@ -235,7 +226,7 @@ json to_prefab_json(const object& root) {
 }
 
 std::string to_prefab_text(const object& root) {
-  return to_prefab_json(root).dump(2) + "\n";
+  return baked::document_text(to_prefab_json(root));
 }
 
 std::shared_ptr<object> from_prefab_json(const json& doc) {

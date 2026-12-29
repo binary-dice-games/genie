@@ -6,6 +6,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_prefab.hpp"
+#include "src/baked/document_text.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/field_codec.hpp"
@@ -1100,10 +1101,8 @@ std::optional<std::string> prefab_manager::read_file(
   if (!bytes)
     return std::nullopt;
   try {
-    return baked::decode_prefab(
-               reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size())
-               .dump(2) +
-        "\n";
+    return baked::document_text(baked::decode_prefab(
+        reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()));
   } catch (const std::exception& e) {
     log_warning(kLogScene, "prefab '" + path + "': " + e.what());
     return std::nullopt;

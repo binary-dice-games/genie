@@ -3,6 +3,7 @@
 /// @brief Implementation of the scene <-> scene source JSON codec.
 #include "src/scene/scene_codec.hpp"
 #include "src/baked/baked_scene.hpp"
+#include "src/baked/document_text.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/prefab_codec.hpp"
@@ -27,15 +28,6 @@ bool is_structural(bison::key_t k) {
   return k == dynamic::CLASS || k == dynamic::PARENT ||
       k == dynamic::NAMESPACE || k == "layers"_key || k == "objects"_key ||
       k == "__layers_order__"_key;
-}
-
-json fields_json(const dynamic& d, bison::key_t klass) {
-  json out = json::object();
-  d.forEach([&](bison::key_t k, const field& f) {
-    if (!is_structural(k))
-      out[codec_key_name(k)] = field_to_value(f, class_field_proto(klass, k));
-  });
-  return out;
 }
 
 void read_fields(dynamic& d, bison::key_t klass, const json& node) {
@@ -71,7 +63,7 @@ json layer_json(bison::key_t key, const layer& lyr) {
   json node = json::object();
   node["class"] = codec_key_name(klass);
   node["key"] = codec_key_name(key);
-  node["fields"] = fields_json(lyr, klass);
+  node["fields"] = fields_to_json(lyr, klass, is_structural);
 
   std::vector<ordered_node> objects;
   if (auto* coll = lyr.findField<dynamic_ptr>("objects"_key); coll && *coll) {
@@ -93,7 +85,7 @@ json layer_json(bison::key_t key, const layer& lyr) {
 json to_scene_json(const scene& sc) {
   json doc = json::object();
   doc["genie_scene"] = baked::kSceneDocumentVersion;
-  doc["fields"] = fields_json(sc, "Scene"_key);
+  doc["fields"] = fields_to_json(sc, "Scene"_key, is_structural);
   std::vector<ordered_node> layers;
   if (auto* coll = sc.findField<dynamic_ptr>("layers"_key); coll && *coll) {
     (*coll)->forEachChild<layer>([&](bison::key_t k, layer& l) {
@@ -108,7 +100,7 @@ json to_scene_json(const scene& sc) {
 }
 
 std::string to_scene_text(const scene& sc) {
-  return to_scene_json(sc).dump(2) + "\n";
+  return baked::document_text(to_scene_json(sc));
 }
 
 scene_ptr from_scene_json(const json& doc) {

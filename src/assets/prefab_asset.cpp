@@ -3,6 +3,7 @@
 /// @brief Implementation and registration of PrefabAsset.
 #include "src/assets/prefab_asset.hpp"
 #include "src/baked/baked_prefab.hpp"
+#include "src/baked/document_text.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/logging/genie_log.hpp"
@@ -58,7 +59,7 @@ bool prefab_asset::set_baked(const std::string& bytes) {
   try {
     const auto doc = baked::decode_prefab(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
     parsed = from_prefab_json(doc);
-    text = doc.dump(2) + "\n";
+    text = baked::document_text(doc);
   } catch (const std::exception& e) {
     log_error(kLogAssets, std::string("prefab: ") + e.what());
     return false;

@@ -160,8 +160,8 @@ document"); `prefab_manager::write_prefab()` writes both.
 
 - `"node"` is the node's `"prefab_node"`. Object `"id"`s are never
   written; instantiation assigns them.
-- `"fields"` holds every field the instance itself holds (not prototype
-  defaults), keyed by registered name (`"#hex"` for an unregistered key).
+- `"fields"` holds the instance's fields that differ from their class default
+  (spec/40_binary_baked_assets/DESIGN.md "Scene sources"), keyed by registered name (`"#hex"` for an unregistered key).
   Values are plain JSON for bool, int, float, string, key and number
   arrays; anything else (nested objects, byte arrays) is written as
   `{"$bison": "<base64 of the bison-serialized field>"}`, so the format is

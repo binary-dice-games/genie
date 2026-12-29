@@ -176,6 +176,8 @@ add_library(genie_baked STATIC
   baked/baked_scene.hpp
   baked/baked_strings.hpp
   baked/baked_strings.cpp
+  baked/document_text.hpp
+  baked/document_text.cpp
   baked/tileset_definition.hpp
   baked/tileset_definition.cpp
   baked/tileset_json.hpp

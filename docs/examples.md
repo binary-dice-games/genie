@@ -207,6 +207,19 @@ that off, set this in `genie.json` or in the project's `"settings"`:
 
 It is read at startup and is on by default.
 
+### Default values in scene and prefab files
+
+The editor writes only the fields that differ from the default of their class,
+so files stay short; a field that is not there has the default. If a class gets
+another default later, objects that never changed the field follow it. To write
+every field instead, set this in the project's `"settings"`:
+
+```json
+{ "editor": { "omit_default_values": false } }
+```
+
+A file changes when it is saved the next time. Both forms load the same way.
+
 ## Authoring a sprite shader
 
 A sprite's `SpriteComponent` can reference a `.shader` that replaces the

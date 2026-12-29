@@ -4,6 +4,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_scene.hpp"
+#include "src/baked/document_text.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/toolchains/scene_toolchain.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -299,7 +300,7 @@ bool asset_manager::write_back_copy(const std::string& path) const {
     std::string error;
     try {
       const auto bytes = baked::read_file(baked);
-      const std::string text = baked::decode_scene(bytes.data(), bytes.size()).dump(2) + "\n";
+      const std::string text = baked::document_text(baked::decode_scene(bytes.data(), bytes.size()));
       if (toolchains::save_scene_source(sources_, path, text, error))
         return true;
     } catch (const std::exception& e) {
