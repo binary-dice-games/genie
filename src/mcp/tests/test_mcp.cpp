@@ -484,7 +484,8 @@ TEST_F(McpTest, GetObjectTellsWhetherAPanelIsOpen) {
   EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], false);
   with_context([&](genie::context& gs) {
     auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
-    obj->component_as<genie::ui_panel_component>()->set_open(true); // as the UI does
+    // As the UI does.
+    dynamic_cast<genie::ui_panel_component*>(obj->find_component(bdg::bison::key_t{"UiPanelComponent"}))->set_open(true);
   });
   EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], true);
   auto plain = ok("create_object", {{"name", "Plain"}})["id"].get<uint32_t>();

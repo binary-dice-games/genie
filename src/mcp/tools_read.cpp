@@ -199,7 +199,7 @@ json get_object(tool_context& tc, const json& a) {
   });
   out["children"] = kids;
   // Not a field: whether the panel shows now (a script opens and closes it).
-  if (auto* panel = obj.component_as<ui_panel_component>())
+  if (auto* panel = dynamic_cast<ui_panel_component*>(obj.find_component(key_t{"UiPanelComponent"})))
     out["panel_open"] = panel->is_open();
   out["prefab"] = prefab_info(obj);
   out["info"] = object_info_summary(obj, true);

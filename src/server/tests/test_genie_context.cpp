@@ -310,7 +310,7 @@ TEST_F(GenieContextTest, ScriptsOfAReplacedSceneGetTheirLastCallsWithTheirObject
     script->add_slot("leaver.py");
     obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(script)});
     auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-    layer->add_object(key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    layer->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
     scenes.add("A"_key, sc);

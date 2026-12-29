@@ -2931,7 +2931,8 @@ TEST_F(RenderViewportDeferredTest, GameCursorShowsOnlyOverARunningGameView) {
     (*vp)["game_view"_key] = game_view;
     mock_deferred_renderer renderer;
     ImGui::GetIO().AddMousePosEvent(mouse.x, mouse.y);
-    for (int i = 0; i < 2; ++i) { // ImGui knows the hovered window a frame later
+    // ImGui hides a new window while it measures it, then knows the hovered one a frame later.
+    for (int i = 0; i < 4; ++i) {
       renderer.cursors.clear();
       in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
     }
