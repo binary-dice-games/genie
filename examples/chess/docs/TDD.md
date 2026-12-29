@@ -179,7 +179,7 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 | 6 | Main menu, settings | Choices apply at once and are kept | done |
 | 7 | Network | A whole game between two apps | done |
 | 8 | Result screen, animation | Each result shows correctly | done |
-| 9 | Sound and music | Every event is heard | done, not yet listened to |
+| 9 | Sound and music | Every event is heard | the pieces are heard; music and buttons wait for the engine (NOTES, "Engine gaps") |
 | 11 | The real art: board of tiles, pieces, markers | As the art guide shows | done |
 | 12 | Pickers in the settings, credits | Every option can be chosen | done |
 | 13 | Mouse cursors | Arrow, hand, hourglass | done; the hand waits for the engine ([NOTES](NOTES.md)) |

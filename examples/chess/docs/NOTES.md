@@ -326,7 +326,9 @@ to work around them came after step 15.
 
 ### Waiting for the user's decision
 
-Nothing at the moment.
+| The game needs | What the engine does | In the game now | Suggestion |
+|---|---|---|---|
+| Music, and the sounds of the buttons | `play_music()`, `crossfade_to()` and the sounds of UI widgets only look among the sounds already loaded, and do nothing, without a message, when theirs is not. Nothing loads them. An `AudioSourceComponent` does load its sound | No music and no button sounds, only the sounds of the pieces. The engine's demo has no music either | Load the sound when it is asked for, and warn when the file is missing |
 
 ### Changed in the engine without asking first
 
