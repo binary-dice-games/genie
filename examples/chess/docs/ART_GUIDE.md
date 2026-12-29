@@ -24,8 +24,9 @@ around it. Chunky, hand-placed pixels; no gradients, no anti-aliasing.
   player's right makes the pieces cast soft shadows, so do not draw any.
 - **UI frames:** 12 x 12 with a border of 3, stretched in the middle.
 - **Mouse cursors:** 16 x 16, enlarged twice by their `.meta`.
-- **Screen:** a flat arcade monitor (`postfx/crt_arcade`): one scanline for each
-  image pixel, which darkens the picture a little. Judge colors with it on.
+- **Screen:** a slightly curved arcade monitor (`postfx/crt_arcade`): one
+  scanline for each image pixel, which darkens the picture a little. Judge
+  colors with it on.
 - **File names:** `<image>_color.png` in the folder of its atlas. The atlas and
   its pivots and borders are in `assets/textures/<folder>.meta`.
 
@@ -91,7 +92,7 @@ hover -16 dB, clicks -7 dB, moves -3 dB, music -5 dB.
 | Markers | `textures/markers/{thin,bold}-{selected,legal_move,capture,last_move}_color.png` | Pack |
 | Pictures for the settings | `textures/previews/` | Put together from the pack |
 | Frames, buttons, crown, menu background | `textures/ui/` | `tools/make_art.py` |
-| CRT effect | `postfx/crt*` | The engine's demo; flat glass, 360 lines, lighter |
+| CRT effect | `postfx/crt*` | The engine's demo; 360 lines, lighter |
 | Mouse cursors | `cursors/{arrow,hand}.png`, `cursors/wait/` | `tools/make_art.py` |
 | Sounds, music | `audio/` | `tools/make_art.py` |
 | Font | `fonts/GenieSpritePx.ttf` | The engine's demo |

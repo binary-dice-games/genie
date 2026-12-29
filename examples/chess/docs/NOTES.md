@@ -238,8 +238,12 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **In the editor:** a folder of images and a `.meta` with the toolchain
   `cursor`; the *hotspot* is the pixel that points. See
   [the guide](../../../docs/cursors.md).
-- **Learned:** ask what is under the mouse in one place. Buttons and pieces only
-  report that the mouse came or went; `pointer.py` decides.
+- **Learned:**
+  - Ask what is under the mouse in one place. Buttons and pieces only report that
+    the mouse came or went; `pointer.py` decides.
+  - `on_pointer_enter` is for objects of the world. A button of the interface gets
+    `on_ui_state_changed`, with `Hover` or `Pressed`. We used the first for both,
+    and saw it only when screenshots began to show the cursor (step 17).
 
 ## Step 14: a computer opponent
 
@@ -267,8 +271,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **In the editor:** drag `crt_arcade` from the Assets panel onto **Add Effect**
   of the camera.
 - **Learned:** an effect that bends the picture moves the buttons away from where
-  the mouse finds them. The copy has no *Curvature*, and as many *Scanlines* as
-  the art has pixels.
+  the system's mouse cursor points. So the copy had no *Curvature* until step 17.
+  It has as many *Scanlines* as the art has pixels.
 
 ## Step 16: shadows
 
@@ -294,6 +298,19 @@ A log of how the game was built, in order: the raw material of its tutorial.
   - The isometric view turns the board by 45 degrees, so one direction has to
     suit both views. The first one hid the shadows behind the pieces.
 
+## Step 17: curved glass
+
+- **Did:** gave the CRT effect back its *Curvature*, 0.03, and let the engine draw
+  the mouse cursor into the picture instead of the system over it. The effect
+  then bends the cursor and the button below it alike.
+- **In the editor:** set `curvature` in `postfx/crt_arcade.preset.json`. In
+  `genie.project`, add `"cursor": {"mode": "Sprite"}` to `"settings"`, next to
+  `"video"`. A script can do it too: `genie.cursor.mode = 'Sprite'`.
+- **Check:** [the mouse on a button in the corner](images/17_curved_screen.png). It
+  is at (1250, 34), about 30 pixels from where the cursor shows, and the
+  button lights up.
+- **Learned:** nothing else changed. No script and no click knows about the glass.
+
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
@@ -310,7 +327,7 @@ that are still in the game.
 
 | The game needs | What the engine does | In the game now | Suggestion |
 |---|---|---|---|
-| Buttons and pieces that can be clicked under a curved CRT effect | Clicks do not follow an effect that bends the picture | The effect has no curvature | Let an effect say how it moves the picture, and apply it to the mouse |
+| A hand over buttons and pieces: they tell `pointer.py`, which is also the script of an object, what the mouse is over | A script that is attached to an object and imported by another one exists twice, each with its own variables. `button.py` fills the list of one copy, the object reads the other, which stays empty | The cursor stays an arrow over buttons and pieces | One module per script file, however it is loaded |
 | The computer player to go on thinking on a busy computer | A script's 20 ms are measured by the clock on the wall, so the time other programs take counts too: with every core busy, a step of the search that takes under 1 ms was stopped with `TimeoutError` | The computer stops playing when that happens; seen once, with the engine's whole test suite running | Count only the processor time of the thread that runs the script |
 
 ### Changed in the engine without asking first
@@ -327,6 +344,7 @@ Bugs fixed before the rule; the user can still decide otherwise.
 
 | Gap | Decision |
 |---|---|
+| Under a CRT effect with curved glass, the mouse cursor pointed beside what a click hit | Added: `genie.cursor.mode`. With `Sprite` the engine draws the cursor into the picture, and the effect bends it too |
 | `set_play_state` `play` over MCP started nothing while an editor without a display was idle | Fixed |
 | A `NetVar` over about 1,200 bytes was never sent to the joiner, without any warning | Fixed |
 | `session_ended` never reached scripts when the session ended by timeout | Fixed |

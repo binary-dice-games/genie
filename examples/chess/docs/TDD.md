@@ -121,9 +121,10 @@ its move to `Match` like a player.
 `North` or `South`. Zoom is set for each combination.
 
 **The screen** looks like an arcade monitor: both cameras have the effect
-`postfx/crt_arcade.postfx`, copied from the engine's demo project. Its glass is
-flat here: a curved picture would no longer be where the mouse clicks. It draws
-one scanline for each pixel of the art.
+`postfx/crt_arcade.postfx`, copied from the engine's demo project. It draws one
+scanline for each pixel of the art. Its glass is curved, so the project's
+`cursor.mode` is `Sprite`: the engine draws the mouse cursor into the picture,
+where it bends together with the buttons it points at.
 
 **Settings.** `genie.settings` stores them; volumes and fullscreen are bound to
 the engine's own keys.
@@ -181,8 +182,9 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 | 9 | Sound and music | Every event is heard | done, not yet listened to |
 | 11 | The real art: board of tiles, pieces, markers | As the art guide shows | done |
 | 12 | Pickers in the settings, credits | Every option can be chosen | done |
-| 13 | Mouse cursors | Arrow, hand, hourglass | done |
+| 13 | Mouse cursors | Arrow, hand, hourglass | done; the hand waits for the engine ([NOTES](NOTES.md)) |
 | 14 | Computer opponent | Its first moves with white; whole games not played yet | done |
+| 17 | Curved glass | The cursor bends with the picture | done |
 | 10 | Polish, packaged build | The checklist of the GDD | done |
 
 ## 10. Testing

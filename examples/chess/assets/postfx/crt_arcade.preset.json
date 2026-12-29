@@ -1,10 +1,10 @@
 {
   "base": "postfx/crt.postfx",
   "display_name": "CRT: Arcade",
-  "description": "A flat arcade monitor: sharp scanlines, aperture grille. The demo's preset without the bulge, which would part the picture from the mouse, and with one scanline for each pixel of the art.",
+  "description": "An arcade monitor with slightly curved glass: sharp scanlines, aperture grille. The demo's preset, a little lighter and with one scanline for each pixel of the art.",
   "param_values": {
     "curvature": [
-      0.0
+      0.03
     ],
     "mask_type": [
       1

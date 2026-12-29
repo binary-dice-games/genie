@@ -9,11 +9,11 @@ class Button(Behaviour):
     def on_click(self, event):
         genie.publish('clicked_' + self.object.name, button=self.object.name)
 
-    def on_pointer_enter(self, event):
-        pointer.enter(self.object)
-
-    def on_pointer_exit(self, event):
-        pointer.leave(self.object)
+    def on_ui_state_changed(self, event):
+        if event['state'] in ('Hover', 'Pressed'):
+            pointer.enter(self.object)
+        else:
+            pointer.leave(self.object)
 
     def on_disable(self):
         pointer.leave(self.object)
