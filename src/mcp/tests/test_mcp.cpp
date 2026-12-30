@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <string>
 
 namespace genie = bdg::genie;
@@ -455,6 +456,8 @@ TEST_F(McpTest, PaintTilesTakesATileByItsName) {
   const json asset = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
   ASSERT_EQ(asset["tiles"].size(), 5U);
   EXPECT_EQ(asset["tiles"][1], (json{{"id", 2}, {"name", "w"}, {"group", 2}}));
+  EXPECT_EQ(asset["groups"][2]["size"], json({2, 2}));
+  EXPECT_EQ(asset["groups"][2]["block_depth"], 1);
   ok("create_scene", {{"name", "S"}});
   auto id = ok("create_object",
       {{"name", "Map"},
@@ -516,6 +519,157 @@ TEST_F(McpTest, PaintBlocksFillsRecolorsAndErasesInOneUndoStepEach) {
   EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"shape", "thin_wall"}, {"sides", {"up"}}, {"cells", one}})["code"],
       "invalid_argument");
   EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"height", 0}, {"cells", one}})["code"], "invalid_argument");
+}
+
+namespace {
+
+class McpBlocksTest : public McpTest {
+ protected:
+  /// @brief A map of two cubes of color 3 side by side at (0, 0) with a third on
+  ///        the west one, and a ramp of color 5 at (4, 0).
+  uint32_t block_out() {
+    with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+    ok("create_scene", {{"name", "S"}});
+    const uint32_t id = create_map("tilesets/m.tileset");
+    ok("paint_blocks", {{"object", id}, {"color", 3}, {"rect", {0, 0, 1, 0}}});
+    ok("paint_blocks", {{"object", id}, {"color", 3}, {"level", 1}, {"rect", {0, 0, 0, 0}}});
+    ok("paint_blocks", {{"object", id}, {"color", 5}, {"shape", "ramp"}, {"rect", {4, 0, 4, 0}}});
+    return id;
+  }
+
+  uint32_t create_map(const char* tileset) {
+    return ok("create_object",
+        {{"name", "Map"},
+            {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", tileset}}}}})}})["id"]
+        .get<uint32_t>();
+  }
+};
+
+} // namespace
+
+TEST_F(McpBlocksTest, TilemapQueriesDescribeBlocksAndTiles) {
+  const auto id = block_out();
+  ok("paint_tiles", {{"object", id}, {"tile", "w"}, {"rect", {0, 5, 2, 6}}});
+  const size_t depth = undo_depth();
+
+  const json map = ok("get_tilemap", {{"object", id}});
+  EXPECT_EQ(map["tileset"], "tilesets/m.tileset");
+  EXPECT_TRUE(map["takes_blocks"].get<bool>());
+  ASSERT_EQ(map["levels"].size(), 2U);
+  EXPECT_EQ(map["levels"][0]["bounds"], json({0, 0, 4, 6}));
+  EXPECT_EQ(map["levels"][0]["shapes"], (json{{"cube", 2}, {"ramp", 1}}));
+  EXPECT_EQ(map["levels"][0]["floor_tiles"], 6);
+  EXPECT_EQ(map["levels"][1]["blocks"], 1);
+  EXPECT_EQ(map["levels"][1]["unpainted_faces"], 5);
+  EXPECT_EQ(map["block_colors"][2]["blocks"], 3);
+  EXPECT_EQ(map["block_colors"][2]["hex"].get<std::string>().size(), 7U);
+  for (const auto& [color, name] : std::map<int, const char*>{
+           {1, "white"}, {3, "gray"}, {5, "green"}, {10, "brown"}, {11, "red"}, {12, "orange"}, {15, "blue"}, {16, "purple"}})
+    EXPECT_EQ(map["block_colors"][color - 1]["name"], name) << color;
+
+  const json cells = ok("get_tilemap_cells", {{"object", id}});
+  EXPECT_EQ(cells["total"], 5) << cells.dump();
+  // The west cube is covered by its neighbour and the cube above.
+  const json& west = cells["cells"][0];
+  EXPECT_EQ(west["rect"], json({0, 0, 0, 0}));
+  EXPECT_EQ(west["covered"], json({"top", "east"}));
+  EXPECT_EQ(west["tiles"]["south"], 0);
+  // Equal cells are one rectangle, tiles have names.
+  const json floor = ok("get_tilemap_cells", {{"object", id}, {"rect", {0, 4, 9, 9}}});
+  ASSERT_EQ(floor["cells"].size(), 1U);
+  EXPECT_EQ(floor["cells"][0], (json{{"rect", {0, 5, 2, 6}}, {"level", 0}, {"floor", 2}}));
+  EXPECT_EQ(floor["tile_names"]["2"]["name"], "w");
+
+  EXPECT_EQ(ok("get_tilemap_cells", {{"object", id}, {"color", 5}})["cells"][0]["shape"], "ramp");
+  EXPECT_EQ(ok("get_tilemap_cells", {{"object", id}, {"shape", "cube"}, {"level", 1}})["total"], 1);
+  const json page = ok("get_tilemap_cells", {{"object", id}, {"limit", 2}});
+  EXPECT_EQ(page["cells"].size(), 2U);
+  EXPECT_EQ(page["next_offset"], 2);
+  const json last = ok("get_tilemap_cells", {{"object", id}, {"limit", 2}, {"offset", 4}});
+  EXPECT_EQ(last["cells"].size(), 1U);
+  EXPECT_FALSE(last.contains("next_offset"));
+  EXPECT_EQ(undo_depth(), depth) << "reading is no edit";
+
+  EXPECT_EQ(fail("get_tilemap_cells", {{"object", id}, {"height", 2}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("get_tilemap_cells", {{"object", id}, {"shape", "teapot"}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("get_tilemap", {{"object", id}, {"page", "walk"}})["code"], "not_found");
+}
+
+TEST_F(McpBlocksTest, PaintBlockFacesPaintsTheVisibleSidesOfBlocksByColor) {
+  const auto id = block_out();
+  const auto tile = [&](genie::tile_coord c, genie::face_ref at) {
+    int32_t out = 0;
+    with_context([&](genie::context& gs) {
+      auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+      out = obj->component_as<genie::tilemap_component>()->get_tile(c, std::nullopt, at);
+    });
+    return out;
+  };
+  using genie::tile_face;
+  const size_t depth = undo_depth();
+  json r = ok("paint_block_faces", {{"object", id}, {"color", 3}, {"faces", {"sides"}}, {"tile", "w"}});
+  EXPECT_EQ(r["faces"], 10) << "the two sides between the cubes are hidden";
+  EXPECT_EQ(r["changed"], 10);
+  EXPECT_EQ(undo_depth(), depth + 1);
+  EXPECT_EQ(tile({0, 0}, {tile_face::south, 1}), 2);
+  EXPECT_EQ(tile({0, 0}, {tile_face::east, 0}), 0);
+  EXPECT_EQ(tile({4, 0}, {tile_face::west, 0}), 0) << "another color";
+
+  // A terrain on the rest, ramp included; the painted sides stay.
+  r = ok("paint_block_faces", {{"object", id}, {"group", 1}, {"unpainted", true}});
+  EXPECT_EQ(tile({0, 0}, {tile_face::floor, 2}), 1);
+  EXPECT_EQ(tile({0, 0}, {tile_face::floor, 1}), 0) << "a cube stands there";
+  EXPECT_EQ(tile({1, 0}, {tile_face::floor, 1}), 1);
+  EXPECT_EQ(tile({4, 0}, {tile_face::ramp_north, 0}), 1);
+  EXPECT_EQ(tile({0, 0}, {tile_face::south, 0}), 2);
+  EXPECT_EQ(ok("get_tilemap_cells", {{"object", id}, {"unpainted", true}})["total"], 0);
+
+  // Erasing the tiles keeps every block, the ramp too.
+  ok("paint_block_faces", {{"object", id}, {"erase", true}});
+  EXPECT_EQ(tile({0, 0}, {tile_face::south, 0}), 0);
+  EXPECT_EQ(ok("get_tilemap_cells", {{"object", id}, {"shape", "ramp"}})["cells"][0]["tiles"]["top"], 0);
+  EXPECT_EQ(ok("get_tilemap", {{"object", id}})["levels"][0]["blocks"], 3);
+  for (int i = 0; i < 3; ++i)
+    ok("undo");
+  EXPECT_EQ(undo_depth(), depth);
+  EXPECT_EQ(tile({0, 0}, {tile_face::south, 1}), 0);
+  EXPECT_EQ(ok("get_tilemap", {{"object", id}})["levels"][0]["shapes"]["ramp"], 1);
+
+  EXPECT_EQ(fail("paint_block_faces", {{"object", id}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("paint_block_faces", {{"object", id}, {"tile", 1}, {"group", 1}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("paint_block_faces", {{"object", id}, {"group", 3}})["code"], "invalid_argument") << "a stamp";
+  EXPECT_EQ(fail("paint_block_faces", {{"object", id}, {"tile", 1}, {"faces", {"bottom"}}})["code"], "invalid_argument");
+}
+
+TEST_F(McpBlocksTest, PaintBlockFacesKeepsARampThatStandsOnABlock) {
+  const auto id = block_out();
+  ok("paint_blocks", {{"object", id}, {"color", 6}, {"shape", "ramp"}, {"level", 1}, {"rect", {1, 0, 1, 0}}});
+  ok("paint_block_faces", {{"object", id}, {"level", 0}, {"faces", {"top"}}, {"covered", true}, {"tile", 1}});
+  EXPECT_EQ(ok("get_tilemap_cells", {{"object", id}, {"level", 1}, {"shape", "ramp"}})["total"], 1);
+}
+
+TEST_F(McpBlocksTest, PaintBlockFacesJoinsTerrainOnEverySide) {
+  with_context([](genie::context& gs) {
+    std::filesystem::create_directories(gs.resource_dir / "tilesets");
+    // Corners: top left, top right, bottom right, bottom left; 3 is grass left of water.
+    bdg::genie::test::write_baked_tileset(gs.resource_dir / "tilesets/t.tileset", R"({"atlas": "textures/m.atlas",
+      "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"}],
+      "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2},
+                {"id": 3, "image": "gw", "corners": [1, 2, 2, 1]}, {"id": 4, "image": "wg", "corners": [2, 1, 1, 2]}]})");
+  });
+  ok("create_scene", {{"name", "S"}});
+  const auto id = create_map("tilesets/t.tileset");
+  ok("paint_blocks", {{"object", id}, {"color", 3}, {"rect", {0, 0, 5, 0}}});
+  ok("paint_block_faces", {{"object", id}, {"group", 1}, {"faces", {"south", "north", "top"}}});
+  ok("paint_block_faces", {{"object", id}, {"group", 2}, {"faces", {"south", "north", "top"}}, {"rect", {3, 0, 5, 0}}});
+  const auto at = [&](int x) {
+    return ok("get_tilemap_cells", {{"object", id}, {"rect", {x, 0, x, 0}}})["cells"][0]["tiles"];
+  };
+  EXPECT_EQ(at(1)["south"], 1);
+  EXPECT_EQ(at(2)["south"], 3);
+  EXPECT_EQ(at(3)["south"], 2);
+  EXPECT_EQ(at(2)["top"], 3);
+  EXPECT_EQ(at(2)["north"], 4) << "from behind, the water is on the left";
 }
 
 TEST_F(McpTest, BlockShapesAreListedWithTheSidesTheyShow) {

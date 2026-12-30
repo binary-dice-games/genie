@@ -62,14 +62,64 @@ block_ref placed_block(
   return out;
 }
 
-bool has_block(const tilemap_component& map, tile_coord cell, int32_t level) {
-  return !map.block_at(cell, level).thin() || map.thin_wall_sides(cell, level) || is_ramp(map.ramp_at(cell, level));
+bool has_block(
+    const tilemap_component& map, tile_coord cell, int32_t level, const tilemap_component::page_ref& page) {
+  return !map.block_at(cell, level, page).thin() || map.thin_wall_sides(cell, level, page) ||
+      is_ramp(map.ramp_at(cell, level, page));
 }
 
-block_ref shown_block(const tilemap_component& map, tile_coord cell, int32_t level) {
-  block_ref out = map.block_at(cell, level);
-  if (const tile_face ramp = map.ramp_at(cell, level); is_ramp(ramp))
+block_ref shown_block(
+    const tilemap_component& map, tile_coord cell, int32_t level, const tilemap_component::page_ref& page) {
+  block_ref out = map.block_at(cell, level, page);
+  if (const tile_face ramp = map.ramp_at(cell, level, page); is_ramp(ramp))
     out = {ramp_shape_id(), ramp_turns_of(ramp), false, out.collision, out.color};
+  return out;
+}
+
+std::vector<block_slot> block_slots(
+    const tilemap_component& map, tile_coord cell, int32_t level, const tilemap_component::page_ref& page) {
+  std::vector<block_slot> out;
+  if (!has_block(map, cell, level, page))
+    return out;
+  const block_ref block = shown_block(map, cell, level, page);
+  const uint8_t panels = block.thin() ? map.thin_wall_sides(cell, level, page) : uint8_t{0};
+  const block_shape* shape = block.thin() ? nullptr : &shape_of(block);
+  // Whether the block of a neighbour hides side `side` (`covers` bits) of its
+  // cell: as drawing decides it, one without a color may show through.
+  const auto fills = [&](tile_coord c, int32_t z, uint8_t side) {
+    const block_ref b = map.block_at(c, z, page);
+    return b.color && !b.thin() && b.shape != ramp_shape_id() && (shape_of(b).covers & side);
+  };
+  // Whether every face that shows `side` lies on that side of the cell.
+  const auto flush = [&](tile_face side, uint8_t bit) {
+    if (!shape)
+      return true;
+    for (const auto& part : shape->parts)
+      for (const block_face& f : part)
+        if (f.side == side && !(f.on & bit))
+          return false;
+    return true;
+  };
+  const auto add = [&](tile_face side, face_ref at, bool covered) {
+    const int32_t id = map.get_tile(cell, page, at) & kTileIdMask;
+    out.push_back({side, at, id == kSolidRampTile ? 0 : id, covered});
+  };
+  if (shape && (shape->shows & kCoversTop)) {
+    const tile_face ramp = map.ramp_at(cell, level, page);
+    const bool covered = flush(tile_face::floor, kCoversTop) && fills(cell, level + 1, kCoversBottom);
+    if (is_ramp(ramp))
+      add(tile_face::floor, {ramp, level}, covered);
+    else
+      add(tile_face::floor, {tile_face::floor, level + 1}, covered || is_ramp(map.ramp_at(cell, level + 1, page)));
+  }
+  for (const tile_face side : kSides) {
+    const uint8_t bit = block_side_bit(side);
+    if (!((shape ? shape->shows : panels) & bit))
+      continue;
+    const tile_coord step = ramp_rise_step(ramp_toward(side));
+    add(side, {side, level},
+        flush(side, bit) && fills({cell.x + step.x, cell.y + step.y}, level, block_side_bit(opposite_side(side))));
+  }
   return out;
 }
 

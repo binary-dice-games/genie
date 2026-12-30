@@ -69,6 +69,38 @@ TEST(BlockToolsTest, ThinWallsAddUpAndOtherShapesReplace) {
   EXPECT_FALSE(genie::has_block(*map, {0, 0}, 0));
 }
 
+TEST(BlockToolsTest, SlotsAreTheSidesAShapeShowsAndWhetherTheyAreSeen) {
+  using genie::tile_face;
+  auto map = make_map();
+  const auto put = [&](genie::tile_coord c, int32_t level, const char* shape, uint8_t color) {
+    genie::apply_block_write(*map, {c, level, {*genie::parse_block_shape(shape), 0, false, {}, color}});
+  };
+  // "south east*": the slots' sides, * for a covered one.
+  const auto slots = [&](genie::tile_coord c, int32_t level) {
+    std::string out;
+    for (const genie::block_slot& s : genie::block_slots(*map, c, level))
+      out += std::string{out.empty() ? "" : " "} + genie::tile_face_name(s.side) + (s.covered ? "*" : "");
+    return out;
+  };
+  EXPECT_EQ(slots({0, 0}, 0), "");
+  put({0, 0}, 0, "cube", 1);
+  put({1, 0}, 0, "cube", 1);
+  put({0, 0}, 1, "cube", 1);
+  EXPECT_EQ(slots({0, 0}, 0), "floor* south west north east*");
+  put({1, 0}, 0, "cube", 0); // drawn by its tiles only
+  EXPECT_EQ(slots({0, 0}, 0), "floor* south west north east");
+  put({1, 0}, 0, "cylinder", 1);
+  EXPECT_EQ(slots({1, 0}, 0), "floor south west north east") << "its round side is not on the cube's";
+  put({0, 0}, 1, "ramp", 1);
+  EXPECT_EQ(slots({0, 0}, 0), "floor* south west north east") << "a tile on top would replace the ramp";
+  const auto top = genie::block_slots(*map, {0, 0}, 1).front();
+  EXPECT_EQ(top.at, (genie::face_ref{tile_face::ramp_north, 1}));
+  EXPECT_EQ(top.tile, 0);
+  map->set_tiles({{5, 5}}, {7}, std::nullopt, {tile_face::south, 0});
+  ASSERT_EQ(slots({5, 5}, 0), "south");
+  EXPECT_EQ(genie::block_slots(*map, {5, 5}, 0).front().tile, 7);
+}
+
 TEST(BlockToolsTest, ReferenceTilesMatchThoseOfTheDesign) {
   const fs::path dir = fs::temp_directory_path() / "genie_block_guides";
   fs::remove_all(dir);
