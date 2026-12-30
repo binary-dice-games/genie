@@ -57,12 +57,15 @@ namespace {
 
 // Box2D docs' own recommended pattern (matches hello.html's own loop):
 // a fixed sub-step, decoupled from the render framerate.
-constexpr float kFixedTimeStep = 1.0f / 60.0f;
+/// Steps a second without a `"physics.step_rate"`, and the rates it may have.
+constexpr int32_t kDefaultStepRate = 60;
+constexpr int32_t kMinStepRate = 30;
+constexpr int32_t kMaxStepRate = 7680;
 constexpr int kSubStepCount = 4;
-// Caps how many fixed steps one tick() call may take, so a long stall (a
+// Caps how much time one tick() call may simulate, so a long stall (a
 // debugger pause, a slow frame) doesn't force a burst of catch-up steps
 // that itself takes even longer -- the classic "spiral of death."
-constexpr int kMaxStepsPerTick = 5;
+constexpr float kMaxSecondsPerTick = 5.0f / 60.0f;
 
 // genie's world is Y-down, matching screen space (see
 // view_2d::to_screen() and spec/07_rendering/DESIGN.md's "Clip-space orientation",
@@ -94,6 +97,31 @@ key_t unpack_id(void* p) {
 
 key_t scene_key(const scene& sc) {
   return key_t{sc.get_as<std::string>("name"_key, "")};
+}
+
+/// @brief The value of `"restitution_combine"` as a Box2D user material: the
+///        order says which of two different ones is used, the highest.
+uint64_t combine_of(key_t mode) {
+  if (mode == "Average"_key)
+    return 1;
+  if (mode == "Multiply"_key)
+    return 2;
+  if (mode == "Minimum"_key)
+    return 3;
+  return 0; // Maximum, Box2D's own rule
+}
+
+float combine_restitution(float a, uint64_t mode_a, float b, uint64_t mode_b) {
+  switch (std::max(mode_a, mode_b)) {
+    case 1:
+      return 0.5f * (a + b);
+    case 2:
+      return a * b;
+    case 3:
+      return std::min(a, b);
+    default:
+      return std::max(a, b);
+  }
 }
 
 // query_static_overlap()'s b2World_OverlapAABB callback state -- stops at
@@ -132,6 +160,42 @@ float ray_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fractio
   return fraction; // clip the ray: later hits must be closer
 }
 
+// circle_cast()'s b2World_CastShape callback state.
+struct circle_query {
+  const ray_cast_options* options = nullptr;
+  vec2 from;
+  vec2 direction; ///< Unit length.
+  float radius = 0.0f;
+  std::optional<circle_cast_hit> hit;
+  float fraction = 1.0f;
+};
+
+float circle_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fraction, void* context) {
+  auto* query = static_cast<circle_query*>(context);
+  const key_t id = unpack_id(b2Shape_GetUserData(shape_id));
+  if (query->hit && fraction >= query->fraction)
+    return query->fraction;
+  if ((query->options->ignore_object.id != 0U && id.id == query->options->ignore_object.id) ||
+      (b2Shape_IsSensor(shape_id) && !query->options->include_triggers))
+    return -1.0f; // filter out and carry on
+  const vec2 at{static_cast<float>(point.x), static_cast<float>(point.y)};
+  vec2 n{normal.x, normal.y};
+  if (fraction == 0.0f) {
+    // It starts on this shape. One it only touches stops it when it moves into
+    // it; one it is deep inside of, or leaves, does not.
+    n = query->from - at;
+    const float distance = std::sqrt(n.x * n.x + n.y * n.y);
+    if (distance < 0.9f * query->radius)
+      return -1.0f;
+    n = n * (1.0f / distance);
+    if (n.x * query->direction.x + n.y * query->direction.y > -1e-3f)
+      return -1.0f;
+  }
+  query->fraction = fraction;
+  query->hit = circle_cast_hit{{id, at, n}, {}};
+  return fraction; // clip the cast: later hits must be closer
+}
+
 // atan2(m10, m00) recovers the rotation angle from a transform2d built by
 // from_trs()/compose() (both only ever combine rotation + scale, never an
 // independent shear) -- see extract_scale()'s sibling doc note.
@@ -160,12 +224,14 @@ struct tracked_body {
   bool remote = false; ///< kinematic replica of another app's body (spec/39_networking)
   std::int32_t last_velocity_request_id = 0;
   std::int32_t last_impulse_request_id = 0;
+  std::int32_t last_position_request_id = 0;
   /// The material and damping fields `resync_body()` last applied: a
   /// setter runs only when its field changed
   /// (spec/59_main_loop_performance/DESIGN.md section 4.3).
   struct applied_material {
     float density, friction, restitution, gravity_scale, linear_damping, angular_damping;
     bool fixed_rotation;
+    key_t restitution_combine;
   };
   std::optional<applied_material> material;
   /// The facing a `"Sprite"` shape was built for, or `std::nullopt` for any
@@ -437,6 +503,7 @@ b2WorldId world_of(world_state& state, int32_t slice) {
     }
     it->second.world = b2CreateWorld(&def);
     b2World_SetPreSolveCallback(it->second.world, pre_solve, state.rules.get());
+    b2World_SetRestitutionCallback(it->second.world, combine_restitution);
   }
   return it->second.world;
 }
@@ -483,6 +550,7 @@ b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, ke
     shape_def.filter.maskBits = ~kRampBlockCategory;
   shape_def.material.friction = rb.friction();
   shape_def.material.restitution = rb.restitution();
+  shape_def.material.userMaterialId = combine_of(rb.restitution_combine());
   // Always on: collision detection is the point of this integration
   // (spec/11_physics/DESIGN.md's "Collision events" section) -- there's no
   // per-rigidbody opt-out field in this iteration.
@@ -522,6 +590,7 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // (bumped after creation) triggers resync_body()'s apply-once branch.
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
+  tb.last_position_request_id = rb.position_request_id();
   if (rb.get_as<key_t>("shape"_key, "Box"_key) == "Sprite"_key)
     tb.shape_facing = obj.world_facing();
   state.bodies.emplace(obj_id, tb);
@@ -644,7 +713,7 @@ void resync_trigger_body(const world_state& state, tracked_trigger& tt, object& 
 // stepping -- Box2D is not internally thread-safe.
 void resync_body(tracked_body& tb, rigidbody_component& rb) {
   const tracked_body::applied_material now{rb.density(), rb.friction(), rb.restitution(), rb.gravity_scale(),
-      rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation()};
+      rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation(), rb.restitution_combine()};
   const auto changed = [&](auto field) { return !tb.material || (*tb.material).*field != now.*field; };
   using m = tracked_body::applied_material;
   if (changed(&m::density))
@@ -653,6 +722,8 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
     b2Shape_SetFriction(tb.shape, now.friction);
   if (changed(&m::restitution))
     b2Shape_SetRestitution(tb.shape, now.restitution);
+  if (changed(&m::restitution_combine))
+    b2Shape_SetUserMaterial(tb.shape, combine_of(now.restitution_combine));
   if (changed(&m::gravity_scale))
     b2Body_SetGravityScale(tb.body, now.gravity_scale);
   if (changed(&m::linear_damping))
@@ -705,6 +776,41 @@ void write_back(world_state& state, tracked_body& tb) {
   }
   tb.has_written = true;
   ++state.bodies_written;
+}
+
+/// @brief Applies a new `teleport()` request: moves the body and its pose.
+void apply_teleport(world_state& state, tracked_body& tb, rigidbody_component& rb) {
+  const std::int32_t request = rb.position_request_id();
+  if (request == tb.last_position_request_id)
+    return;
+  tb.last_position_request_id = request;
+  const vec2 to = rb.pending_position();
+  b2Body_SetTransform(tb.body, {to.x, to.y}, b2Body_GetRotation(tb.body));
+  if (tb.type != b2_staticBody)
+    b2Body_SetAwake(tb.body, true);
+  // Built again, at the new place, by sync_companions().
+  if (b2Body_IsValid(tb.companion))
+    b2DestroyBody(tb.companion);
+  tb.companion = b2_nullBodyId;
+  write_back(state, tb);
+}
+
+/// @brief Takes `"linear_friction"` off every moving `Dynamic` body's speed,
+///        for a step of @p dt.
+void apply_linear_friction(world_state& state, float dt) {
+  for (auto& [id, tb] : state.bodies) {
+    if (!tb.rb || tb.remote || tb.type != b2_dynamicBody)
+      continue;
+    const float friction = tb.rb->linear_friction();
+    if (friction <= 0.0f || !b2Body_IsAwake(tb.body))
+      continue;
+    const b2Vec2 v = b2Body_GetLinearVelocity(tb.body);
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y);
+    if (speed == 0.0f)
+      continue;
+    const float keep = std::max(0.0f, 1.0f - friction * dt / speed);
+    b2Body_SetLinearVelocity(tb.body, {v.x * keep, v.y * keep});
+  }
 }
 
 // Whether the pose of @p tb's object still holds what write_back() last put
@@ -800,6 +906,8 @@ void sync_pre_step(scene& sc, world_state& state) {
         tb.seen_pass = pass;
         tb.obj = &obj;
         tb.rb = &rb;
+        if (!tb.remote)
+          apply_teleport(state, tb, rb);
         resync_facing(state, tb, obj, rb);
         drive_remote_body(state, tb, obj, rb);
         // Only moving bodies are written back after a step
@@ -868,8 +976,10 @@ void sync_step(world_state& state) {
   for (auto& [id, tb] : state.bodies) {
     if (!tb.obj || !tb.rb)
       continue;
-    if (!tb.remote)
+    if (!tb.remote) {
       resync_body(tb, *tb.rb);
+      apply_teleport(state, tb, *tb.rb);
+    }
     resync_facing(state, tb, *tb.obj, *tb.rb);
     drive_remote_body(state, tb, *tb.obj, *tb.rb);
   }
@@ -1271,21 +1381,58 @@ void publish_contact_events(world_state& state, event_manager* events) {
   if (!events)
     return;
 
-  auto send_pair = [&](key_t channel, b2ShapeId shape_a, b2ShapeId shape_b) {
+  /// How two shapes met: `normal` points from the first to the second.
+  struct impact {
+    vec2 point, normal;
+    float speed = 0.0f;
+  };
+  auto send_pair = [&](key_t channel, b2ShapeId shape_a, b2ShapeId shape_b, const impact* hit = nullptr) {
     // An end event may name a shape destroyed since (a repainted tile).
     if (!b2Shape_IsValid(shape_a) || !b2Shape_IsValid(shape_b))
       return;
     key_t id_a = unpack_id(b2Body_GetUserData(b2Shape_GetBody(shape_a)));
     key_t id_b = unpack_id(b2Body_GetUserData(b2Shape_GetBody(shape_b)));
-    events->send(channel, id_a, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_b}}}});
-    events->send(channel, id_b, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_a}}}});
+    const auto send = [&](key_t self, key_t other, float side) {
+      dynamic_ptr params{key_t{0U}, {{"other_id"_key, field{other}}}};
+      if (hit) {
+        (*params)["speed"_key] = hit->speed;
+        (*params)["point"_key] = std::vector<float>{hit->point.x, hit->point.y};
+        (*params)["normal"_key] = std::vector<float>{side * hit->normal.x, side * hit->normal.y};
+      }
+      events->send(channel, self, std::move(params));
+    };
+    send(id_a, id_b, -1.0f);
+    send(id_b, id_a, 1.0f);
+  };
+  // Read after the step that solved the contact, so the manifold holds the
+  // approach speed from before it.
+  const auto impact_of = [](const b2ContactBeginTouchEvent& evt) {
+    impact out;
+    if (!b2Contact_IsValid(evt.contactId))
+      return out;
+    const b2ContactData data = b2Contact_GetData(evt.contactId);
+    const b2Manifold& manifold = data.manifold;
+    out.normal = {manifold.normal.x, manifold.normal.y};
+    if (manifold.pointCount == 0)
+      return out;
+    const b2Pos centre = b2Body_GetWorldCenter(b2Shape_GetBody(data.shapeIdA));
+    for (int i = 0; i < manifold.pointCount; ++i) {
+      const b2ManifoldPoint& p = manifold.points[i];
+      const vec2 at{static_cast<float>(centre.x) + p.anchorA.x, static_cast<float>(centre.y) + p.anchorA.y};
+      out.point = out.point + at * (1.0f / static_cast<float>(manifold.pointCount));
+      out.speed = std::max(out.speed, -p.normalVelocity);
+    }
+    return out;
   };
 
   for (const auto& [slice, sw] : state.slices) {
     b2ContactEvents contact_events = b2World_GetContactEvents(sw.world);
     for (int i = 0; i < contact_events.beginCount; ++i) {
       const b2ContactBeginTouchEvent& evt = contact_events.beginEvents[i];
-      send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB);
+      if (!b2Shape_IsValid(evt.shapeIdA) || !b2Shape_IsValid(evt.shapeIdB))
+        continue;
+      const impact hit = impact_of(evt);
+      send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB, &hit);
     }
     for (int i = 0; i < contact_events.endCount; ++i) {
       const b2ContactEndTouchEvent& evt = contact_events.endEvents[i];
@@ -1650,6 +1797,7 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
     sync_step(state);
   if (events)
     events->dispatch({"before_physics"_key});
+  apply_linear_friction(state, dt);
   sync_companions(state);
   sync_agent_feet(sc, state);
   for (const auto& [slice, sw] : state.slices)
@@ -1722,6 +1870,8 @@ struct physics_manager::impl {
   /// the stepping thread included; 1 (the default) is serial, 0 picks
   /// `auto_workers()`. Read when the first world state is created.
   std::optional<int32_t> workers;
+  /// `"physics.step_rate"`, or `set_step_rate()`: fixed steps a second.
+  std::optional<int32_t> step_rate;
   /// Declared before `worlds`: outlives every world using it.
   std::unique_ptr<physics_task_pool> pool;
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
@@ -1795,6 +1945,16 @@ void physics_manager::set_workers(int32_t workers) {
   impl_->pool.reset();
 }
 
+void physics_manager::set_step_rate(int32_t steps_per_second) {
+  impl_->step_rate = std::clamp(steps_per_second, kMinStepRate, kMaxStepRate);
+}
+
+int32_t physics_manager::step_rate() {
+  if (!impl_->step_rate)
+    set_step_rate(config::get_as<int32_t>("physics.step_rate", kDefaultStepRate));
+  return *impl_->step_rate;
+}
+
 std::size_t physics_manager::worker_count() {
   physics_task_pool* pool = impl_->task_pool();
   return pool ? pool->thread_count() + 1 : 1;
@@ -1812,10 +1972,13 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
+  const int32_t rate = step_rate();
+  const float time_step = 1.0f / static_cast<float>(rate);
+  const int max_steps = static_cast<int>(std::lround(std::ceil(kMaxSecondsPerTick * static_cast<float>(rate) - 1e-3f)));
   int steps = 0;
-  while (state.accumulator >= kFixedTimeStep && steps < kMaxStepsPerTick) {
-    run_one_step(state, events_.get(), sc, kFixedTimeStep, /*first_of_tick=*/steps == 0);
-    state.accumulator -= kFixedTimeStep;
+  while (state.accumulator >= time_step && steps < max_steps) {
+    run_one_step(state, events_.get(), sc, time_step, /*first_of_tick=*/steps == 0);
+    state.accumulator -= time_step;
     ++steps;
   }
   state.last_steps = steps;
@@ -1965,6 +2128,33 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
   return query.hit;
 }
 
+std::optional<circle_cast_hit> physics_manager::circle_cast(
+    scene& sc, vec2 from, vec2 to, float radius, const ray_cast_options& options) const {
+  if (impl_->reset_generation.load(std::memory_order_acquire) != impl_->applied_reset_generation)
+    return std::nullopt;
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  const vec2 d = to - from;
+  const float length = std::sqrt(d.x * d.x + d.y * d.y);
+  if (world_it == impl_->worlds.end() || !(length > 0.0f) || !(radius > 0.0f))
+    return std::nullopt;
+  circle_query query;
+  query.options = &options;
+  query.from = from;
+  query.direction = d * (1.0f / length);
+  query.radius = radius;
+  const b2Vec2 centre{0.0f, 0.0f};
+  const b2ShapeProxy proxy = b2MakeProxy(&centre, 1, radius);
+  for (const auto& [slice, sw] : world_it->second.slices)
+    if (!options.slice || *options.slice == slice)
+      b2World_CastShape(
+          sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, b2DefaultQueryFilter(), circle_callback, &query);
+  if (query.hit) {
+    query.hit->distance = query.fraction * length;
+    query.hit->centre = from + d * query.fraction;
+  }
+  return query.hit;
+}
+
 bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const {
   auto world_it = impl_->worlds.find(scene_key(sc));
   if (world_it == impl_->worlds.end())
@@ -1988,7 +2178,22 @@ bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, 
 
 // ── registration ──────────────────────────────────────────────────────────────
 
+/// @brief The optional parameters of the cast methods.
+static ray_cast_options cast_options(const dynamic& p) {
+  ray_cast_options options;
+  if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
+    options.ignore_object = ignore->id();
+  options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
+  if (p.findField("level"_key))
+    options.slice = p.get_as<int32_t>("level"_key, 0);
+  return options;
+}
+
 void register_physics_manager() {
+  // The names of the contact values in "collision_begin": scripts read them by name.
+  (void)"speed"_rkey;
+  (void)"point"_rkey;
+  (void)"normal"_rkey;
   auto proto = dynamic_ptr{"__GeniePhysicsManager"_rkey, {}};
   proto->addMethod(
       "ray_cast"_rkey,
@@ -2007,12 +2212,7 @@ void register_physics_manager() {
             auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
             if (!sc)
               return result;
-            ray_cast_options options;
-            if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
-              options.ignore_object = ignore->id();
-            options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
-            if (p.findField("level"_key))
-              options.slice = p.get_as<int32_t>("level"_key, 0);
+            const ray_cast_options options = cast_options(p);
             const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
             const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
             if (auto hit = static_cast<physics_manager&>(self).ray_cast(*sc, from, to, options)) {
@@ -2035,6 +2235,43 @@ void register_physics_manager() {
                             "\"include_triggers\" (bool) and \"level\" (int: a floor-plane scene's level or "
                             "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
+  proto->addMethod(
+      "circle_cast"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["hit"_key] = false;
+            result["object_id"_key] = key_t{0U};
+            for (key_t name : {"x"_key, "y"_key, "normal_x"_key, "normal_y"_key, "distance"_key, "centre_x"_key,
+                     "centre_y"_key})
+              result[name] = 0.0f;
+            auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
+            if (!sc)
+              return result;
+            const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
+            const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
+            if (auto hit = static_cast<physics_manager&>(self).circle_cast(
+                    *sc, from, to, p.as<float>("radius"_key), cast_options(p))) {
+              result["hit"_key] = true;
+              result["object_id"_key] = hit->object_id;
+              result["x"_key] = hit->point.x;
+              result["y"_key] = hit->point.y;
+              result["normal_x"_key] = hit->normal.x;
+              result["normal_y"_key] = hit->normal.y;
+              result["distance"_key] = hit->distance;
+              result["centre_x"_key] = hit->centre.x;
+              result["centre_y"_key] = hit->centre.y;
+            }
+            return result;
+          },
+          attr<DisplayName>("circle_cast"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{
+              "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float", "radius:float"}),
+          attr<Description>("The first physics shape a circle meets when it moves along a segment: the path of a "
+                            "ball. Params as ray_cast, and \"radius\" (float). Result: as ray_cast, where "
+                            "\"distance\" is how far the circle got, and \"centre_x\", \"centre_y\": its centre "
+                            "there.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session Box2D simulation driver: steps every scene's physics world in "

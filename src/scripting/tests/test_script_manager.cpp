@@ -12,6 +12,7 @@
 #include "src/baked/baked_strings.hpp"
 #include "src/baked/world_definition.hpp"
 #include "src/input/cursor_manager.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -21,6 +22,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/camera_component.hpp"
+#include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/object.hpp"
@@ -37,6 +39,7 @@
 #include "src/scene/vision_map_component.hpp"
 #include "src/vision/vision_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
@@ -443,6 +446,37 @@ class Link(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "opened"));
   EXPECT_EQ(var<int32_t>(*obj, "refused"), 8);
   EXPECT_EQ(opened_urls_, (std::vector<std::string>{"https://example.com/a?b=1#c"}));
+}
+
+TEST_F(ScriptManagerTest, UntimedMethodsDoNotCountForTheLimits) {
+  genie::script_limits limits;
+  limits.callback_ms = 400;
+  limits.frame_ms = 10000;
+  make_manager(limits);
+  auto proto = dynamic_ptr{"SlowTestComponent"_rkey, {}};
+  const auto work = [](dynamic&, const dynamic&) -> dynamic {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    return {};
+  };
+  proto->addMethod("untimed"_rkey, method{work, attr<genie::Scriptable>(), attr<genie::ScriptUntimed>()});
+  proto->addMethod("timed"_rkey, method{work, attr<genie::Scriptable>()});
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<genie::component>("genie"_key, "SlowTestComponent"_key));
+  write("scripts/slow.py", R"(
+from genie import Behaviour
+class Slow(Behaviour):
+    def on_start(self):
+        slow = self.object.get_component('SlowTestComponent')
+        slow.untimed()
+        self.object.name = 'went on'
+        slow.timed()
+        self.object.name = 'not stopped'
+)");
+  auto obj = add_object("Slow", 0, 0, {"scripts/slow.py"});
+  obj->set_component("SlowTestComponent"_key, dynamic::create_instance("genie"_key, "SlowTestComponent"_key));
+  frames(1);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key), "went on") << slot_error(*obj);
+  EXPECT_NE(slot_state(*obj), "ok") << "the limit still counts the other method";
 }
 
 TEST_F(ScriptManagerTest, TimeLeftLetsLongWorkStopBeforeItsLimit) {
@@ -1111,6 +1145,11 @@ class Crash(Behaviour):
     def on_collide(self, other):
         self.hits += 1
         self.with_ = other.name
+    def on_contact(self, contact):
+        self.contact_with = contact['other'].name
+        self.speed = contact['speed']
+        self.normal_y = contact['normal'].y
+        self.point_y = contact['point'].y
 )");
   auto ground = add_object("Ground", 0, 10, {"scripts/crash.py"});
   auto grb = dynamic::instantiate<genie::rigidbody_component>(
@@ -1129,7 +1168,95 @@ class Crash(Behaviour):
   frames(180, /*with_physics=*/true);
   EXPECT_GE(var<int32_t>(*ground, "hits"), 1);
   EXPECT_EQ(var<std::string>(*ground, "with_"), "Box");
+  EXPECT_EQ(var<std::string>(*ground, "contact_with"), "Box");
+  EXPECT_GT(var<float>(*box, "speed"), 1.0f);
+  EXPECT_NEAR(var<float>(*box, "normal_y"), -1.0f, 1e-3f); // up, out of the ground
+  EXPECT_GT(var<float>(*box, "point_y"), 0.0f);
   EXPECT_GE(var<int32_t>(*box, "hits"), 1);
+}
+
+TEST_F(ScriptManagerTest, RayAndCircleCastsTellWhatTheyHit) {
+  write("scripts/caster.py", R"(
+import genie
+from genie import Behaviour
+class Caster(Behaviour):
+    def on_create(self):
+        self.ray = self.circle = self.missed = False
+        self.name = ''
+    def on_tick(self, dt):
+        wall = genie.scene.find('Wall')
+        hit = genie.physics.ray_cast(self.scene, 0, 0, 100, 0)
+        self.ray = hit.hit and hit.object_id == wall.id
+        hit = genie.physics.circle_cast(self.scene, 0, 0, 100, 0, 2)
+        self.circle = hit.hit and hit.object_id == wall.id
+        self.name = hit.object.name if hit.object else ''
+        miss = genie.physics.ray_cast(self.scene, 0, 0, -100, 0)
+        self.missed = not miss.hit and miss.object_id is None and miss.object is None
+)");
+  auto wall = add_object("Wall", 50, 0);
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*body)["body_type"_key] = "Static"_key;
+  (*body)["height"_key] = 10.0f;
+  wall->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  auto caster = add_object("Caster", 0, 0, {"scripts/caster.py"});
+  frames(3, /*with_physics=*/true);
+  EXPECT_TRUE(var<bool>(*caster, "ray"));
+  EXPECT_TRUE(var<bool>(*caster, "circle"));
+  EXPECT_EQ(var<std::string>(*caster, "name"), "Wall");
+  EXPECT_TRUE(var<bool>(*caster, "missed"));
+}
+
+TEST_F(ScriptManagerTest, RigidbodyMethodsTakePositionalArguments) {
+  write("scripts/mover.py", R"(
+from genie import Behaviour
+class Mover(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks != 3:     # the body exists by then
+            return
+        self.object.rigidbody.teleport(30, 5)
+        self.object.rigidbody.set_linear_velocity(x=0, y=0)
+        self.object.rigidbody.apply_linear_impulse(0, 0)
+)");
+  auto box = add_object("Box", 0, 0, {"scripts/mover.py"});
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*body)["body_type"_key] = "Dynamic"_key;
+  (*body)["gravity_scale"_key] = 0.0f;
+  box->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  frames(6, /*with_physics=*/true);
+  const auto at = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key))->position();
+  EXPECT_NEAR(at.x, 30.0f, 1e-3f);
+  EXPECT_NEAR(at.y, 5.0f, 1e-3f);
+}
+
+TEST_F(ScriptManagerTest, InputActionEventsHaveReadableNames) {
+  write("scripts/button.py", R"(
+from genie import Behaviour
+class Button(Behaviour):
+    def on_create(self):
+        self.seen = ''
+        self.subscribe('test_shoot_button', self.on_shoot)
+    def on_shoot(self, event):
+        p = event['params']
+        self.seen += event['channel'] + ' ' + p['action'] + ' ' + p['phase'] + ' ' + str(p['pressed']) + ';'
+)");
+  write("input/test.inputmap", genie::test::baked_input_map(R"({"action_maps": [{"name": "Test", "actions": [{"name": "Shoot", "kind": "button",
+      "channels": ["test_shoot_button"], "bindings": [{"device": "keyboard", "control": "space"}]}]}]})"));
+  auto input = genie::input_manager::instantiate(events_, res_);
+  ASSERT_EQ(input->load_action_maps("input/test.inputmap").size(), 1u);
+  input->enable_action_map("Test");
+  auto listener = add_object("Listener", 0, 0, {"scripts/button.py"});
+  frames(1);
+  for (const bool down : {true, false}) {
+    input->debug_set_key_down("space"_key, down);
+    input->debug_tick();
+    events_->dispatch();
+    frames(1);
+  }
+  EXPECT_EQ(var<std::string>(*listener, "seen"),
+      "test_shoot_button Shoot started True;test_shoot_button Shoot canceled False;");
 }
 
 TEST_F(ScriptManagerTest, SendAndOnMessage) {
@@ -1712,6 +1839,38 @@ class Minter(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "link"), "prefabs/coin.prefab");
   EXPECT_TRUE(var<bool>(*obj, "shine"));
   EXPECT_TRUE(var<bool>(*obj, "missing_error"));
+}
+
+TEST_F(ScriptManagerTest, MessagesToANewObjectWaitUntilItsScriptsStarted) {
+  write("prefabs/shell.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Shell"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/shell.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/shell.py", R"(
+from genie import Behaviour
+class Shell(Behaviour):
+    def on_start(self):
+        self.object.name = 'started'
+    def aim(self, speed):
+        self.object.name += ' aim' + str(speed)
+    def fire(self):
+        self.object.name += ' fire'
+)");
+  write("scripts/cannon.py", R"(
+import genie
+from genie import Behaviour
+class Cannon(Behaviour):
+    def on_start(self):
+        self.shell = genie.scene.instantiate('prefabs/shell.prefab')
+        genie.send(self.shell, 'aim', 7)
+        genie.send(self.shell, 'fire')
+        self.seen = ''
+    def on_tick(self, dt):
+        self.seen = self.shell.name
+)");
+  auto obj = add_object("Cannon", 0, 0, {"scripts/cannon.py"});
+  frames(4);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "seen"), "started aim7 fire") << "after on_start, in order, once";
 }
 
 TEST_F(ScriptManagerTest, LoadSceneIsDeferredToFrameEnd) {

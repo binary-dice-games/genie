@@ -6,6 +6,7 @@ They use only the editor and Python scripts, no C++ extensions.
 | Game | What it teaches | Status |
 |---|---|---|
 | [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, tilemaps, camera views, rules in scripts, a computer opponent, a host/client game, animation, mouse cursors, a post effect | Playable. Ships the chess engine Sunfish (GPLv3) |
+| [Billiards](billiards/docs/GDD.md) | Rigid bodies at a high step rate, collisions and triggers, a sprite shader that draws turning balls, aiming and pulling with the mouse, a preview of a physical movement, particles, sounds that follow the physics | Playable, with placeholder art |
 
 ## Running one
 

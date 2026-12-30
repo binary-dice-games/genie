@@ -294,7 +294,8 @@ Inspector. Since loose-mode references follow scene loads and unloads
 its packages exactly as in the player. Entering play mode first refreshes
 every loaded scene's references from its current links (they may have
 changed since it loaded). Files in no package are readable but logged once
-as a warning ("not in any package: it will not ship"); engine files under
+as a warning ("not in any package: it will not ship"), but not names that no
+file has, which an import may look for; engine files under
 `genie/` are exempt. Edit mode is not filtered, so editor tooling and
 thumbnails keep working; Stop removes the filter.
 

@@ -38,6 +38,13 @@ namespace bdg::genie {
  *  - `"density"` (`float`, default `1.0`), `"friction"` (`float`, default
  *    `0.6`), `"restitution"` (`float`, default `0.0`) -- match Box2D's own
  *    `b2DefaultShapeDef()` defaults.
+ *  - `"restitution_combine"` (`key_t`, default `"Maximum"_key`) -- how two
+ *    touching bodies' restitutions make one: `"Maximum"_key`/`"Average"_key`/
+ *    `"Multiply"_key`/`"Minimum"_key`. When the two differ, the later one in
+ *    that list is used, so any choice beats the default.
+ *  - `"linear_friction"` (`float`, default `0.0`) -- speed lost each second,
+ *    in world units per second, whatever the speed: a body rolling or sliding
+ *    on the ground of a top-down scene. Damping takes a share instead.
  *  - `"fixed_rotation"` (`bool`, default `false`) -- maps to
  *    `b2BodyDef::motionLocks.angularZ`.
  *  - `"gravity_scale"` (`float`, default `1.0`).
@@ -51,6 +58,8 @@ namespace bdg::genie {
  *    (`int32_t`, default `0`) -- written by `set_linear_velocity()`.
  *  - `"pending_impulse"` (`vec2`, default `{0, 0}`) + `"impulse_request_id"`
  *    (`int32_t`, default `0`) -- written by `apply_linear_impulse()`.
+ *  - `"pending_position"` (`vec2`, default `{0, 0}`) + `"position_request_id"`
+ *    (`int32_t`, default `0`) -- written by `teleport()`.
  *
  * `density()`/`friction()`/`restitution()`/`gravity_scale()`/
  * `linear_damping()`/`angular_damping()`/`fixed_rotation()`/
@@ -101,6 +110,13 @@ class rigidbody_component : public component {
   ///        Writes `"pending_impulse"` and bumps `"impulse_request_id"`.
   void apply_linear_impulse(float x, float y);
 
+  /// @brief Request to put the body at world position (@p x, @p y), applied
+  ///        by `physics_manager` on its next step. It keeps its velocity and
+  ///        does not touch what lies between. A `Dynamic` body ignores a
+  ///        changed pose, since physics writes that; before the body exists
+  ///        (the object's first step), set the pose instead.
+  void teleport(float x, float y);
+
   /// @brief Writes the last-synced linear velocity `physics_manager`
   ///        observed via `b2Body_GetLinearVelocity()`, once per Dynamic/
   ///        Kinematic body every physics step. The cached-write counterpart
@@ -123,6 +139,15 @@ class rigidbody_component : public component {
   float linear_damping() const {
     return cached_field_or<float>(*this, linear_damping_field_, bison::key_t{"linear_damping"}, 0.0f);
   }
+  /// @brief Cached `get_as<float>("linear_friction"_key, 0.0f)`.
+  float linear_friction() const {
+    return cached_field_or<float>(*this, linear_friction_field_, bison::key_t{"linear_friction"}, 0.0f);
+  }
+  /// @brief Cached `get_as<key_t>("restitution_combine"_key, "Maximum"_key)`.
+  bison::key_t restitution_combine() const {
+    return cached_field_or<bison::key_t>(
+        *this, restitution_combine_field_, bison::key_t{"restitution_combine"}, bison::key_t{"Maximum"});
+  }
   /// @brief Cached `get_as<float>("angular_damping"_key, 0.0f)`.
   float angular_damping() const {
     return cached_field_or<float>(*this, angular_damping_field_, bison::key_t{"angular_damping"}, 0.0f);
@@ -144,12 +169,18 @@ class rigidbody_component : public component {
   std::int32_t impulse_request_id() const {
     return cached_field_or<std::int32_t>(*this, impulse_request_id_field_, bison::key_t{"impulse_request_id"}, 0);
   }
+  /// @brief Cached `get_as<int32_t>("position_request_id"_key, 0)`.
+  std::int32_t position_request_id() const {
+    return cached_field_or<std::int32_t>(*this, position_request_id_field_, bison::key_t{"position_request_id"}, 0);
+  }
   /// @brief Cached read of `"offset"` (collider centre in object-local space).
   vec2 offset() const;
   /// @brief Cached read of `"pending_velocity"` via `vec2_field_view`.
   vec2 pending_velocity() const;
   /// @brief Cached read of `"pending_impulse"` via `vec2_field_view`.
   vec2 pending_impulse() const;
+  /// @brief Cached read of `"pending_position"` via `vec2_field_view`.
+  vec2 pending_position() const;
 
  private:
   mutable bison::field_cache offset_field_;
@@ -166,6 +197,10 @@ class rigidbody_component : public component {
   mutable bison::field_cache velocity_request_id_field_;
   mutable bison::field_cache pending_impulse_field_;
   mutable bison::field_cache impulse_request_id_field_;
+  mutable bison::field_cache linear_friction_field_;
+  mutable bison::field_cache restitution_combine_field_;
+  mutable bison::field_cache pending_position_field_;
+  mutable bison::field_cache position_request_id_field_;
 };
 
 /**

@@ -440,9 +440,9 @@ std::optional<std::string> package_manager::play_filter_check(const std::string&
     package = s->lookup->find(rel);
     if (!package.empty() && (package == s->startup_package || s->counts.count(package)))
       return std::nullopt;
+    if (package.empty() && (s->reported.count(rel) || !files_->exists(rel)))
+      return std::nullopt; // logged before, or only looked for (an import tries several names)
     if (s->reported.count(rel)) {
-      if (package.empty())
-        return std::nullopt;
       return "\"" + rel + "\" is in package \"" + package + "\", which no loaded scene links";
     }
   }

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The game: sets the balls, waits until they rest, asks rules.py what follows, and gives the table to the next player.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

@@ -210,8 +210,8 @@ def on_sprite_points(self, event):
     if fist:
         hit = genie.physics.ray_cast(self.scene, fist.x - 8, fist.y, fist.x, fist.y,
                                      ignore=self.object)
-        if hit['hit']:
-            genie.send(hit['object_id'], 'on_punched')
+        if hit.object:
+            genie.send(hit.object, 'on_punched')
 ```
 
 **Colliders.** A RigidbodyComponent with shape `Sprite` takes the shown

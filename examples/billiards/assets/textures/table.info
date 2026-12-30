@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "Cloth, rail, pocket, cue, shadow and the marks on the table. Placeholder.",
+  "tags": [
+    "billiards",
+    "texture",
+    "placeholder"
+  ],
+  "license": "Own work: made by tools/make_art.py, free to use.",
+  "authored_by": "ai"
+}

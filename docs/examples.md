@@ -263,8 +263,11 @@ numbers in errors.
   `genie_sprite_normal(uv)`, `genie_luma`, `genie_hash`, `genie_noise`.
 - **Parameters**, by name. `usage: "Custom"` is set on each sprite in the
   Inspector; any other (`Time`, `CameraPosition`, `ViewportSize`,
-  `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`) is
-  filled in every frame.
+  `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`,
+  `ImageRect`) is filled in every frame.
+- **The place within the image**, 0 to 1: declare `{"name": "image",
+  "component_count": 4, "usage": "ImageRect"}` and write
+  `vec2 p = (v_uv - image.xy) / (image.zw - image.xy);`.
 - **Textures**, by name: a texture path on each sprite. The image itself is
   always there as `albedo_tex` and `normal_tex`.
 
@@ -274,7 +277,7 @@ built-in shader, and the bake says so.
 
 Assign the shader with `sprite_component::set_shader_name()` (scripts:
 `sprite.shader_name = "shaders/tint.shader"`; in the editor, drop its tile on
-the sprite's Shader slot). The sprite's `"shader_params"` and
+the sprite's Shader slot). It is loaded when the sprite is first drawn. The sprite's `"shader_params"` and
 `"shader_textures"` then follow the shader's declarations.
 
 The shader's tile in the Assets panel shows it on a sprite of a built-in scene;

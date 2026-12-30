@@ -1282,6 +1282,7 @@ void register_audio_manager() {
           },
           attr<DisplayName>("play_music"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(),
           attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "fade_in_ms:int", "loop:bool"}),
           attr<Description>("Start a non-spatialized background music track, replacing whatever was "
                             "playing with no fade. Params: \"sound_name\" (string), \"volume\" "
@@ -1299,6 +1300,7 @@ void register_audio_manager() {
           },
           attr<DisplayName>("crossfade_to"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(),
           attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "duration_ms:int", "loop:bool"}),
           attr<Description>("Fade out the current music track (if any) while fading in a new one. "
                             "Params: \"sound_name\" (string), \"volume\" (float, default 1.0), "

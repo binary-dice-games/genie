@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The menu of the game scene: resume, settings, concede, back to the main menu.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

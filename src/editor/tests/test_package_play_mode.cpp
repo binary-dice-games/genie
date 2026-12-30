@@ -6,6 +6,7 @@
 
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/package_commands.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/scene.hpp"
@@ -87,6 +88,21 @@ TEST_F(PackagePlayModeTest, PlayRefusesFilesOfUnlinkedPackagesAndStopLiftsIt) {
 
   ctx_->editor_manager->stop(*ctx_);
   EXPECT_TRUE(readable("sfx/beep.ogg"));
+}
+
+TEST_F(PackagePlayModeTest, OnlyFilesThatExistAreReportedAsNotShipping) {
+  const auto warnings = [](const std::string& text) {
+    genie::log_filter filter;
+    filter.text = text;
+    return genie::log_snapshot(filter).size();
+  };
+  write("misc/unpackaged.txt", "x");
+  ctx_->editor_manager->play(*ctx_);
+  EXPECT_TRUE(readable("misc/unpackaged.txt"));
+  EXPECT_FALSE(readable("misc/no_such_file.txt")); // as an import looks for several names
+  ctx_->editor_manager->stop(*ctx_);
+  EXPECT_EQ(warnings("\"misc/unpackaged.txt\" is not in any package"), 1u);
+  EXPECT_EQ(warnings("no_such_file.txt"), 0u);
 }
 
 TEST_F(PackagePlayModeTest, LinksMadeBeforePlayAreHonoured) {

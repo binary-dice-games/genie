@@ -39,6 +39,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -46,6 +47,7 @@
 #include <sstream>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -84,13 +86,14 @@ constexpr const char* kLogComponent = "script";
 struct event_route {
   key_t channel;
   const char* callback;
-  enum class args { other, animation, none, pointer, value, text, points } kind;
+  enum class args { other, animation, none, pointer, value, text, points, contact } kind;
 };
 
 const event_route kRoutes[] = {
     {key_t{"trigger_enter"}, "on_enter", event_route::args::other},
     {key_t{"trigger_exit"}, "on_exit", event_route::args::other},
     {key_t{"collision_begin"}, "on_collide", event_route::args::other},
+    {key_t{"collision_begin"}, "on_contact", event_route::args::contact},
     {key_t{"collision_end"}, "on_collide_end", event_route::args::other},
     {key_t{"animation_start"},
      "on_animation_start",
@@ -355,6 +358,10 @@ struct script_runtime::impl
   std::unordered_map<std::uint32_t, std::weak_ptr<instance_rec>> by_key;
   std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
       by_object;
+  /// Objects whose scripts are still to be created: made by a script since
+  /// the last reconcile, or a script asset is loading. Messages to them wait
+  /// for on_start() instead of getting lost.
+  std::unordered_set<std::uint32_t> awaiting_scripts;
   std::unordered_map<std::uint32_t, object_entry> objects;
   std::vector<std::uint32_t> object_order;
   /// The objects of the walked scenes that have a ScriptComponent, so a tick
@@ -1557,6 +1564,7 @@ struct script_runtime::impl
   }
 
   void reconcile() {
+    awaiting_scripts.clear();
     std::vector<desired_slot> desired = desired_slots();
     if (desired.empty() && instances.empty())
       return;
@@ -1669,8 +1677,10 @@ struct script_runtime::impl
     std::string err;
     bool pending = false;
     std::shared_ptr<module_rec> mod = module_for(script, &err, &pending);
-    if (pending)
+    if (pending) {
+      awaiting_scripts.insert(d.object_id);
       return; // asset still loading: retry next tick
+    }
     instances[d.key] = inst;
     by_key[inst->key] = inst;
     if (!mod || !mod->ok) {
@@ -1929,6 +1939,7 @@ struct script_runtime::impl
     for (auto& [k, inst] : all)
       destroy_instance(*inst, call_callbacks, nullptr);
     by_object.clear();
+    awaiting_scripts.clear();
   }
 
   // ── frame ────────────────────────────────────────────────────────────────
@@ -2020,10 +2031,15 @@ struct script_runtime::impl
   }
 
   void deliver_messages() {
+    std::vector<pending_message> later;
     for (int round = 0; round < 4 && !messages.empty(); ++round) {
       auto batch = std::move(messages);
       messages.clear();
       for (pending_message& m : batch) {
+        if (awaiting_scripts.count(m.object_id)) {
+          later.push_back(std::move(m));
+          continue;
+        }
         auto it = by_object.find(m.object_id);
         if (it == by_object.end())
           continue;
@@ -2053,6 +2069,7 @@ struct script_runtime::impl
         }
       }
     }
+    messages.insert(messages.begin(), std::make_move_iterator(later.begin()), std::make_move_iterator(later.end()));
   }
 
   bool call_has_method(instance_rec& inst, const std::string& name) {
@@ -2193,6 +2210,17 @@ struct script_runtime::impl
             py_Ref inner = py_pushtmp();
             push_dynamic_as_dict(inner, pts ? pts->get() : nullptr);
             py_dict_setitem_by_str(dict, "points", inner);
+            py_pop();
+            return 1;
+          }
+          case event_route::args::contact: {
+            // {"other": Ref, "speed", "point": vec2, "normal": vec2}
+            // (spec/11_physics/DESIGN.md "Collision events").
+            py_Ref dict = py_pushtmp();
+            push_dynamic_as_dict(dict, e.params.get());
+            script_bridge::push_object_ref(
+                py_pushtmp(), e.params ? e.params->get_as<key_t>("other_id"_key, key_t{0U}).id : 0);
+            py_dict_setitem_by_str(dict, "other", py_peek(-1));
             py_pop();
             return 1;
           }
@@ -3594,7 +3622,9 @@ struct script_runtime::impl
       lyr->add_object(entry, as_dyn);
       lyr->mark_dirty(*obj);
     }
-    walk_object(as_dyn, scene_name);
+    const size_t walked = object_order.size();
+    walk_object(as_dyn, scene_name); // appends the subtree's ids
+    awaiting_scripts.insert(object_order.begin() + static_cast<std::ptrdiff_t>(walked), object_order.end());
     if (svc.scenes)
       if (auto sc = svc.scenes->find(scene_name))
         sc->index_subtree(*obj);

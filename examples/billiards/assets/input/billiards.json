@@ -1,0 +1,35 @@
+{
+  "action_maps": [
+    {
+      "name": "Table",
+      "actions": [
+        {
+          "name": "Shoot",
+          "kind": "button",
+          "channels": [
+            "table_shoot"
+          ],
+          "bindings": [
+            {
+              "device": "mouse",
+              "control": "mouse_left"
+            }
+          ]
+        },
+        {
+          "name": "Cancel",
+          "kind": "button",
+          "channels": [
+            "table_cancel"
+          ],
+          "bindings": [
+            {
+              "device": "mouse",
+              "control": "mouse_right"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -128,6 +128,7 @@ All callbacks are optional; define only the ones you need.
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
 | `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
+| `on_contact(contact)` | The same beginning as `on_collide`, with details: `contact['other']`, `['speed']` (how fast the two approached, world units per second: the volume of a hit), `['point']` (`vec2`) and `['normal']` (`vec2`, unit length, out of the other object). |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
 | `on_falling()` | A FloorAgentComponent walked off a ledge and starts falling under the scene's gravity ([tilemaps.md](tilemaps.md)). |
 | `on_landed(height)` | It reached the floor below, having fallen `height` world units (fall damage, landing effects). |
@@ -183,8 +184,8 @@ pose.members()                           # what a reference exposes
 | `genie.scene.instantiate(prefab, at=vec2, parent=, name=, layer=)` | Create a linked instance of a `.prefab` ([prefabs.md](prefabs.md)). |
 | `genie.scene.destroy(obj)`, `genie.scene.load(path, name=None)` | Deferred to the end of the frame. |
 | `genie.scene.load_async(...)`, `set_active`, `unload`, `previous` | Background loading and scene switching ([loading.md](loading.md)). |
-| `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. |
-| `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events). |
+| `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. For an object made by `instantiate()`, that is after its scripts' `on_start`. |
+| `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events); [below](#events-by-channel). |
 | `genie.world(path)` | A `.world` asset: `to_world`, `to_scene`, `convert`, `scene_at`, `neighbour`, `bounds`, `scenes` ([worlds.md](worlds.md)). |
 | `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once). |
 | `genie.nav.find_path(scene, x0, y0, x1, y1)`, `request_path(...)`, `take_path(ticket)`, `cancel_path(ticket)` | Paths on the baked grid. `find_path` searches now; `request_path` (same arguments) queues the search on the navigation worker thread and returns a ticket, so a long path never stalls a frame; on top-down grids it searches a cached hierarchical graph, so long paths cost about a fifteenth of `find_path`'s once warm. Poll `take_path(ticket)` each tick: `.status` is `'pending'`, `'ready'` (then `.found` and `.points`, handed over once) or `'unknown'`; the `nav_path_ready` event (`ticket`, `found`) also announces each answer. The search sees the grid as it was when requested: replan on `nav_grid_changed`. Example: `projects/demo` `scripts/demos/nav_agents.py`. `genie.nav.bake(scene)` builds the grid now; `bake_async(scene)` builds it on the worker (the scene keeps its old grid, or stays unbaked, until `bake_pending(scene)` is false and `nav_baked` (`scene`) has fired). |
@@ -279,9 +280,9 @@ they can only reach what genie hands them:
   (1024). A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
   the Inspector; other scripts keep running. The time the engine takes to
-  open a network session (`genie.multiplayer.host`/`connect`) does not
-  count. Catching `TimeoutError` does
-  not help: the script is stopped again on its next line.
+  open a network session (`genie.multiplayer.host`/`connect`) or to start
+  music (`genie.audio.play_music`/`crossfade_to`) does not count. Catching
+  `TimeoutError` does not help: the script is stopped again on its next line.
 
 ### Long work
 
@@ -345,8 +346,66 @@ casts from a world point to the ground point under the mouse, exact under
 Game-view screen position to a ground point.
 
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
-physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
-`normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
-caster), `include_triggers` and `level` (the level, or a side-scroller's
-depth row, to cast in; every one by default). A shape the ray
-starts inside is not reported.
+physics shape on the segment: `hit`, `object` (`None` without a hit) and its
+`object_id`, `x`, `y`, `normal_x`, `normal_y`,
+`distance`. Optional keywords: `ignore` (an object, usually the caster),
+`include_triggers` and `level` (the level, or a side-scroller's depth row, to cast
+in; every one by default). A shape the ray starts inside is not reported.
+
+`genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
+circle instead of a point: the path of a ball. It takes the same keywords and
+returns the same fields; `distance` is how far the circle got, and `centre_x`,
+`centre_y` are its centre there. A shape it touches at the start is a hit at
+distance 0 if the circle moves into it, and none if it moves away.
+
+## Events by channel
+
+`fn` of `self.subscribe(channel, fn)` gets a dictionary: `event['channel']`,
+`event['source']` (an object or `None`) and `event['params']`, the keywords given to
+`genie.publish`.
+
+An action of an input map publishes on its channels when it changes. Its params are
+`action` (the name) and `phase` (`'started'`, `'performed'` or `'canceled'`), and
+
+| Kind of action | Params |
+|---|---|
+| `button` | `pressed`: `True` when it goes down, `False` when it is released |
+| `axis1d` | `value` |
+| `axis2d` | `value_x`, `value_y` |
+| `gesture` | `gesture`, and what belongs to it, e.g. `x`, `y`, `direction`, `scale` |
+
+```python
+def on_start(self):
+    self.subscribe('table_shoot', self.on_shoot)    # a channel of the input map
+
+def on_shoot(self, event):
+    if event['params']['pressed']:
+        ...
+```
+
+## Rigid bodies from scripts
+
+Physics owns the position of a `Dynamic` body, so writing its pose does nothing.
+Use the component's methods, applied at the next physics step:
+
+| `self.object.rigidbody` | Effect |
+|---|---|
+| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
+| `.teleport(x, y)` | Put it somewhere else, with the same velocity. Nothing in between is touched. |
+
+The body is made in the object's first physics step. In `on_create` and `on_start` it does
+not exist yet and these requests are lost: set the pose and the `velocity` field instead.
+
+Fields that make small, fast things such as balls behave:
+
+- **`linear_friction`**: speed lost each second, the same at any speed, until the
+  body stops. `linear_damping` takes a share instead, so a body creeps for long.
+- **`restitution_combine`**: how the restitutions of two touching bodies make one:
+  `Maximum` (the default), `Average`, `Multiply` or `Minimum`. When the two differ,
+  the later one in this list is used. With `Minimum` on a ball, a soft wall stays
+  soft.
+- **`physics.step_rate`** in the project's settings
+  (`"settings": {"physics": {"step_rate": 1920}}`): physics steps a second, 60 by default. Collisions are found once a step. A small body that moves a large
+  part of its own size in one step leaves in a wrong direction, or passes through
+  what it should hit: raise the rate until it moves less than a tenth of its size.
+  The cost grows with the rate.

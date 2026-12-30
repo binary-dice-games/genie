@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "Ball 15, a flat picture that shaders/ball.shader wraps around a sphere. Placeholder.",
+  "tags": [
+    "billiards",
+    "texture",
+    "placeholder"
+  ],
+  "license": "Own work: made by tools/make_art.py, free to use.",
+  "authored_by": "ai"
+}

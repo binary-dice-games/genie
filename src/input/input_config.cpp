@@ -36,8 +36,10 @@ input_action_map_ptr build_action_map(const baked::input_map_record& record) {
       (*binding)["scale"_key] = b.scale;
       action->add_binding(key_t{static_cast<hash_t>(i)}, binding);
     }
-    for (const auto& channel : a.channels)
+    for (const auto& channel : a.channels) {
+      register_key_name(hash(channel.c_str()), channel); // scripts read event['channel']
       action->add_channel(key_t{channel});
+    }
     map->add_action(action);
   }
   return map;

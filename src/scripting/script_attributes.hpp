@@ -18,6 +18,8 @@
  *    as culling dirty-marking hold.
  *  - `ScriptArgs` names a method's parameters in positional order, so
  *    `pose.set_position(1, 2)` works (keyword calls always work).
+ *  - `ScriptUntimed` on a method that may be slow once in a while (opening a
+ *    file) keeps its time out of the script's limits.
  *  - `ScriptAlias` on a component class names the shortcut scripts use on an
  *    object (`obj.pose` for `PoseComponent`).
  *
@@ -63,6 +65,14 @@ class ScriptArgs : public bison::attribute {
 
  private:
   std::vector<std::string> names_;
+};
+
+/// @brief A method whose time does not count for the script's time limits
+///        (`script_vm::limits_pause`): slow engine work a script asks for
+///        once. The method must not call back into Python.
+class ScriptUntimed : public bison::attribute {
+ public:
+  ScriptUntimed() = default;
 };
 
 /**

@@ -1,0 +1,34 @@
+{
+  "name": "Billiards",
+  "version": "0.1.0",
+  "format": 1,
+  "startup_scene": "scenes/menu.scene",
+  "startup_package": "main",
+  "folders": [
+    "../shared"
+  ],
+  "input_maps": [
+    "input/billiards.inputmap"
+  ],
+  "settings": {
+    "physics": {
+      "step_rate": 1920
+    },
+    "cursor": {
+      "mode": "Sprite"
+    },
+    "video": {
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "info": {
+    "description": "8-ball pool for two players at one computer, seen from above. An example for users of the engine: rigid bodies and a sprite shader that draws turning balls, with the editor and Python scripts only.",
+    "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
+    "tags": [
+      "genre:sports",
+      "view:top",
+      "example"
+    ]
+  }
+}

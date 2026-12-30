@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Shows a ball: gives the shader its picture and how it is turned.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

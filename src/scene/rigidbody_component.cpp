@@ -23,6 +23,11 @@ void rigidbody_component::apply_linear_impulse(float x, float y) {
   *ensured_field(*this, impulse_request_id_field_, "impulse_request_id"_key) = impulse_request_id() + 1;
 }
 
+void rigidbody_component::teleport(float x, float y) {
+  vec2_field_view(*ensured_field(*this, pending_position_field_, "pending_position"_key)) = vec2{x, y};
+  *ensured_field(*this, position_request_id_field_, "position_request_id"_key) = position_request_id() + 1;
+}
+
 void rigidbody_component::observe_velocity(float x, float y) {
   vec2_field_view(*ensured_field(*this, velocity_field_, "velocity"_key)) = vec2{x, y};
 }
@@ -37,6 +42,10 @@ vec2 rigidbody_component::pending_velocity() const {
 
 vec2 rigidbody_component::pending_impulse() const {
   return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_impulse_field_, "pending_impulse"_key)));
+}
+
+vec2 rigidbody_component::pending_position() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_position_field_, "pending_position"_key)));
 }
 
 void register_rigidbody_component() {
@@ -113,6 +122,16 @@ void register_rigidbody_component() {
           attr<Description>("Bounciness coefficient, usually [0,1]."),
           attr<Category>("Material"), attr<Order>(12)});
   proto->addField(
+      "restitution_combine"_rkey,
+      field{
+          "Maximum"_key,
+          attr<DisplayName>("Restitution Combine"),
+          attr<Description>("How the restitutions of two touching bodies make one: \"Maximum\", \"Average\", "
+                            "\"Multiply\" or \"Minimum\". When the two bodies differ, the later one in this "
+                            "list is used."),
+          attr<Enum>(Enum::table{{"Maximum", 0}, {"Average", 1}, {"Multiply", 2}, {"Minimum", 3}}),
+          attr<Category>("Material"), attr<Order>(12)});
+  proto->addField(
       "fixed_rotation"_rkey,
       field{
           false,
@@ -132,6 +151,14 @@ void register_rigidbody_component() {
           float{0.0f},
           attr<DisplayName>("Linear Damping"),
           attr<Description>("Reduces linear velocity over time."),
+          attr<Category>("Body"), attr<Order>(3)});
+  proto->addField(
+      "linear_friction"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Linear Friction"),
+          attr<Description>("Speed lost each second (world units per second), the same at any speed, until the "
+                            "body stops: rolling or sliding on the ground of a top-down scene."),
           attr<Category>("Body"), attr<Order>(3)});
   proto->addField(
       "angular_damping"_rkey,
@@ -179,6 +206,32 @@ void register_rigidbody_component() {
           attr<Description>("Bumped by every apply_linear_impulse() call -- lets physics_manager "
                             "detect a new command since it last looked."),
           attr<Category>("Runtime"), attr<Order>(17)});
+  proto->addField(
+      "pending_position"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Pending Position"),
+          attr<Description>("Set by teleport(); consumed by physics_manager's next step."),
+          attr<Category>("Runtime"), attr<Order>(18)});
+  proto->addField(
+      "position_request_id"_rkey,
+      field{
+          std::int32_t{0},
+          attr<DisplayName>("Position Request ID"),
+          attr<Description>("Bumped by every teleport() call -- lets physics_manager detect a new command "
+                            "since it last looked."),
+          attr<Category>("Runtime"), attr<Order>(19)});
+  proto->addMethod(
+      "teleport"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<rigidbody_component&>(self).teleport(p.as<float>("x"_key), p.as<float>("y"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("teleport"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("Put the body at a world position on the next physics step, keeping its velocity. "
+                            "Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
       "set_linear_velocity"_rkey,
       method{
@@ -188,6 +241,7 @@ void register_rigidbody_component() {
             return dynamic{};
           },
           attr<DisplayName>("set_linear_velocity"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Request an authoritative linear velocity override, applied on the next "
                             "physics tick. Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
@@ -199,6 +253,7 @@ void register_rigidbody_component() {
             return dynamic{};
           },
           attr<DisplayName>("apply_linear_impulse"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Request a one-shot linear impulse, applied on the next physics tick. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Rigidbody Component"));

@@ -473,6 +473,9 @@ States: `Normal`, `Hover` (pointer over, desktop only), `Pressed` (pointer
 held or submit held), `Selected` (has focus, navigation visible),
 `Disabled`. The state is read-only (`state()`), published as
 `ui_state_changed`.
+A widget that leaves the input while hovered, pressed or selected (hidden, or
+below a modal panel that opened) goes back to `Normal`, with its event, so a
+script that answers `Hover` always gets the end of it.
 
 ### 6.2 `UiButtonComponent` (`"UiButtonComponent"`)
 

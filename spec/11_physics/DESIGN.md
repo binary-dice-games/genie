@@ -31,7 +31,18 @@ the origin is an image pivot rather than the sprite centre), box
 `"width"`/`"height"` or circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
 (defaulted to match Box2D's own `b2DefaultShapeDef()` values — `1.0`/`0.6`/
 `0.0` — rather than inventing new defaults), `"fixed_rotation"`,
-`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`.
+`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`,
+`"linear_friction"` and `"restitution_combine"`.
+
+**`"linear_friction"`** is a constant deceleration, which Box2D does not have:
+`apply_linear_friction()` takes it off every awake `Dynamic` body's speed before
+each step, so a ball rolling on a top-down table stops at a definite point.
+
+**`"restitution_combine"`** is stored as the shape's user material and read by
+the world's restitution callback. Box2D takes the larger value; the rules are
+ordered `Maximum` < `Average` < `Multiply` < `Minimum` and the higher of the two
+bodies' rules is used, so one body can opt out of the default without touching
+tilemaps and walls.
 
 The resulting local shape comes from `rigidbody_collider()`
 (`physics_manager.hpp`), which `physics_manager`, the editor's physics overlay
@@ -50,7 +61,7 @@ body. A component holding no handle also has nothing for a duplicated clone
 id to corrupt.
 
 **Commands, not direct calls.** `set_linear_velocity(x, y)`/
-`apply_linear_impulse(x, y)` only write plain fields
+`apply_linear_impulse(x, y)`/`teleport(x, y)` only write plain fields
 (`vec2 pending_velocity` + `"velocity_request_id"`, `vec2 pending_impulse` +
 `"impulse_request_id"` — each a single vector field, per the root
 DESIGN.md's vector-field decision, not separate `*_x`/`*_y` fields) and bump
@@ -90,9 +101,9 @@ several `Viewport`s currently display it.
 
 **Fixed timestep, decoupled from the render framerate.** `physics_manager`
 keeps its own `std::chrono::steady_clock`-based accumulator per scene and
-steps Box2D in fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`,
+steps Box2D in fixed steps, by default 1/60 s (`b2World_Step(world, 1.0f/60.0f, 4)`,
 matching [hello.html](https://box2d.org/documentation/hello.html)'s own
-recommended `timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to
+recommended `timeStep`/`subStepCount`), capped at 5/60 s per `tick()` call to
 avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
 hook, called once per loaded scene from `update_session()`
 (`src/server/session_tick.cpp`), right before `audio_manager->tick()` (so
@@ -104,6 +115,14 @@ manager's relative tick order is identical under both Forward and Deferred.
 float dt_seconds)` is a test-only entry point that steps once, immediately,
 by an exact `dt_seconds`, bypassing the accumulator entirely — every
 behavioral test in `genie_physics_tests` uses this instead of real sleeping.
+
+**Step rate.** `"physics.step_rate"` (config, so a project's settings) or
+`set_step_rate()` sets the steps a second. It exists for small, fast bodies.
+Box2D finds contacts once a step, so the error in the direction of a hit grows
+with the distance moved in a step: with 4 sub-steps, a ball that moves 58 % of its
+width per step is deflected by up to 34 degrees wrong, 2 % by less than 1. More
+sub-steps do not help, and Box2D's bullet flag only stops tunnelling: slower hits
+stay wrong. The measurements are in `examples/billiards/docs/NOTES.md`.
 
 **Body lifecycle**, per fixed sub-step (`run_one_step()`), mirroring
 `audio_manager::tick()`'s shape (spec/59_main_loop_performance/DESIGN.md
@@ -236,8 +255,15 @@ std::optional<ray_cast_hit> ray_cast(scene& sc, vec2 from, vec2 to,
   (object) and `include_triggers`; the result always holds `hit`, `object_id`,
   `x`, `y`, `normal_x`, `normal_y` and `distance`.
 
-Not included: returning every hit, shape casts, and per-category collision
-filtering (see "Known limitations").
+**`circle_cast(scene, from, to, radius, options)`** is the same query for a
+moving circle (`b2World_CastShape()`), for the path of a ball or a character. The
+result adds `centre`, where the circle stops. Box2D reports a shape touched at the
+start without a normal; the callback derives it, and counts the shape only if the
+circle moves into it, so a cast can start at the end of the last one. Scripts and
+RMI: method `circle_cast`, with `centre_x`/`centre_y`.
+
+Not included: returning every hit, casts of other shapes, and per-category
+collision filtering (see "Known limitations").
 
 ## Collision events
 
@@ -248,7 +274,9 @@ rigidbody shape — there is no per-rigidbody opt-out field). After each
 begin/end arrays and, for each, resolves both shapes' object ids (via
 `userData`) and publishes a `"collision_begin"_key`/`"collision_end"_key`
 event **per side** through `event_manager::send()` — `source_id` = one
-object's id, `params["other_id"]` = the other's — so each object's own
+object's id, `params["other_id"]` = the other's; a begin event also has
+`"speed"` (the approach speed before the solver, from the manifold), `"point"` and
+`"normal"` (out of the other object) — so each object's own
 subscribers see the collision from their own point of view (generic pub/sub
 mechanism: `spec/08_events/DESIGN.md`). This is what makes collision detection a
 genie-level, script-visible feature rather than an internal solver detail.

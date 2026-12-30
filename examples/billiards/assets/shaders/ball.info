@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Draws a turning ball on a flat sprite: orientation (quaternion), gloss, dim, and the picture ball_map.",
+  "tags": [
+    "billiards",
+    "shader"
+  ],
+  "authored_by": "ai"
+}

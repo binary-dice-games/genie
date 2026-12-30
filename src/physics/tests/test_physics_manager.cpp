@@ -32,8 +32,11 @@
 #include <chrono>
 #include <cstdint>
 #include <thread>
+#include <cmath>
+#include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1656,6 +1659,225 @@ TEST_F(PhysicsManagerTest, TriggerCallbackRemovingAnObjectMidTickIsSafe) {
   EXPECT_TRUE(removed);
   EXPECT_EQ(physics->debug_live_body_count(*sc), 0u);
   EXPECT_NO_THROW(physics->tick(*sc));
+}
+
+// ── fast small bodies: step rate, casts, contacts (spec/11_physics) ──────────
+
+namespace {
+
+/// Two balls of radius 2 on a top-down table: no gravity, no friction.
+struct BallTest : PhysicsManagerTest {
+  genie::scene_ptr sc;
+  std::shared_ptr<genie::layer> lyr;
+
+  void SetUp() override {
+    PhysicsManagerTest::SetUp();
+    std::tie(sc, lyr) = make_scene();
+  }
+
+  struct ball {
+    std::shared_ptr<genie::object> obj;
+    std::shared_ptr<genie::rigidbody_component> rb;
+    genie::vec2 at() const { return obj->pose()->position().xy(); }
+    genie::vec2 velocity() const { return static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key])); }
+  };
+
+  ball add_ball(const std::string& name, float x, float y) {
+    ball b{make_object_with_pose(name, x, y), nullptr};
+    b.rb = add_rigidbody(*b.obj, "Dynamic"_key);
+    (*b.rb)["shape"_key] = "Circle"_key;
+    (*b.rb)["radius"_key] = 2.0f;
+    (*b.rb)["friction"_key] = 0.0f;
+    (*b.rb)["restitution"_key] = 0.95f;
+    (*b.rb)["gravity_scale"_key] = 0.0f;
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(b.obj)});
+    return b;
+  }
+
+  /// A wall 10 wide whose left side is at @p x.
+  std::shared_ptr<genie::rigidbody_component> add_wall(float x) {
+    auto wall = make_object_with_pose("Wall", x + 5.0f, 0.0f);
+    auto rb = add_rigidbody(*wall, "Static"_key);
+    (*rb)["width"_key] = 10.0f;
+    (*rb)["height"_key] = 100.0f;
+    (*rb)["friction"_key] = 0.0f;
+    (*rb)["restitution"_key] = 0.75f;
+    lyr->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+    return rb;
+  }
+
+  void step(int count, float dt = kFixedDt) {
+    for (int i = 0; i < count; ++i)
+      physics->debug_step(*sc, dt);
+  }
+};
+
+} // namespace
+
+TEST_F(BallTest, AHighStepRateDeflectsAFastBallExactly) {
+  constexpr float dt = 1.0f / 1920.0f;
+  auto cue = add_ball("Cue", -30.0f, 2.0f); // off centre by half a ball: 30 degrees
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  step(1, dt);
+  cue.rb->set_linear_velocity(140.0f, 0.0f);
+  for (int i = 0; i < 1920 && target.velocity().x == 0.0f; ++i)
+    step(1, dt);
+  step(4, dt);
+  const genie::vec2 v = target.velocity();
+  EXPECT_NEAR(std::atan2(-v.y, v.x) * 57.29578f, 30.0f, 1.0f);
+  EXPECT_NEAR(std::hypot(v.x, v.y), 140.0f * 0.975f * std::cos(30.0f / 57.29578f), 2.0f);
+}
+
+TEST_F(BallTest, StepRateSetsTheStepsOfATick) {
+  EXPECT_EQ(physics->step_rate(), 60);
+  physics->tick(*sc);
+  physics->set_step_rate(1920);
+  physics->reset_clock(0.5f); // a stall
+  physics->tick(*sc);
+  EXPECT_EQ(physics->last_step_count(*sc), 160); // 5 / 60 s, as with 5 steps of the default rate
+  physics->set_step_rate(1);
+  EXPECT_EQ(physics->step_rate(), 30);
+}
+
+TEST_F(BallTest, RestitutionCombineChoosesTheRule) {
+  const auto rebound = [&](const char* ball_rule, const char* wall_rule) {
+    std::tie(sc, lyr) = make_scene();
+    physics->reset_worlds();
+    auto ball = add_ball("Ball", 0.0f, 0.0f);
+    auto wall = add_wall(10.0f);
+    (*ball.rb)["restitution_combine"_key] = bison::key_t{ball_rule};
+    (*wall)["restitution_combine"_key] = bison::key_t{wall_rule};
+    step(1);
+    ball.rb->set_linear_velocity(40.0f, 0.0f);
+    step(30);
+    return -ball.velocity().x / 40.0f;
+  };
+  EXPECT_NEAR(rebound("Maximum", "Maximum"), 0.95f, 0.01f);
+  EXPECT_NEAR(rebound("Average", "Maximum"), 0.85f, 0.01f);
+  EXPECT_NEAR(rebound("Average", "Multiply"), 0.7125f, 0.01f);
+  EXPECT_NEAR(rebound("Maximum", "Minimum"), 0.75f, 0.01f);
+}
+
+TEST_F(BallTest, RestitutionCombineCanChangeWhilePlaying) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  add_wall(10.0f);
+  step(1);
+  (*ball.rb)["restitution_combine"_key] = "Minimum"_key;
+  ball.rb->set_linear_velocity(40.0f, 0.0f);
+  step(30);
+  EXPECT_NEAR(ball.velocity().x, -30.0f, 0.5f);
+}
+
+TEST_F(BallTest, LinearFrictionTakesTheSameSpeedEachSecondAndStops) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  (*ball.rb)["linear_friction"_key] = 32.0f;
+  step(1);
+  ball.rb->set_linear_velocity(48.0f, 64.0f); // speed 80
+  step(60);
+  EXPECT_NEAR(std::hypot(ball.velocity().x, ball.velocity().y), 48.0f, 0.1f);
+  EXPECT_NEAR(ball.velocity().x / ball.velocity().y, 0.75f, 1e-3f);
+  step(95);
+  EXPECT_FLOAT_EQ(ball.velocity().x, 0.0f);
+  EXPECT_FLOAT_EQ(ball.velocity().y, 0.0f);
+  EXPECT_NEAR(std::hypot(ball.at().x, ball.at().y), 100.0f, 1.0f); // v * v / (2 * friction)
+}
+
+TEST_F(BallTest, TeleportMovesAMovingAndASleepingBody) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  add_wall(10.0f);
+  step(1);
+  ball.rb->set_linear_velocity(6.0f, 0.0f);
+  step(1);
+  ball.rb->teleport(50.0f, 20.0f); // to the other side of the wall
+  step(1);
+  EXPECT_NEAR(ball.at().x, 50.1f, 0.01f);
+  EXPECT_NEAR(ball.at().y, 20.0f, 0.01f);
+  EXPECT_NEAR(ball.velocity().x, 6.0f, 0.01f);
+
+  ball.rb->set_linear_velocity(0.0f, 0.0f);
+  step(120); // asleep
+  ball.rb->teleport(-20.0f, 5.0f);
+  step(120);
+  EXPECT_FLOAT_EQ(ball.at().x, -20.0f);
+  EXPECT_FLOAT_EQ(ball.at().y, 5.0f);
+}
+
+TEST_F(BallTest, CircleCastStopsWhereTheCirclesTouch) {
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  add_wall(40.0f);
+  step(1);
+  const auto hit = physics->circle_cast(*sc, {-30.0f, 2.0f}, {60.0f, 2.0f}, 2.0f);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, target.obj->id());
+  EXPECT_NEAR(hit->centre.x, -std::sqrt(12.0f), 0.02f);
+  EXPECT_NEAR(hit->centre.y, 2.0f, 1e-4f);
+  EXPECT_NEAR(hit->distance, 30.0f - std::sqrt(12.0f), 0.02f);
+  EXPECT_NEAR(hit->normal.x, -std::cos(30.0f / 57.29578f), 0.01f);
+  EXPECT_NEAR(hit->normal.y, 0.5f, 0.01f);
+
+  // A ray passes above it where the circle does not.
+  EXPECT_FALSE(physics->ray_cast(*sc, {-30.0f, 2.5f}, {30.0f, 2.5f}));
+  EXPECT_TRUE(physics->circle_cast(*sc, {-30.0f, 2.5f}, {30.0f, 2.5f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {-30.0f, 4.5f}, {30.0f, 4.5f}, 2.0f));
+
+  genie::ray_cast_options options;
+  options.ignore_object = target.obj->id();
+  const auto wall = physics->circle_cast(*sc, {-30.0f, 0.0f}, {60.0f, 0.0f}, 2.0f, options);
+  ASSERT_TRUE(wall);
+  EXPECT_NEAR(wall->centre.x, 38.0f, 0.02f);
+  EXPECT_NEAR(wall->normal.x, -1.0f, 1e-3f);
+}
+
+TEST_F(BallTest, CircleCastFromATouchingShapeHitsItOnlyWhenMovingIntoIt) {
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  step(1);
+  const auto into = physics->circle_cast(*sc, {-4.0f, 0.0f}, {10.0f, 0.0f}, 2.0f);
+  ASSERT_TRUE(into);
+  EXPECT_NEAR(into->distance, 0.0f, 0.01f); // within Box2D's slop
+  EXPECT_NEAR(into->normal.x, -1.0f, 1e-3f);
+  // Overlapping a little, as resting bodies do.
+  const auto pressed = physics->circle_cast(*sc, {-3.98f, 0.0f}, {10.0f, 0.0f}, 2.0f);
+  ASSERT_TRUE(pressed);
+  EXPECT_FLOAT_EQ(pressed->distance, 0.0f);
+  EXPECT_NEAR(pressed->normal.x, -1.0f, 1e-3f);
+  EXPECT_FALSE(physics->circle_cast(*sc, {-3.98f, 0.0f}, {-20.0f, 0.0f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {-4.0f, 0.0f}, {-20.0f, 0.0f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {0.5f, 0.0f}, {20.0f, 0.0f}, 2.0f)); // starts inside
+}
+
+TEST_F(BallTest, CircleCastBisonMethodReportsTheCentre) {
+  add_ball("Target", 0.0f, 0.0f);
+  step(1);
+  dynamic params;
+  params["scene"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(sc)};
+  params["from_x"_key] = -30.0f;
+  params["from_y"_key] = 0.0f;
+  params["to_x"_key] = 30.0f;
+  params["to_y"_key] = 0.0f;
+  params["radius"_key] = 2.0f;
+  dynamic result = physics->call("circle_cast"_key, params);
+  EXPECT_TRUE(result.as<bool>("hit"_key));
+  EXPECT_NEAR(result.as<float>("centre_x"_key), -4.0f, 0.02f);
+  EXPECT_NEAR(result.as<float>("x"_key), -2.0f, 0.02f);
+}
+
+TEST_F(BallTest, CollisionBeginTellsHowHardAndWhere) {
+  auto cue = add_ball("Cue", -10.0f, 0.0f);
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  std::map<genie::object*, dynamic_ptr> seen;
+  for (auto* b : {&cue, &target})
+    events->subscribe("collision_begin"_key, b->obj->id(),
+        [&seen, obj = b->obj.get()](const genie::event& e) { seen[obj] = e.params; });
+  step(1);
+  cue.rb->set_linear_velocity(24.0f, 0.0f);
+  step(60);
+  ASSERT_EQ(seen.size(), 2u);
+  const auto normal = [&](ball& b) { return seen[b.obj.get()]->as<std::vector<float>>("normal"_key).at(0); };
+  EXPECT_NEAR(seen[cue.obj.get()]->as<float>("speed"_key), 24.0f, 0.1f);
+  EXPECT_NEAR(seen[target.obj.get()]->as<float>("speed"_key), 24.0f, 0.1f);
+  EXPECT_NEAR(normal(cue), -1.0f, 1e-3f); // out of the other body
+  EXPECT_NEAR(normal(target), 1.0f, 1e-3f);
+  EXPECT_NEAR(seen[cue.obj.get()]->as<std::vector<float>>("point"_key).at(0), -2.0f, 0.3f);
 }
 
 // ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────

@@ -522,15 +522,29 @@ TEST_F(asset_manager_fixture, MeshShaderSynthesizesParamsAndCarriesValuesForward
   EXPECT_EQ(cleared->findField<std::vector<float>>("tint"_key), nullptr);
 }
 
-TEST_F(asset_manager_fixture, MeshShaderParamsSurviveAShaderThatIsStillUnknown) {
-  // A loaded scene names its shader before the shader is loaded: the saved
-  // values must not be replaced by an empty slot list meanwhile.
+TEST_F(asset_manager_fixture, MeshShaderIsLoadedByTheSpriteThatNamesIt) {
+  auto shader_path = write_shader_manifest("shaders/mesh_b", /*with_spv=*/true, /*with_es300=*/false,
+      R"({"name": "tint", "component_count": 2, "default_value": [5, 6], "usage": "Custom"})");
+  ASSERT_EQ(manager->find(shader_path, kShaderAsset), nullptr);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  (*mesh)["shader_name"_key] = shader_path;
+  ASSERT_NE(mesh->resolved_shader(*manager), nullptr);
+  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
+  ASSERT_NE(mesh->resolved_shader(*manager), nullptr);
+  EXPECT_EQ((*mesh)["shader_params"_key].as<dynamic_ptr>()->get_as<std::vector<float>>("tint"_key),
+      (std::vector<float>{5.0f, 6.0f}));
+}
+
+TEST_F(asset_manager_fixture, MeshShaderParamsSurviveAShaderThatIsMissing) {
+  // The saved values must not be replaced by an empty slot list.
   auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   dynamic_ptr saved{std::make_shared<dynamic>()};
   (*saved)["tint"_key] = std::vector<float>{3.0f, 4.0f};
   (*mesh)["shader_params"_key] = saved;
-  (*mesh)["shader_name"_key] = std::string{"shaders/not_loaded_yet.shader"};
-  EXPECT_EQ(mesh->resolved_shader(*manager), nullptr);
+  (*mesh)["shader_name"_key] = std::string{"shaders/missing.shader"};
+  mesh->resolved_shader(*manager);
+  wait_until_settled("shaders/missing.shader", std::chrono::seconds(5), kShaderAsset);
+  mesh->resolved_shader(*manager);
   EXPECT_EQ((*mesh)["shader_params"_key].as<dynamic_ptr>()->get_as<std::vector<float>>("tint"_key),
       (std::vector<float>{3.0f, 4.0f}));
 }

@@ -61,7 +61,7 @@ replication of script state, and scripts that run in edit mode (Unity's
 | `Awake`/`Start`/`Update`/`LateUpdate` | `on_create`/`on_start`/`on_tick`/`on_late_tick` |
 | `OnEnable`/`OnDisable`/`OnDestroy` | `on_enable`/`on_disable`/`on_destroy` |
 | `OnTriggerEnter2D`/`Exit2D` | `on_enter(other)`/`on_exit(other)` |
-| `OnCollisionEnter2D`/`Exit2D` | `on_collide(other, contact)`/`on_collide_end(other)` |
+| `OnCollisionEnter2D`/`Exit2D` | `on_collide(other)` or `on_contact(contact)`/`on_collide_end(other)` |
 | `OnMouseDown` | `on_click(event)` |
 | `StartCoroutine` + `yield return new WaitForSeconds(1)` | `self.start(gen())` + `yield genie.wait_seconds(1)` |
 | `GetComponent<Rigidbody2D>()` | `self.object.rigidbody` or `self.object.get_component("RigidbodyComponent")` |
@@ -304,7 +304,8 @@ The limits stop runaway scripts, so slow engine work a script asks for once
 does not count: bindings wrap it in `script_vm::limits_pause`, which stops the
 watchdog, the callback budget and the frame budget meanwhile. Used by
 `genie.multiplayer.host()` (reads the scene's file) and `connect()` (may look
-a name up).
+a name up). A bison method gets the same with the attribute `ScriptUntimed`:
+`play_music()` and `crossfade_to()` open the sound's file.
 
 ### 5.6 Layer 6: all I/O through genie
 
@@ -587,7 +588,9 @@ bound callable maps Python arguments to `params`:
 - **Result.** Empty → `None`. A ref result (`set_ref_result()`) →
   `genie.Ref`. If `outputSpec()` declares exactly one field, or the result
   holds exactly one field, it is unwrapped to that value. Otherwise the
-  result becomes a `genie.Ref` over the result `dynamic`.
+  result becomes a `genie.Ref` over the result `dynamic`. Its field
+  `object_id`, as a ray cast has, reads as the same int as `obj.id`, and
+  `result.object` is that object.
 - **Errors.** A `std::exception` thrown by the method becomes a Python
   `RuntimeError(what())`. The bridge catches everything at this boundary,
   exactly as the C ABI does ("at C ABI boundaries, catch all exceptions").
@@ -737,7 +740,7 @@ holds the routing; adding an event is one row:
 | Channel (publisher) | Script callback | Arguments |
 |---|---|---|
 | `trigger_enter` / `trigger_exit` (`physics_manager`, both sides) | `on_enter(other)` / `on_exit(other)` | `other`: `Ref` to the other object |
-| `collision_begin` / `collision_end` (`physics_manager`) | `on_collide(other, contact)` / `on_collide_end(other)` | `contact`: point, normal, impulse when published |
+| `collision_begin` / `collision_end` (`physics_manager`) | `on_collide(other)`, `on_contact(contact)` / `on_collide_end(other)` | `contact`: `other`, `speed`, `point`, `normal`; a callback of its own, so `on_collide(other)` keeps its signature |
 | `animation_start` / `animation_end` (`animation_manager`) | `on_animation_start(name)` / `on_animation_end(name)` | |
 | `particle_burst_complete` (`particle_manager`) | `on_particles_done()` | |
 | `pointer_click` / `pointer_enter` / `pointer_exit` (**new**, see below) | `on_click(event)` / `on_pointer_enter(event)` / `on_pointer_exit(event)` | `event['button']`, `event['x']`, `event['y']` |
@@ -853,6 +856,9 @@ so every request raises `PermissionError`). It goes through wish's
   script cannot re-enter another mid-callback. PocketPy binds keyword
   arguments only to parameters that have defaults, so messages are
   positional first (`"0"`, `"1"`, ... in the params dynamic).
+  A message to an object whose scripts do not exist yet (created by a
+  script this frame, or its script asset is loading) waits until they
+  have started, so creating and setting up an object needs no delay.
 - `genie.publish(channel, source=obj, **params)` and `self.subscribe(
   channel, fn, source=None)` bridge onto `event_manager` channels directly,
   so scripts can talk to a HUD script, a quest tracker, or C++ code.

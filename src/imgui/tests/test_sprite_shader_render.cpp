@@ -130,6 +130,30 @@ constexpr const char* kPassThrough =
 
 } // namespace
 
+TEST_P(SpriteShaderRenderTest, ImageRectGivesThePlaceWithinTheSprite) {
+  // The image is the right half of its page.
+  test::write_baked_atlas(gs_->resource_dir / "textures" / "half.atlas",
+      R"({"page_size": 64, "filter": "nearest", "channels": {"albedo": 1, "normal": 0, "depth": 0}, )"
+      R"("images": [{"name": "h", "page": 0, "x": 32, "y": 0, "w": 32, "h": 64}]})");
+  std::filesystem::copy_file(gs_->resource_dir / "textures" / "quad.albedo.0.png",
+      gs_->resource_dir / "textures" / "half.albedo.0.png");
+  ASSERT_TRUE(wait_loaded("textures/half.atlas", "AtlasAsset"_key));
+  sprite_->set_image("textures/half.atlas#h");
+  use_shader("place",
+      "void main() { vec2 p = (v_uv - image.xy) / (image.zw - image.xy);\n"
+      "  genie_finish(vec4(p, 0.0, 1.0), vec2(0.5), 1.0); }\n",
+      R"(, "shader_params": [{"name": "image", "component_count": 4, "usage": "ImageRect"}])");
+  const auto rgba = render();
+  // 32 units wide in the middle of a 64 pixel view (corners and centre).
+  const auto left = pixel(rgba, 18, 18), middle = pixel(rgba, 32, 32), right = pixel(rgba, 46, 46);
+  EXPECT_LT(left[0], 40);
+  EXPECT_LT(left[1], 40);
+  EXPECT_NEAR(middle[0], 128, 6);
+  EXPECT_NEAR(middle[1], 128, 6);
+  EXPECT_GT(right[0], 215);
+  EXPECT_GT(right[1], 215);
+}
+
 TEST_P(SpriteShaderRenderTest, ParametersReachTheShader) {
   use_shader("flat", "void main() { genie_finish(vec4(tint * strength, 1.0), genie_sprite_normal(v_uv), 1.0); }\n",
       R"(, "shader_params": [{"name": "strength", "default_value": [0.5]},

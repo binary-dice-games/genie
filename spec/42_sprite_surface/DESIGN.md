@@ -95,7 +95,8 @@ C++-only (take an `asset_manager&` or are runtime-only):
   `asset_manager::load()` (nothing else primes an atlas cache; same reason
   as `material_asset::resolved_atlas()` had). Cached per atlas path, so
   switching frames within one atlas never re-resolves.
-- `resolved_shader(am)` — resolves `"shader_name"` with `find()` and rebuilds
+- `resolved_shader(am)` — loads `"shader_name"` with `load()`, as the atlas
+  (naming a shader is enough to have it drawn), and rebuilds
   `"shader_params"`/`"shader_textures"` (`rebuild_shader_bindings()`,
   `src/assets/shader_bindings.hpp`) once the resolved shader has loaded and
   differs from the one they were built for, carrying same-named,

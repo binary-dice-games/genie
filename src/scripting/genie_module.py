@@ -122,7 +122,9 @@ class Behaviour:
 
     Callbacks (all optional): on_create, on_enable, on_start, on_tick(dt),
     on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
-    on_collide(other), on_collide_end(other), on_level_changed(level) (a
+    on_collide(other), on_contact(contact) (the same collision with details:
+    contact['other'], ['speed'], ['point'], ['normal']), on_collide_end(other),
+    on_level_changed(level) (a
     FloorAgentComponent moved the object to another level), on_falling() and
     on_landed(height) (it walked off a ledge, and reached the floor below
     having fallen `height` world units),
@@ -949,7 +951,7 @@ def _find_behaviour(module, class_name):
     return found
 
 _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
-              'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
+              'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_contact', 'on_collide_end',
               'on_animation_start', 'on_animation_end', 'on_became_visible',
               'on_became_hidden', 'on_sprite_points', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',

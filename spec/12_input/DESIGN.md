@@ -256,7 +256,8 @@ borrowed from Unity's `InputAction.CallbackContext.phase`), `"pressed"`
 `"value_y"` (`float`, Axis2D only), or (Gesture only) `"gesture"`/`"x"`/
 `"y"`/`"delta_x"`/`"delta_y"`/`"value_x"`/`"value_y"`/`"direction"`/
 `"speed"`/`"scale"`/`"delta_scale"`/`"rotation"`/`"delta_rotation"` (see
-the gesture section above for which are meaningful per type). `source_id`
+the gesture section above for which are meaningful per type). These names and
+the channels' are registered, so that scripts can read them. `source_id`
 is always `key_t{0U}` (global — no per-entity scoping, see "Known
 limitations").
 

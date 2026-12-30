@@ -28,7 +28,7 @@ namespace {
 
 // Caps how much wall-clock time one tick() call advances by, so a long
 // stall (a debugger pause, a slow frame) doesn't fast-forward playback --
-// mirrors physics_manager's kMaxStepsPerTick spiral-of-death guard, just
+// mirrors physics_manager's kMaxSecondsPerTick spiral-of-death guard, just
 // expressed as a flat dt clamp since animation has no fixed sub-step of its
 // own to bound.
 constexpr float kMaxDtSeconds = 0.25f;

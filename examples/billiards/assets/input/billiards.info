@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Left button shoots, right button cancels.",
+  "tags": [
+    "billiards",
+    "input"
+  ],
+  "authored_by": "ai"
+}

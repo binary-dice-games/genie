@@ -99,13 +99,15 @@ bool runs_on(const shader_asset& shader, const deferred_capable_renderer& gpu);
 ///        surface's `"shader_params"`; every other usage is computed fresh
 ///        from current render state (camera/viewport/@p primary_light,
 ///        the first `LightComponent` the lighting pass itself collected --
-///        `nullptr` if the scene has none). A sprite shader's authoring
+///        `nullptr` if the scene has none; @p image_uv, the image's rect on
+///        its atlas page). A sprite shader's authoring
 ///        source is expected to declare its uniform block members in the
 ///        same order/types as this list -- the same hand-kept-in-sync
 ///        std140 contract spec/07_rendering/DESIGN.md's "Shaders" section
 ///        already documents for the existing lighting uniform struct.
 std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, const dynamic& surface, float time,
-    float camera_x, float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light);
+    float camera_x, float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light,
+    const rect& image_uv);
 
 /// @brief Builds the ordered `textures` vector `draw_gpu()`'s geometry-pass
 ///        call needs: @p albedo_tex/@p normal_tex first (bindings 0-1,

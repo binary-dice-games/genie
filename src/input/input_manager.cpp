@@ -1011,6 +1011,13 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
 // ── registration ─────────────────────────────────────────────────────────
 
 void register_input_manager() {
+  // What an action's event holds. Its keys are literals, so without this a
+  // script would get their numbers in place of their names.
+  for (const char* name : {"action", "phase", "started", "canceled", "performed", "pressed", "value", "value_x",
+           "value_y", "gesture", "x", "y", "delta_x", "delta_y", "direction", "speed", "scale", "delta_scale",
+           "rotation", "delta_rotation", "tap", "long_press", "pan", "swipe", "pinch", "rotate", "left", "right", "up",
+           "down"})
+    register_key_name(hash(name), name);
   auto proto = dynamic_ptr{"__GenieInputManager"_rkey, {}};
   proto->addMethod(
       "load_action_maps"_rkey,

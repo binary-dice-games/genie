@@ -1,0 +1,74 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A ball to look at, without a body"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/billiards/ball_skin.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "ground_orientation": "Flat",
+          "height": 4.0,
+          "image": "textures/table.atlas#ball",
+          "shader_name": "shaders/ball.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "dim": [0.0],
+                "gloss": [1.0],
+                "orientation": [0.0, 0.0, 0.0, 1.0]
+              }
+            }
+          },
+          "shader_textures": {
+            "$obj": {
+              "fields": {
+                "ball_map": "textures/balls/ball_8.png"
+              }
+            }
+          },
+          "size_mode": "Manual",
+          "width": 4.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Big Ball"
+    },
+    "node": "#c83c3347"
+  }
+}
