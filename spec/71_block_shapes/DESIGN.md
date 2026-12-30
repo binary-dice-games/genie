@@ -1,0 +1,378 @@
+# 71_block_shapes -- cells filled with shapes, tiles projected onto them
+
+Generalizes the volume maps of `spec/53_view_directions/DESIGN.md`,
+`spec/54_tilemap_levels/DESIGN.md` (ramps) and
+`spec/57_one_tilemap_model/DESIGN.md`. The isometric view is
+`spec/61_isometric_view/DESIGN.md`. Steps: `PLAN.md`. The numbers and pictures
+here come from `prototypes/block_shapes.py`, not from the engine.
+
+## 1. Purpose and scope
+
+Today a cell of a tilemap is a cube seen through the tiles painted on its
+faces, and a ramp is the only other form. This project lets a cell hold a
+**block**: a shape from a palette (ramp, stairs, cylinder, cone, rounded corner,
+...) with a solid color. The tiles painted on the cell's sides are projected
+onto the shape, and the shape also gives the collision, shadow, light occlusion
+and navigation geometry.
+
+- **In scope:** the shape catalogue, its storage in the map, projection,
+  drawing in every view (Top, Side, Isometric, the four headings, 3D), a Blocks
+  and a Tiles mode in the editor, physics, navigation, scripts, MCP.
+- **Out of scope:** importing meshes, free rotation, shapes larger than a cell
+  (they are built from several cells), shapes on tile sprites and on maps with
+  `cell_divisions` above 1.
+- **Must hold:** a map without blocks looks, collides, costs and is painted
+  exactly as today.
+
+![Blocks in solid colors, isometric](images/colors_isometric.png)
+![The same scene in the Top view with the 3D button on](images/colors_3d.png)
+
+## 2. Is it viable in a 2D engine?
+
+**Yes.** genie already draws cells as projected quads with perspective-correct
+texture coordinates, orders them without a depth buffer and runs one 2D physics
+world per level. A shape is a few more quads inside a box that is already
+ordered. No 3D renderer, 3D physics, bison change or wish change is needed.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Do tiles match in every view? | Yes. The uv belongs to the point of the surface, so each view shows the same texel there. | 256 faces that lie on a cell side: 0 differ from the cube's. Neighbouring curved faces: no jump, except the cropped column (3.3). |
+| Is painter's order still right between blocks? | Yes, exactly. Shapes stay in their cell's box, and boxes have an exact order. | 300 random scenes per view of 17 shapes, against a depth buffer: 0 of 3.66 M pixels wrong in Isometric, 0 of 4.71 M in Top. |
+| Between objects and blocks? | Yes, unless the flat card of an object cuts into a block. | Cards clear of every block: 1 of 908 (Isometric) and 3 of 987 (Top) visibly wrong. Cards that cut into one: 29 of 292 and 61 of 213. |
+| Does it draw fast enough? | Yes. | A cube costs what it costs now (2-3 quads). Wedges 2-3, column 11, cylinder 15, stairs 12, dome 40. At the ~350 ns per quad measured in `spec/66_performance_and_cleanup_review/`, 500 visible blocks of 8 quads would take about 1.4 ms of CPU; cached block meshes (4.3) lower it. |
+| Physics? | Yes, per level. | A footprint is a circle or convex polygons of up to 8 points, which Box2D takes as they are. Height inside a level needs one new rule (6.1). |
+| Lighting and shadows? | Yes, by extending what walls do. | No new G-buffer target and no larger vertex (5.1). Not measured in the engine yet. |
+
+The order was tested without perspective and from one heading. The engine sorts
+the 3D button's view and the other headings by the same rules, but step 3 of the
+plan must repeat the test there and in the Side view.
+
+What a 2D engine does not give, accepted as limits (section 9): two shapes
+cannot pass through each other, a wide sprite in a tight corner can be clipped,
+and curved surfaces are lit in facets.
+
+**Rejected approaches.** *A depth buffer and real meshes:* sprites are blended
+cards sorted with their layer, and `spec/28_unified_deferred_rendering/DESIGN.md`
+removed the depth buffer for that; the order is exact without it. *Baking each
+shape into sprites:* tile x shape x heading x pitch images, and none fit the 3D
+view. *Per-pixel masks over cube faces:* cannot show a surface that leaves the
+cube's side.
+
+## 3. Model
+
+### 3.1 The block of a cell
+
+A cell on a level has a block: **shape, turn** (four quarter turns), **flip**
+(upside down, for ceilings in side views), **color** and **collision mode**.
+
+It has five **slots** for tiles: top, south, east, north, west. They are the
+faces the map already stores. The top is the `floor` of the level above, as
+today (57 section 3.1), so terrain autotiling works on it unchanged. There is no
+bottom slot, because every view looks from above or level.
+
+- **A painted slot shows its tile; an unpainted one shows the block's color.**
+  With no color (0) an unpainted slot is not drawn.
+- **A cell without a block is a cube that has only its painted faces**, which is
+  today's map. Painting a tile on an empty cell therefore still "fills it with a
+  cube", with nothing stored and no conversion. It stays distinct from an
+  explicit Cube because current maps rely on it: a lone wall face is a thin
+  wall and collides as one (57 section 3.3), while a Cube is solid.
+
+### 3.2 Shapes
+
+A shape is data, built in code, with a stable id that maps store:
+
+- **parts**: convex pieces, each a list of quads (a triangle doubles a corner).
+  Each **face names the cell side whose tile it shows** (`side`), and has a uv
+  at each corner. This one property drives drawing, painting (a click on the
+  face paints that slot) and the tile's collision;
+- **footprint**: a circle or convex polygons, for physics, light occlusion and
+  navigation; **silhouette**: the same seen from the south and from the east,
+  for vertical-plane scenes;
+- **height** and `height_at(x, y)` for what stands on it, and **walkable**;
+- **covers**: the cell sides it fills completely. Two blocks that cover their
+  shared side do not draw it, and ambient occlusion treats it as a wall.
+
+| Group | Shapes |
+|---|---|
+| Full | Cube; Slab 1/4, 1/2, 3/4 |
+| Slopes | Ramp; Wedge; Low wedge (0 to 1/2); High wedge (1/2 to 1); Outer corner; Inner corner; Stairs; Gable; Pyramid |
+| Cut | Diagonal (triangular prism); Half (vertical); Panel (1/4 thick) |
+| Round, upright | Cylinder (radius 1/2); Column (1/4); Pole (1/8); Rounded corner (1/2); Quarter round (radius 1: four make a cylinder two cells wide); Cone; Dome |
+| Round, lying | Barrel (half cylinder); Rounded edge |
+
+A **Ramp** is today's ramp: neighbours in line form a run that rises one level
+(54 D3). A **Wedge** always rises a level in its own cell. Ids from 256 are kept
+for shapes that projects define later.
+
+![The catalogue, one test tile on every side](images/catalogue_isometric.png)
+![The same tiles in 3D](images/catalogue_3d.png)
+
+### 3.3 Projection of the tiles
+
+A uv is fixed to the surface point in cell space, never to the screen. That is
+the whole answer to matching 3D and Isometric: turning, tilting or changing the
+view moves the corners, and the texture follows.
+
+1. **Planar** (default): the side's tile goes straight in along its axis. With
+   x east, y south, z up in 0..1: top `(x, y)`, south `(x, 1-z)`, north
+   `(1-x, 1-z)`, west `(y, 1-z)`, east `(1-y, 1-z)`. A face on the cell's own
+   side equals the cube's, so shapes continue cubes without a seam, and a wedge
+   shows a triangle cut from the brick tile, not a squeezed one.
+2. **Wrap** for upright curves: a quarter turn shows one whole tile and the
+   height is v. The four tiles meet as around a cube.
+3. **Crop** for thin ones (Column, Pole): each quarter shows only the middle of
+   its tile, so bricks keep about their size instead of being squeezed. The
+   price is a jump of half a tile or more between quarters; a tile whose middle
+   repeats hides it.
+4. **Slopes** take the top tile, its top edge uphill, spread over the slope as
+   ramps do now. It turns with the shape. Level tops stay aligned with the map,
+   so terrain continues over them.
+5. Turning a block moves the shape, not the paint: the south slot still shows on
+   whatever faces south. The shape's data maps `side` through the turn.
+
+A shape with no `top` face (Cone, Dome) leaves the floor above it as a flat
+floor; for the others the top slot is that floor, drawn on the shape.
+
+![Brick and roof tiles projected onto shapes](images/scene_isometric.png)
+![The same in 3D](images/scene_3d.png)
+
+### 3.4 Solid colors
+
+Each block has a color from the map's **block palette** (63 entries, a default
+set of 16), so a scene can be blocked out and read before any tile exists.
+
+- Colors show in the game too, wherever a slot has no tile: a prototype is
+  playable, and a flat-colored game needs no tileset.
+- The faces are always shaded (5.2). A flat color without shading would show
+  only an outline.
+- An index rather than an RGB value, because it fits beside the shape in one
+  tile id, and because editing an entry recolors every block that uses it.
+
+### 3.5 Storage
+
+One more chunk kind, `tile_face::block` (value 9), in the existing entry
+`[cx, cy, face, level, 256 ids]`. The id packs:
+
+| Bits | Field |
+|---|---|
+| 0-9 | shape id (0: none) |
+| 10-11 | quarter turns |
+| 12 | flip |
+| 13-14 | collision: 0 solid, 1 from tiles, 2 none |
+| 15-20 | color, 0 for none |
+
+It stays below 2^23, the limit for ids that pass through a float. Pages, undo,
+prefabs, saves, revisions and replication work on chunks and need no change.
+`faces()` does not list the block kind, and `is_ramp()` needs an upper bound.
+
+**Ramps become blocks.** Loading converts each `ramp_*` tile to a Ramp block of
+no color and collision From tiles, plus the tile in its top slot, as `migrate_mirrored()` does for old
+walls. Its unpainted sides stay undrawn, so old maps look the same. A floor
+directly above a ramp was ignored (54); the ramp's tile replaces it. Scripts and
+MCP keep accepting `ramp_north` and the others.
+
+## 4. Drawing
+
+### 4.1 Blocks
+
+`tile_quads` emits a block's faces after the view turns them; faces turned away
+are dropped, and parts of a concave shape (Stairs) go far to near. A block is
+**one item** in `volume_draw_order()` and `lattice_draw_order()`, in the place of
+its cell's faces. This is sound because a side and the top of a cell are
+already neighbours in a column's chain, and exact because nothing leaves its box.
+Solid faces use a white texel, so they join the same texture runs.
+
+### 4.2 Objects next to blocks
+
+Shapes leave room inside a cell, so an object can share one with a column. For
+an object and a block on the same screen columns:
+
+1. If they do not overlap on screen (one is higher but behind, or lower but in
+   front): no relation. Without this rule the prototype made false cycles in
+   up to a fifth of the cases.
+2. Feet at or above the block's top: after it. Head below its bottom: before.
+3. Standing on it: after it, unless it rises toward the viewer faster than the
+   line of sight, so that the crest hides the feet. Then before.
+4. Otherwise compare the card's depth with the middle of the footprint's depth
+   range on the card's screen column.
+
+A card that cuts into a block has no right order; collision normally keeps
+bodies out.
+
+### 4.3 Cost
+
+Emission is as today for cubes. If a profile of a scene with many round shapes
+shows the need, each chunk caches its blocks' corners and uvs by revision. Round
+shapes have a fixed number of segments, with a coarser version when a cell is
+under 24 pixels.
+
+## 5. Light
+
+### 5.1 Lights
+
+Walls already carry a facing direction for the light test. Blocks extend it from
+four directions to any: the vertex's free "upright" kind 5 plus its offset bits
+hold a 6-bit azimuth and a steepness, and the G-buffer's facing channel uses its
+free codes 64-191. A steep face is weighted fully, a slope by half, a top not at
+all. At the four axes the result equals a cube wall's, so a rounded corner joins
+a wall without a step in brightness. Rejected: true 3D normals, which would light
+blocks differently from the unset cubes beside them.
+
+### 5.2 Form shading of solid colors
+
+Solid faces, and only those, are multiplied by a fixed shade when no scene light
+shades them: in the editor's Blocks mode, and in a scene without lights. It is a
+Lambert term with a light over the viewer's left shoulder (view space, so every
+heading reads equally well), from the true normal of the face, written to the
+vertex color. The top is lightest, the left side medium and the right side dark.
+Under scene lights 5.1 applies instead, so nothing is shaded twice. Tiles keep
+the shading their artist drew.
+
+### 5.3 Shadows, light occlusion, ambient occlusion
+
+- **Shadows (33):** each drawn face of a block that casts is stamped as a caster
+  quad. Together they are the exact shadow of the shape. Flat faces receive as
+  walls do; a curved side receives as one card through its middle.
+- **Light occlusion (50):** the footprint's outline replaces the cell's square;
+  shared sides of neighbouring full blocks merge, as now.
+- **Ambient occlusion (60):** the grid rule asks `covers`; other shapes darken
+  only their own contact with the ground.
+- **Cull volumes and slices (67):** as one cell; a cut never splits a shape.
+
+## 6. Physics and navigation
+
+A block is **Solid** by default, so a color-only level is playable at once and
+painting tiles on it later does not change where bodies can go. **None** is for
+decoration. **From tiles** keeps the rule of 57, where each slot's tile property
+decides, with the geometry of the shape; ramps converted from old maps use it.
+Cells without a block keep the rule of 57.
+
+### 6.1 Height inside a level
+
+Floor-plane scenes simulate one world per level, so a body on a half slab and a
+body beside it share a world. The solver's pre-solve hook, already used for
+one-way platforms, drops a contact between a body and a block when the body's
+feet are at or above the block's top there. `FloorAgentComponent` steps onto tops
+at most 1/4 of a level higher (so Slab 1/4 and Stairs are walkable), and takes
+its height from `height_at()`. A body without an agent treats every block as
+solid, as with ramps.
+
+Ramps and Wedges keep side guards and the simulation in both levels (54). In
+vertical-plane scenes the silhouette is the shape, so a Wedge is a slope and a
+flipped one a sloped ceiling.
+
+### 6.2 Navigation
+
+Footprints are rasterized into the level's grid like any polygon. Ramps, Wedges
+and Stairs connect levels through `set_ramp`. Walkable tops at part of a level's
+height come later (section 9).
+
+## 7. Editor
+
+The Tile Palette and the Scene toolbar get a **Blocks / Tiles** switch. Tiles is
+the default, and in it everything works as today. Brush, rectangle, fill, erase,
+pick, levels, slices, undo and their keys are shared.
+
+**Blocks mode** edits form and color.
+
+- The palette shows the shapes, drawn by the engine in the current color, and
+  the color swatches; a swatch is edited in place.
+- The map is drawn in solid colors with form shading, no lights and no tiles, as
+  in the pictures of section 1. Faces without a block show in clay. **Show
+  tiles** turns the tiles back on.
+- The brush places shape + turn + color, and leaves tiles already painted there.
+  `[` and `]` turn the block; a Flip button turns it upside down. Until turned by
+  hand, a slope rises the way the view looks, as ramps do now.
+- **Height** paints several levels at once, for towers and columns. **On
+  surface** (default on) places a block against the face under the pointer, so
+  clicking a block's top stacks another; off, it paints the active level.
+- **Recolor** changes only the color. Pick takes shape, turn and color. Erase
+  removes the block and the tiles of its slots.
+- A preview of the block follows the pointer, and creases are outlined with the
+  tile edges overlay.
+
+**Tiles mode** paints slots. Hovering a visible part of a shape highlights every
+face with the same `side`, and painting sets that slot. The Floor / Wall / Sides
+/ Top choice stays, and is what an empty cell uses. The Ramp button moves to
+Blocks mode.
+
+## 8. API contract
+
+```cpp
+struct block_ref {               // src/scene/block_shape.hpp
+  uint16_t shape = 0;            // 0: no block
+  uint8_t turns = 0;             // 0..3 quarter turns to the right, seen from above
+  bool flipped = false;
+  block_collision collision = block_collision::solid;
+  uint8_t color = 0;             // 1..63, 0 for none
+};
+int32_t pack_block(const block_ref& block);
+block_ref unpack_block(int32_t id);
+
+/// Null for an unknown id: such a block draws and collides as a cube, and is
+/// kept on save, so a map from a newer version is not damaged.
+const block_shape* find_block_shape(uint16_t id);
+
+// tilemap_component
+block_ref block_at(tile_coord cell, int32_t level) const;
+void set_blocks(const std::vector<tile_coord>& cells, int32_t level, const block_ref& block);
+float block_height_at(vec2 world, int32_t level) const;   // height of the surface, world units
+std::vector<color4> block_colors() const;
+```
+
+- `set_blocks()` on a map that cannot take structure (57) warns and does nothing.
+- A shape id is never reused or given another form.
+- Scripts: `tilemap.get_block()`, `set_blocks()`, `block_height()`, with shape
+  names (`"wedge"`). MCP: `paint_blocks` and `list_block_shapes`.
+
+## 9. Limits
+
+- Cards that cut into a block, such as a wide sprite in a tight corner, can be
+  clipped (4.2).
+- Shapes stay in their cell. An arch, a large dome or a tree is several cells.
+- Raised tops do not receive shadows, as raised floors do not today.
+- In the Top view, a Wedge seen from its high side hides its slope, as in 54.
+- Physics is per level: a body does not pass under a flipped slab in its own
+  level, and navigation ignores partial tops.
+
+Later, each its own change: shapes defined by a project, autotiled shapes (roof
+corners chosen by neighbours), shape stamps and copy/paste.
+
+## 10. Design decisions
+
+- **D1. The face carries the side it shows.** Rejected: choosing the tile from
+  the normal at draw time, which flickers between sides on curves and gives the
+  artist no control.
+- **D2. Blocks and tiles are separate layers of one map.** Reshaping keeps the
+  paint and repainting keeps the shape. Rejected: a shape property in the
+  tileset, which needs a copy of each tile per shape (54 D2).
+- **D3. No block means today's cell.** No conversion, no cost for flat maps, thin
+  walls keep working. Rejected: writing a Cube with every painted tile, which
+  would make each painted wall face solid through its cell.
+- **D4. Color where there is no tile,** instead of borrowing a neighbour slot's
+  tile: it is predictable, shows what is still unpainted, and is the
+  block-out feature itself.
+- **D5. The top slot is the floor above.** Two stores for one surface would need
+  a priority rule and a second terrain pass.
+- **D6. Everything inside the cell box.** It is what makes the order exact.
+
+## 11. Integration boundaries
+
+`src/scene` (component, draw, order, collision, occluders, ambient occlusion,
+cull volumes, floor agent), `src/render` (quads, vertex kinds), `src/imgui`
+(shaders of both backends, shadow pass, picking, overlays, tile tools),
+`src/editor` (palette, tools), `src/physics`, `src/navigation`,
+`src/scripting`, `src/mcp`, `docs/tilemaps.md`. No bison or wish change.
+
+## 12. Testing
+
+- Shapes: every face has a valid side and outward normal and stays in the cell;
+  faces on a cell side have the cube's uv; `covers`, footprint and `height_at()`
+  agree with the faces.
+- Order: the prototype's random scenes against a depth buffer become a unit test.
+- Storage: pack and unpack, undo, pages, save and load; an old map with ramps
+  draws the same pixels after conversion.
+- Render: screenshots of a catalogue scene in Top, Side, Isometric and 3D on both
+  backends, in colors and in tiles; a map without blocks is pixel-identical.
+- Physics, navigation, scripts, MCP and editor tools: per step of `PLAN.md`.

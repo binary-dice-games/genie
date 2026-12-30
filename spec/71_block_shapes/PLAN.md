@@ -1,0 +1,107 @@
+# 71_block_shapes -- implementation plan
+
+Architecture and reasons: `DESIGN.md`. Each step leaves the engine working, and
+maps without blocks unchanged. Sizes are relative (S, M, L). Steps 1-5 are the
+useful first release: shapes in solid colors and tiles, in every view.
+
+## Step 1 -- Shape library (M) -- not started
+
+**Goal:** the catalogue as data, with no engine behavior.
+
+**Deliverables:** `src/scene/block_shape.{hpp,cpp}`: `block_shape`, its faces
+with `side` and uv, turn and flip, footprint, silhouette, `height_at()`,
+`covers`, `pack_block()` / `unpack_block()`, names and ids. Port of the
+prototype's shapes, plus those it lacks (corner wedges, Gable, Half, Rounded
+edge, the other slabs, Ramp).
+
+**Tests:** the shape and packing tests of DESIGN section 12, over every shape,
+turn and flip.
+
+## Step 2 -- Storage and ramp conversion (M) -- not started
+
+**Goal:** maps hold blocks; ramps are blocks.
+
+**Deliverables:** `tile_face::block`, bounded `is_ramp()` and face masks,
+`block_at()`, `set_blocks()`, `block_height_at()`, the palette field, conversion
+of `ramp_*` on load, old ramp names mapped to blocks in the component's API. Ramp
+drawing, collision, floor agent and navigation read the block.
+
+**Tests:** round trip, undo, pages, prefab and replication of blocks; old ramp
+maps convert; every existing ramp test passes; `tilemap_volume` and
+`tilemap_volume_perspective` screenshots do not change.
+
+## Step 3 -- Drawing and order (L) -- not started
+
+**Goal:** blocks with tiles or solid colors in all views, form shaded.
+
+**Deliverables:** block emission in `tile_quads`, hidden sides by `covers`, one
+item per block in both orders, the object rules of DESIGN 4.2, form shading,
+picking of a block's face, cull volumes and slices.
+
+**Tests:** the prototype's random order scenes in C++, 0 wrong pixels between
+blocks; objects on, beside and behind each kind of shape; screenshots of a
+catalogue scene in four views on both backends; a benchmark of 500 blocks
+against the same map of cubes.
+
+**Risk:** the lattice order now ties whole blocks. If a case breaks, order the
+parts of that block as separate items.
+
+## Step 4 -- Editor: Blocks and Tiles modes (L) -- not started
+
+**Goal:** block out a scene in solid colors, then paint it.
+
+**Deliverables:** the mode switch, shape palette with thumbnails, swatches,
+solid-color view, turn, flip, Height, On surface, Recolor, pick, erase, preview,
+slot highlight and painting by face in Tiles mode; undo as one entry per stroke;
+Ramp button moved.
+
+**Tests:** each tool through the editor's tool functions; painting in Tiles mode
+on maps without blocks gives the same map as before; screenshots of both modes;
+reshaping keeps tiles and repainting keeps shapes.
+
+## Step 5 -- Collision, floor agent, navigation (L) -- not started
+
+**Goal:** blocks are solid as they look.
+
+**Deliverables:** collision modes, footprints and silhouettes in
+`tilemap_collision`, merging of full cubes, the height check in pre-solve, step
+up of 1/4 level, Stairs and Wedges between levels, rasterized footprints.
+
+**Tests:** a body slides around a column and along a diagonal; a platformer body
+climbs a Wedge and is stopped by a flipped one; an agent climbs stairs, stands on
+a slab and is not blocked by it, while a body beside it is; paths go around
+columns and up stairs; color-only blocks are solid; thin walls are unchanged.
+
+## Step 6 -- Lights, shadows, occlusion (M) -- not started
+
+**Goal:** lights treat a shape as what it is.
+
+**Deliverables:** the facing codes of DESIGN 5.1 in both backends' shaders,
+caster quads per face, receivers for flat and curved sides, footprint occluders,
+ambient occlusion by `covers`.
+
+**Tests:** pixel tests: a rounded corner matches the walls it joins, a column is
+lit on the light's side, a cone's shadow narrows, light passes beside a column;
+existing lighting, shadow and occlusion images do not change.
+
+**Risk:** the vertex and G-buffer codes are free on paper only. Check them first.
+
+## Step 7 -- Scripts, MCP, documentation, demo (M) -- not started
+
+**Goal:** blocks are usable and explained everywhere.
+
+**Deliverables:** script methods and stubs, `paint_blocks` and
+`list_block_shapes`, `docs/tilemaps.md`, `docs/mcp.md`, `docs/scripting.md`, a
+README line, a demo scene like the pictures of DESIGN section 1 with a playable
+character.
+
+**Tests:** script and MCP tests; the demo scene in the screenshot suite.
+
+## Completion Criteria
+
+- Every catalogue shape can be placed, turned, colored, painted, walked around,
+  and lit in Top, Side, Isometric and 3D on both backends.
+- A scene can be built and played with solid colors only, without a tileset.
+- Maps without blocks, and old maps with ramps, give the same pixels, collision
+  and frame cost as before.
+- All tests pass; DESIGN, the index and the docs describe what was built.
