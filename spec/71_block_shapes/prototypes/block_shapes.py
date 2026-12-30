@@ -33,9 +33,10 @@ def planar_uv(side, p):
 
 class Face:
     def __init__(self, side, points, uv=None):
+        """`side` None: a surface with no slot, which only ever shows the block's color."""
         self.side = side
         self.p = [tuple(map(float, q)) for q in points]
-        self.uv = uv or [planar_uv(side, q) for q in self.p]
+        self.uv = uv or [planar_uv(side or "top", q) for q in self.p]
         a, b, c = (np.array(self.p[i]) for i in (0, 1, 2))
         n = np.cross(b - a, c - a)
         if np.linalg.norm(n) < 1e-9:  # a quad whose first corner is doubled
@@ -193,6 +194,31 @@ def stairs(steps=4):
     return Shape(parts, SQUARE, 1, lambda x, y: min(1.0, (math.floor((1 - y) * steps + 1e-9) + 1) / steps))
 
 
+THICK = 1 / 16
+
+
+def thin_wall(sides):
+    """One upright panel inside each of the cell's `sides`, meeting in mitred corners
+    (DESIGN 3.2). Each panel is a shape, and an item in the draw order, of its own."""
+    out = []
+    for q, side in enumerate(SIDES):
+        if side not in sides:
+            continue
+        # Built on the south side and turned: x runs from the west end to the east end.
+        before, after = SIDES[(q + 1) % 4] in sides, SIDES[(q + 3) % 4] in sides
+        a, b = THICK * before, 1 - THICK * after
+        foot = [(0, 1), (1, 1), (b, 1 - THICK), (a, 1 - THICK)]
+        faces = [Face("south", [(0, 1, 1), (1, 1, 1), (1, 1, 0), (0, 1, 0)]),
+                 Face(None, [(b, 1 - THICK, 1), (a, 1 - THICK, 1), (a, 1 - THICK, 0), (b, 1 - THICK, 0)])]
+        faces += fan(None, [(x, y, 1) for x, y in foot])
+        if not before:
+            faces.append(Face(None, [(0, 1 - THICK, 1), (0, 1, 1), (0, 1, 0), (0, 1 - THICK, 0)]))
+        if not after:
+            faces.append(Face(None, [(1, 1, 1), (1, 1 - THICK, 1), (1, 1 - THICK, 0), (1, 1, 0)]))
+        out.append(turned(Shape([faces], foot, 1), q))
+    return out
+
+
 def circle(r, n=16):
     return ring((0.5, 0.5), r, 0, 2 * math.pi, n)[:-1]
 
@@ -240,6 +266,8 @@ def turned(shape, quarters):
         if f.side == "top":
             # A slope keeps the tile's top uphill; a level top stays with the map.
             return Face("top", q, f.uv if abs(f.n[2]) < 0.999 else None)
+        if f.side is None:
+            return Face(None, q)
         return Face(SIDES[(SIDES.index(f.side) + quarters) % 4], q, f.uv)
 
     def top_at(x, y):
@@ -279,6 +307,11 @@ def block_key(view, cell):
     if view.kind == "isometric":
         return (x + y, z)
     return (y, z, -abs(x + 0.5 - view.camera[0]))
+
+
+def item_key(view, cell, shape):
+    """Blocks by cell; the panels of one cell's thin walls far to near."""
+    return block_key(view, cell) + (round(view.near(np.mean(shape.foot, axis=0)), 6),)
 
 
 def ordered_parts(view, shape):
@@ -361,6 +394,12 @@ def check_uv():
                                for uv, p in zip(f.uv, f.p))
                 if any(not -1e-6 <= c <= 1 + 1e-6 for uv in f.uv for c in uv):
                     bad += 1
+    for mask in range(1, 16):
+        for f in (f for panel in thin_wall([s for i, s in enumerate(SIDES) if mask >> i & 1]) for f in panel.faces()):
+            if f.side:
+                checked += 1
+                bad += not plane[f.side](f.p[0]) or any(max(abs(a - b) for a, b in zip(uv, planar_uv(f.side, p))) > 1e-6
+                                                        for uv, p in zip(f.uv, f.p))
     print(f"uv: {checked} faces on a side of the cell checked, {bad} differ from the cube's")
     # Vertical edges between neighbouring side faces.
     jumps = {}
@@ -472,7 +511,7 @@ def distance(foot, x, y):
 
 def draw_order(view, blocks, objects):
     """Blocks by cell; each object tied to the blocks its card meets; then a topological sort."""
-    blocks = sorted(blocks, key=lambda b: block_key(view, b[0]))
+    blocks = sorted(blocks, key=lambda b: item_key(view, *b))
     n = len(blocks)
     after = [[] for _ in range(n + len(objects))]
     waits = [0] * (n + len(objects))
@@ -536,6 +575,10 @@ def random_scene(rng, names):
             h = rng.choice((0, 0, 0, 1, 1, 2))
             for z in range(h):
                 name = rng.choice(names) if z == h - 1 else "cube"
+                if name == "thin":
+                    sides = [side for side in SIDES if rng.random() < .5] or ["south"]
+                    blocks += [((x, y, z), panel) for panel in thin_wall(sides)]
+                    continue
                 blocks.append(((x, y, z), turned(SHAPES[name], rng.randrange(4))))
             tops[x, y] = h
     objects = []
@@ -547,8 +590,11 @@ def random_scene(rng, names):
         h = tops[cell]
         z = 0.0
         if h:  # beside a narrow shape in its cell, or on it
-            c, s = next(b for b in blocks if b[0] == cell + (h - 1,))
+            here = [b for b in blocks if b[0] == cell + (h - 1,)]
+            c, s = here[0]
             z = float(h - 1)
+            if any(distance(b[1].foot, x - c[0], y - c[1]) < BODY for b in here[1:]):
+                continue
             if distance(s.foot, x - c[0], y - c[1]) < BODY:
                 z += s.top_at(x - c[0], y - c[1])
                 if not inside(s.foot, x - c[0], y - c[1]):
@@ -562,7 +608,7 @@ def random_scene(rng, names):
 
 
 def check_order(scenes=300):
-    names = list(SHAPES)
+    names = list(SHAPES) + ["thin"] * 3
     for kind in ("isometric", "top"):
         rng = random.Random(71)
         size, zoom = (260, 260), 30
@@ -622,7 +668,7 @@ def check_order(scenes=300):
                 n = int((wrong & ((owner == t) | (truth == t))).sum())
                 bad_px[cut[t]] += n
                 bad[cut[t]] += n > 0.05 * ((truth == t).sum() + 1)
-        print(f"order, {kind}: {scenes} random scenes of {len(names)} shapes, {cycles} cycles\n"
+        print(f"order, {kind}: {scenes} random scenes of {len(set(names))} shapes, {cycles} cycles\n"
               f"  blocks: {block_bad} of {block_px} pixels wrong; pixels with objects: {obj_px}\n"
               f"  cards clear of every block: {bad[0]} of {count[0]} visibly wrong ({bad_px[0]} pixels)\n"
               f"  cards that cut into a block: {bad[1]} of {count[1]} visibly wrong ({bad_px[1]} pixels)")
@@ -678,10 +724,18 @@ def draw(view, blocks, tiles, ground=None):
     for cell in ground or ():
         p = [(cell[0] + a, cell[1] + b, 0) for a, b in SQUARE]
         quad([view.project(q) for q in p], SQUARE, tiles["ground"], 1.0)
-    for cell, shape, *color in sorted(blocks, key=lambda b: block_key(view, b[0])):
+    for cell, shape, *color in sorted(blocks, key=lambda b: item_key(view, *b[:2])):
         for f, pts in visible_faces(view, shape, cell):
             if color:
-                quad(pts, f.uv, np.full((32, 32, 3), color[0], float), form_shade(view, f))
+                solid = color[0] if len(color[0]) == 3 else None
+                if solid is None:  # (tile name,): that tile, and nothing where there is no slot
+                    if f.side:
+                        quad(pts, f.uv, tiles[color[0][0]], light(view, f))
+                    continue
+                if len(color) > 1 and f.side:
+                    quad(pts, f.uv, tiles[color[1]], light(view, f))
+                    continue
+                quad(pts, f.uv, np.full((32, 32, 3), solid, float), form_shade(view, f))
                 continue
             quad(pts, f.uv, tiles["top" if f.side == "top" else "side"], light(view, f))
     return Image.fromarray(img.astype(np.uint8))
@@ -729,6 +783,20 @@ def render(out):
     for name, view in {"isometric": View("isometric", (900, 620), 62, (4.6, 3.4)),
                        "3d": View("top", (900, 620), 74, (4.5, 3), 0.35)}.items():
         draw(view, sea + island, art).save(os.path.join(out, f"colors_{name}.png"))
+    # Thin walls: as painted today (no color), with a color, and blocked out in colors.
+    def room(x0, *look):
+        out = []
+        for x in range(3):
+            for y in range(3):
+                sides = [s for s, on in (("west", x == 0), ("north", y == 0), ("east", x == 2), ("south", y == 2 and x != 1))
+                         if on]
+                out += [((x0 + x, y, 0), panel, *look) for panel in thin_wall(sides)]
+        return out
+
+    view = View("isometric", (1200, 560), 62, (5.5, 1.6))
+    walls = room(0, ("side",)) + room(4, stone, "side") + room(8, red)
+    ground = [(x, y) for y in range(-1, 5) for x in range(-1, 12)]
+    draw(view, walls, art, ground).save(os.path.join(out, "thin_walls.png"))
 
 
 if __name__ == "__main__":

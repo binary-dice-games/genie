@@ -1,7 +1,7 @@
 # 71_block_shapes -- implementation plan
 
 Architecture and reasons: `DESIGN.md`. Each step leaves the engine working, and
-maps without blocks unchanged. Sizes are relative (S, M, L). Steps 1-5 are the
+maps painted only with tiles unchanged. Sizes are relative (S, M, L). Steps 1-5 are the
 useful first release: shapes in solid colors and tiles, in every view.
 
 ## Step 1 -- Shape library (M) -- not started
@@ -11,7 +11,7 @@ useful first release: shapes in solid colors and tiles, in every view.
 **Deliverables:** `src/scene/block_shape.{hpp,cpp}`: `block_shape`, its faces
 with `side` and uv, turn and flip, footprint, silhouette, `height_at()`,
 `covers`, `pack_block()` / `unpack_block()`, names and ids. Port of the
-prototype's shapes, plus those it lacks (corner wedges, Gable, Half, Rounded
+prototype's shapes, Thin wall with its 16 side sets, plus those it lacks (corner wedges, Gable, Half, Rounded
 edge, the other slabs, Ramp).
 
 **Tests:** the shape and packing tests of DESIGN section 12, over every shape,
@@ -26,7 +26,8 @@ turn and flip.
 of `ramp_*` on load, old ramp names mapped to blocks in the component's API. Ramp
 drawing, collision, floor agent and navigation read the block.
 
-**Tests:** round trip, undo, pages, prefab and replication of blocks; old ramp
+**Tests:** round trip, undo, pages, prefab and replication of blocks; the value 0
+reads as a Thin wall on the painted sides; old ramp
 maps convert; every existing ramp test passes; `tilemap_volume` and
 `tilemap_volume_perspective` screenshots do not change.
 
@@ -35,7 +36,7 @@ maps convert; every existing ramp test passes; `tilemap_volume` and
 **Goal:** blocks with tiles or solid colors in all views, form shaded.
 
 **Deliverables:** block emission in `tile_quads`, hidden sides by `covers`, one
-item per block in both orders, the object rules of DESIGN 4.2, form shading,
+item per block (per panel of a Thin wall) in both orders, the object rules of DESIGN 4.2, form shading,
 picking of a block's face, cull volumes and slices.
 
 **Tests:** the prototype's random order scenes in C++, 0 wrong pixels between
@@ -56,8 +57,8 @@ slot highlight and painting by face in Tiles mode; undo as one entry per stroke;
 Ramp button moved.
 
 **Tests:** each tool through the editor's tool functions; painting in Tiles mode
-on maps without blocks gives the same map as before; screenshots of both modes;
-reshaping keeps tiles and repainting keeps shapes.
+without shapes gives the same map as before; screenshots of both modes;
+reshaping keeps tiles and repainting keeps shapes; the Thin wall brush adds sides.
 
 ## Step 5 -- Collision, floor agent, navigation (L) -- not started
 
@@ -71,7 +72,7 @@ up of 1/4 level, Stairs and Wedges between levels, rasterized footprints.
 climbs a Wedge and is stopped by a flipped one; an agent climbs stairs, stands on
 a slab and is not blocked by it, while a body beside it is; paths go around
 columns and up stairs; painting a tile on a solid block keeps it solid; thin
-walls are unchanged.
+walls and decorative walls of old maps are unchanged.
 
 ## Step 6 -- Lights, shadows, occlusion (M) -- not started
 
@@ -103,6 +104,6 @@ character.
 - Every catalogue shape can be placed, turned, colored, painted, walked around,
   and lit in Top, Side, Isometric and 3D on both backends.
 - A scene can be built and played with solid colors only, without a tileset.
-- Maps without blocks, and old maps with ramps, give the same pixels, collision
+- Maps painted only with tiles, old walls and ramps included, give the same pixels, collision
   and frame cost as before.
 - All tests pass; DESIGN, the index and the docs describe what was built.
