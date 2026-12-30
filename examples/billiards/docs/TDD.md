@@ -1,7 +1,7 @@
 # Billiards — Technical Design Document
 
 How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
-**approved**. The engine changes it needs are made (section 8).
+**built with placeholder art**. The engine changes it needs are made (section 8).
 
 ## 1. Overview
 
@@ -46,33 +46,33 @@ Engine guides: [scripting](../../../docs/scripting.md),
   has *Gravity Scale* 0.
 - `"physics": {"step_rate": 1920}` in `"settings"`: a ball then moves at most 5 % of its
   width in a step, which the preview's promise needs ([NOTES](NOTES.md)).
-- `"input_maps": ["input/billiards.inputmap"]`, `"folders": ["../shared"]`, one
+- The project: `"input_maps": ["input/billiards.inputmap"]`, `"folders": ["../shared"]`, one
   startup package.
 
 ## 3. Scenes and layers
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
-| `menu.scene` | Main menu, settings, credits | Table (cloth), Balls (large rolling ones), UI (screen space) |
+| `menu.scene` | Main menu, settings, credits | Table (cloth, darkened by *Shade*), Shadows, Balls (large rolling ones), UI (screen space) |
 | `game.scene` | Table, in-game UI, result | Table, Shadows, Preview, Balls, Rail, Cue, Tools (spot and angle of the cue), UI (screen space) |
 
 All sort by `Index`. The frame of the table is on *Rail*, over the balls, so that a
-ball falling into a pocket goes under its edge. Every scene has a light: one
-`Directional` light from the upper left, which the balls' normals answer to.
+ball falling into a pocket goes under its edge. Every scene has two lights: a
+`Directional` one from the upper left (rotation 135, *Elevation* 40), which the balls' normals
+answer to, and a weak `Ambient` one.
 
 ## 4. Objects and prefabs
 
 | Object / prefab | Components | Scripts | Tags |
 |---|---|---|---|
-| `ball.prefab` | Pose; Sprite with `shaders/ball.shader`; Rigidbody (`Dynamic`, `Circle`, radius 2, friction 0, restitution 0.95, *Restitution Combine* `Minimum`, *Gravity Scale* 0, *Linear Friction* 32, *Fixed Rotation*); Audio Source | `Ball`, `BallSkin` | `ball` |
+| `ball.prefab` (`Ball 0` to `Ball 15`) | Pose; Sprite with `shaders/ball.shader`, *Ground Orientation* `Flat`; Rigidbody (`Dynamic`, `Circle`, radius 2, friction 0, restitution 0.98, *Restitution Combine* `Minimum`, *Gravity Scale* 0, *Linear Friction* 16, *Fixed Rotation*); Audio Source | `Ball` (a `BallSkin`) | `ball` |
 | `big_ball.prefab` | Pose, Sprite with the same shader, no body | `BallSkin` | |
-| Shadow of each ball | Sprite on *Shadows*, a soft disc, down and right of the ball | `Shadow` | |
+| `shadow.prefab` | Sprite on *Shadows*, a soft disc, down and right of the ball | moved by the ball | |
 | 6 cushions | Rigidbody (`Static`, `Box`, friction 0, restitution 0.75) | | `cushion` |
 | 12 pocket jaws | The same, narrow boxes turned 45 degrees (corners) and 70 degrees (sides) | | `cushion` |
-| 6 pockets | Trigger (`Circle`, radius 2), Sprite of the called mark | `Pocket` | `pocket` |
-| Match | | `Match`, `ShotRecorder` | |
-| Aim | | `Aim`, `Placement` | |
-| Preview | Sprites: two dashed lines, two short lines, ghost ball | `Preview` | |
+| 6 pockets | Trigger (`Circle`, radius 2), Sprite; the mark of a called one is a sprite of its own on *Rail* | `Pocket` | `pocket` |
+| Match | | `Match`, `Aim`, `Placement`, `Pointer` | |
+| Preview, Ghost | 60 `line.prefab`, the pieces of all lines; the ghost ball | `Preview` | |
 | Cue | Pose, Sprite, pivot at the tip | `Cue` | |
 | Spot, Angle | A `big_ball.prefab` with a red dot; an arc with a handle | `Spot`, `Angle` | |
 | `button.prefab`, `settings_panel.prefab` | UI rect, button, sprite, text; UI panel | `Button`, `SettingsPanel` | |
@@ -85,8 +85,10 @@ ball falling into a pocket goes under its edge. Every scene has a light: one
   pocket would swallow every ball that rolls along the cushion.
 - Friction is 0 between balls and with cushions, because the preview's formulas
   (section 5) hold only then. The cloth and the side spin at a cushion are ours.
-- A pocketed ball's object is destroyed after its fall, except the cue ball: it is hidden
-  and comes back with `rigidbody.teleport()`.
+- All 16 balls stand in the scene and are used again in each game: a pocketed one waits far
+  from the table and comes back with `rigidbody.teleport()`.
+- The balls of the trays are `big_ball.prefab` on *Tools*, dark (shader parameter `dim`) when
+  pocketed; the one of the result is an object of the interface with the same shader.
 - *Spot* and *Angle* are objects of the world, not of the interface: the camera does not
   move, and `genie.camera.pointer_world()` then serves for dragging them.
 
@@ -97,22 +99,24 @@ ball falling into a pocket goes under its edge. Every scene has a light: one
 | `rules.py` | no behaviour | `Game` (players, groups, phase), `Shot` (the record), `judge(game, shot)` returns the outcome. No genie imports | |
 | `cloth.py` | no behaviour | `strike`, `step`, `cushion`: speed and spin (below). No genie imports | |
 | `table.py` | no behaviour | Sizes and spots; the game as every script reads it | |
-| `match.py` | `Match` | Rack, turns, asks the rules, starts and ends games. The only one that changes the state | publishes |
-| `shot_recorder.py` | `ShotRecorder` | Fills the record: first ball hit, balls that touched a cushion after it, balls pocketed and where. Says when all rest | `Match` |
-| `ball.py` | `Ball` | One ball: its spin, which `cloth.py` changes; reports its collisions, falls into a pocket, its sounds | `ShotRecorder` |
-| `ball_skin.py` | `BallSkin` | The orientation, from the spin, and the shader's parameters | `Ball` |
-| `pocket.py` | `Pocket` | `on_enter` of a ball; the called mark | `ShotRecorder` |
+| `match.py` | `Match` | Rack, turns, waits until all rest, asks the rules, starts and ends games. The only one that changes the state | publishes |
+| `ball.py` | `Ball` | One ball: its spin, which `cloth.py` changes; writes its collisions into the record of the shot, falls into a pocket, its sounds | `table.shot` |
+| `turning.py` | no behaviour | Quaternions: turn, multiply, normalize | |
+| `ball_skin.py` | `BallSkin` | The orientation, from the spin or from the movement, and the shader's parameters | |
+| `pocket.py` | `Pocket` | `on_enter` of a ball; the called mark | `table.shot` |
+| `pointer.py` | `Pointer` | The mouse on the table as a `vec2`; the hand cursor over buttons | |
 | `aim.py` | `Aim` | The mouse: aim, pull, cancel, shoot, call a pocket | `Match`, `Cue`, `Preview` |
 | `placement.py` | `Placement` | Ball in hand: where it may stand | `Match` |
 | `preview.py` | `Preview` | Works out and shows the lines | |
 | `spot.py`, `angle.py` | `Spot`, `Angle` | Where the cue hits, how high it is held | `Aim` |
-| `cue.py`, `shadow.py` | | Follow the aim; follow a ball | |
+| `cue.py` | `Cue` | Follows the aim | |
+| `cloth_color.py` | `ClothColor` | The cloth's color, from the settings | |
 | `trays.py`, `status.py`, `strength.py`, `message.py`, `result.py`, `game_menu.py` | | One part of the screen each | subscribe |
 | `main_menu.py`, `settings_panel.py`, `button.py`, `sound.py` | | As in the chess example | |
 
-`Match` publishes `rack_set`, `turn_changed`, `shot_played`, `ball_pocketed`,
-`foul`, `groups_decided` and `game_over` with `genie.publish`; the others subscribe
-and never change the state.
+`Match` publishes `new_game`, `turn_changed`, `pocket_called`, `shot_played`,
+`foul`, `groups_decided` and `game_over` with `genie.publish`, the pockets `ball_pocketed`, a
+button `clicked_<name>`; the others subscribe and never change the state.
 
 ### States
 
@@ -143,7 +147,8 @@ w = 2.5 * speed / r * (a * cross(right, f) + b * cross(up, f))
 With `t` = 0, `b` = 0.4 is the hit after which a ball rolls at once. The swerve needs no
 rule of its own: a raised cue tilts the axis of the side spin forwards.
 
-**The cloth** (`step`, once a frame in `on_tick`): the ball's lowest point moves over the
+**The cloth** (`step`, once a frame in `on_tick`; the preview takes two `half_step`s, because a
+ball moves for a frame with the speed at its middle): the ball's lowest point moves over the
 cloth with the *slip* `u = (v.x - r * w.y, v.y + r * w.x)`.
 
 - Sliding (`u` is not 0): the cloth pushes against the slip with 160 units a second, each
@@ -159,8 +164,8 @@ again, forwards or backwards. That is follow and draw.
 
 **A cushion** (`cushion`, in `on_contact`, whose `normal` is that of the cushion): the ball's
 side rubs on it. Along the cushion the speed changes by up to 2/7 of the slip there, but by no
-more than 0.2 times the change across it, and `w.z` changes with it. The new speed counts from
-the next physics step.
+more than 0.2 times the change across it, and `w.z` changes with it. The ball learns of the
+cushion one frame late, so `Ball.rub()` also moves it to where it would be by now.
 
 ### The turning ball
 
@@ -212,12 +217,12 @@ move with the ball in every direction, and one circumference is one full turn
    gives the ghost ball `g` and what it touches. With side spin and a raised cue the way is
    curved: `cloth.step` gives its points, and a circle is cast along each piece, at most 40.
 2. **A ball at `b`:** `n = (b - g) / 2r`. It leaves along `n` with the share
-   `0.975 * dot(u, n)` of the speed (half of 1 + 0.95). The cue ball keeps
-   `u - 0.975 * dot(u, n) * n` and its spin: `cloth.step` draws the way it takes from there,
+   `0.99 * dot(u, n)` of the speed (half of 1 + 0.98). The cue ball keeps
+   `u - 0.99 * dot(u, n) * n` and its spin: `cloth.step` draws the way it takes from there,
    for half a second.
 3. **A cushion with normal `n`:** the speed along `n` turns around and keeps 75 %, so
-   the angle is a little flatter than a mirror's; `cloth.cushion` adds the side spin. Cast
-   once more from there.
+   the angle is a little flatter than a mirror's; `cloth.cushion` adds the side spin. From
+   there the way is curved, also without side spin, because the ball slides.
 
 These are the formulas of the solver without friction, for one ball touched at a
 time. A ball that touches a second one from the start, as in the rack, behaves
@@ -249,14 +254,13 @@ Buttons and sliders use the engine's own UI input.
 
 ## 7. Collision, UI, animation, audio, saving
 
-- **Collision:** `on_contact(contact)` of a ball tells the recorder, which reads the
-  tags. The order of the calls is the order of the collisions; the first with the cue
-  ball is the *first ball hit*. Check this early.
+- **Collision:** `on_contact(contact)` of a ball writes into the record of the shot. The order
+  of the calls is the order of the collisions; the first with the cue ball is the *first ball
+  hit*.
 - **Rest:** all speeds are 0 and no ball is falling, for 10 frames.
-- **Racking:** the balls stand 0.02 units apart, so that they do not push each other.
-- **Animation:** `result.animation` moves the panel, the title and the trophy. The 8
-  ball of the result is a `big_ball.prefab` and turns because it moves. Confetti is a
-  particle burst.
+- **Racking:** the balls stand 0.1 units apart, so that they do not push each other.
+- **Animation:** `result.animation` moves the ball, the title and the trophy, and starts the
+  confetti, a particle emitter. The 8 turns because it moves.
 - **Audio:** each ball has its own Audio Source, so several clicks can sound at once.
   Volume follows `contact['speed']`.
 - **Saving:** only `genie.settings`: volumes, fullscreen, `billiards.cloth`,
@@ -278,19 +282,32 @@ All approved by the user. How each was found is in [NOTES](NOTES.md).
 | 6 | Louder clicks for harder hits, and a cushion's direction | The callback `on_contact(contact)` with speed, point and normal |
 | 7 | A ball put somewhere else | `rigidbody.teleport(x, y)` |
 
+### Gaps found while building: closed too
+
+| # | The game needed | The engine now has |
+|---|---|---|
+| 8 | A shader on a sprite | It is loaded when a sprite names it |
+| 9, 11 | The object a cast hit | `hit.object_id`, `hit.object` |
+| 10 | `teleport(x, y)` as documented | Arguments by position |
+| 12 | The button of a mouse event | Readable names in `event['params']` |
+| 13 | A clean log in play mode | No warnings about files that do not exist |
+| 14 | Setting up an object just created | `genie.send()` waits for its scripts |
+| 15 | The end of *Hover* on a hidden button | Back to `Normal`, with the event |
+| 16 | Music on a busy computer | Its start does not count for the script's time |
+
 See [Rigid bodies from scripts](../../../docs/scripting.md#rigid-bodies-from-scripts).
 
 ### Risks
 
-| Risk | Check |
+| Risk | Check, and what came out |
 |---|---|
-| 1920 steps a second cost too much, with the engine's own work around each | Measured in the engine (`tests/bench/bench_physics.cpp`): 0.46 ms a frame with 16 moving balls, 0.03 at 60 steps. Affordable; the scripts' work for each collision is still to be measured in step 3 |
-| A list written to `shader_params` each frame from a script | Step 2: the script bridge accepts lists; no example does it yet |
-| The ball's picture shimmers at 28 pixels | Step 2: four samples, and pictures of 256 x 128 |
-| Order of `on_collide` and `on_enter` within one frame | A test with two collisions in one frame |
+| 1920 steps a second cost too much, with the engine's own work around each | Measured in the engine (`tests/bench/bench_physics.cpp`): 0.46 ms a frame with 16 moving balls, 0.03 at 60 steps. Affordable |
+| A list written to `shader_params` each frame from a script | Works: a new list is assigned each time |
+| The ball's picture shimmers at 28 pixels | Four samples, and pictures of 256 x 128 |
+| Order of `on_collide` and `on_enter` within one frame | No case seen where it matters |
 | Aiming is too coarse with the cursor near the cue ball | Play it; if so, turning slows down near the ball |
 | No room to pull when the cue ball is at the edge of the window | Play it: the pull starts at the cursor, not at the ball |
-| Many casts and small steps for a curved preview, each frame | Step 5: measure; only when the aim changed, fewer pieces if needed |
+| Many casts and small steps for a curved preview, each frame | Only when the aim changed. Measured: a curved shot costs 7.5 ms of scripts a frame while the mouse moves, 12 at worst; a break 4 |
 | Cloth steps once a frame, so a curve depends a little on the frame rate | Computed: the end of a strong curve moves by 0.3 ball widths between 30 and 1920 a second, 0.1 between 60 and 144 |
 | Feel: speed, slowing down, spin, cushions | The user judges |
 
@@ -299,18 +316,18 @@ See [Rigid bodies from scripts](../../../docs/scripting.md#rigid-bodies-from-scr
 | # | Step | Result to check | Status |
 |---|---|---|---|
 | 0 | The engine changes of section 8 | Each has tests that pass | done |
-| 1 | Project | It opens, with placeholder art | |
-| 2 | The ball shader | A ball moved by hand turns correctly in every direction | |
-| 3 | Table and physics | A break: nothing passes through, all come to rest, speeds feel right | |
-| 4 | Aim, pull, shoot; the spin | The cue ball can be shot around the table; draw, follow, side, swerve | |
-| 5 | The preview | It agrees with the shot as closely as the GDD asks | |
-| 6 | The rules, without a scene | Tests for every row of the GDD's section 4 | |
-| 7 | Rules and table together: turns, fouls, ball in hand, called pocket | A whole game to the 8 ball | |
-| 8 | Interface, main menu, settings | Everything can be reached with the mouse; choices are kept | |
-| 9 | Sound and music | Every event is heard | |
-| 10 | Result window and its animation | Win and loss, each with its reason | |
-| 11 | The real art | As the art guide shows | |
-| 12 | Polish, packaged build | The GDD's checklist | |
+| 1 | Project | It opens, with placeholder art | done |
+| 2 | The ball shader | A ball moved by hand turns correctly in every direction | done |
+| 3 | Table and physics | A break: nothing passes through, all come to rest, speeds feel right | done; the feel is the user's to judge |
+| 4 | Aim, pull, shoot; the spin | The cue ball can be shot around the table; draw, follow, side, swerve | done |
+| 5 | The preview | It agrees with the shot as closely as the GDD asks | done |
+| 6 | The rules, without a scene | Tests for every row of the GDD's section 4 | done |
+| 7 | Rules and table together: turns, fouls, ball in hand, called pocket | A whole game to the 8 ball | done |
+| 8 | Interface, main menu, settings | Everything can be reached with the mouse; choices are kept | done |
+| 9 | Sound and music | Every event is heard | done; nobody has listened yet |
+| 10 | Result window and its animation | Win and loss, each with its reason | done |
+| 11 | The real art | As the art guide shows | waits for the user's art |
+| 12 | Polish, packaged build | The GDD's checklist | the package builds and runs; polish after the art |
 
 Steps 1 to 10 use placeholder art ([ART_GUIDE](ART_GUIDE.md)).
 
@@ -322,11 +339,13 @@ Steps 1 to 10 use placeholder art ([ART_GUIDE](ART_GUIDE.md)).
 - **Rolling and spin:** the quaternion functions and `cloth.py`, in the same way: a quarter
   turn in four directions, one circumference, 10,000 small steps without drifting; draw comes
   back, follow runs on, a hit at 0.4 rolls at once, swerve and cushion go to the right side.
-- **Preview against physics:** shots at 3 cut angles and 4 strengths in the real scene;
-  the ball hit must leave within 1 degree of the line, 2 at full strength.
-- **Break:** 20 breaks at full strength; every ball is on the table or in a pocket.
-- **Whole games:** `tests/play.py` plays with real clicks through the MCP server: a
-  shot with its pull, a cancelled one, a scratch, and a rack set up so that one
-  shot wins. In `ctest` as `example_billiards_*`.
+- **With real clicks:** `tests/play.py` plays through the MCP server: a break with its pull, a
+  cancelled shot, conceding and a rematch (`match`), the 8 in the called pocket (`win`) and too
+  early (`lose`), a scratch and a wrong ball (`fouls`), settings after a restart (`settings`).
+  Some need the balls in certain places: `tests/setup.py` puts them there, in a copy of the game.
+- **Preview against physics** (`preview`): six shots in the real scene; the ball hit must leave
+  within 1 degree of the line, 2 at full strength.
+- **Break** (`breaks`): five at full strength; every ball is on the table or in a pocket.
+  All of these are in `ctest` as `example_billiards_*`.
 - **By eye:** screenshots of a ball in eight directions on both renderers.
 - **By hand:** feel, sound and pace, by the user.

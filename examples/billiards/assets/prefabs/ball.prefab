@@ -1,0 +1,93 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A ball on the table; its number is in its name"
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {}
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "linear_friction": 16.0,
+          "radius": 2.0,
+          "restitution": 0.98,
+          "restitution_combine": "Minimum",
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/billiards/ball.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "ground_orientation": "Flat",
+          "height": 4.0,
+          "image": "textures/table.atlas#ball",
+          "shader_name": "shaders/ball.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "dim": [0.0],
+                "gloss": [1.0],
+                "orientation": [0.0, 0.0, 0.0, 1.0]
+              }
+            }
+          },
+          "shader_textures": {
+            "$obj": {
+              "fields": {
+                "ball_map": "textures/balls/ball_8.png"
+              }
+            }
+          },
+          "size_mode": "Manual",
+          "width": 4.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Ball 1",
+      "tags": "ball"
+    },
+    "node": "#076e018b"
+  }
+}

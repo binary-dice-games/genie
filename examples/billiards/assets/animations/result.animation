@@ -1,0 +1,212 @@
+{
+ "version": 1,
+ "animations": [
+  {
+   "name": "win",
+   "frame_rate": 30.0,
+   "duration": 100,
+   "loop": false,
+   "groups": [
+    {
+     "target": [
+      "ResultBall"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          -980,
+          -66,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 45,
+         "value": [
+          0,
+          -66,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Trophy"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0,
+          -66,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 48,
+         "value": [
+          0,
+          -66,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 62,
+         "value": [
+          0,
+          -150,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "scale",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0.0,
+          0.0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 48,
+         "value": [
+          0.3,
+          0.3
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 62,
+         "value": [
+          1.12,
+          1.12
+         ],
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 70,
+         "value": [
+          1,
+          1
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "ResultTitle"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0,
+          -460,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 38,
+         "value": [
+          0,
+          -460,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 54,
+         "value": [
+          0,
+          -6,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 59,
+         "value": [
+          0,
+          -20,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 64,
+         "value": [
+          0,
+          -6,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Confetti"
+     ],
+     "component": "ParticleEmitterComponent",
+     "tracks": [
+      {
+       "field": "playing",
+       "type": "bool",
+       "keys": [
+        {
+         "frame": 0,
+         "value": false,
+         "interp": "Step"
+        },
+        {
+         "frame": 54,
+         "value": true,
+         "interp": "Step"
+        },
+        {
+         "frame": 86,
+         "value": false,
+         "interp": "Step"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The balls of each player, beside the names: bright on the table, dark when pocketed.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

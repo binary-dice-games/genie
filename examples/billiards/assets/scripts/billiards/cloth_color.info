@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Paints the cloth in the color of the settings, at once when it is changed.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

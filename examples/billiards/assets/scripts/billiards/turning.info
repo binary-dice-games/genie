@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "How a ball is turned, as a quaternion (x, y, z, w).",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

@@ -393,6 +393,31 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   endforeach()
 endif()
 
+# The billiards example's rules and spin, in the engine's script VM.
+genie_add_test(test_example_billiards test_example_billiards.cpp)
+target_compile_definitions(test_example_billiards PRIVATE
+    GENIE_BILLIARDS_PROJECT_DIR="${CMAKE_SOURCE_DIR}/examples/billiards")
+
+# The billiards example played with real clicks: a match, the 8 won and lost,
+# fouls, settings that survive a restart; and its physics: the preview against
+# the shot, and full breaks.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  # Baked once, before the tests start games with --rebake=false.
+  add_custom_target(genie_billiards_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/billiards/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/billiards/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/billiards/resources
+      VERBATIM)
+  add_dependencies(genie_billiards_assets genie_asset_processor)
+  foreach(game match win lose fouls settings preview breaks)
+    add_test(NAME example_billiards_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/billiards/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/billiards ${game})
+    set_tests_properties(example_billiards_${game} PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                         SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)

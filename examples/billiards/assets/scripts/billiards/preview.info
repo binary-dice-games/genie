@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Shows where the shot goes: to the first ball or over one cushion, and where the two balls go from there.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

@@ -1,0 +1,35 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A piece of a line of the preview"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "emissive": 1.0,
+          "height": 0.5,
+          "image": "textures/table.atlas#dash",
+          "size_mode": "Manual",
+          "width": 10.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Line",
+      "sibling_order": 1
+    },
+    "node": "#5be2e3b9"
+  }
+}

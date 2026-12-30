@@ -71,8 +71,8 @@ files, at twice the size:
 
 | Image | Size | What |
 |---|---|---|
-| `cloth` | 2240 x 1232 | Cloth with head line and foot spot, in **light grey**: the setting's color is multiplied with it |
-| `rail` | 2240 x 1232 | Wood, cushions, metal corners. **Transparent** over the playing area and over the openings of the pockets |
+| `cloth` | 2240 x 1232 | Cloth and **cushions**, head line and foot spot, in **light grey**: the setting's color is multiplied with it |
+| `rail` | 2240 x 1232 | Wood and metal corners. **Transparent** over the playing area and over the openings of the pockets |
 | `pocket` | 128 x 128 | The dark hole, under the rail |
 
 - The edge of the cushion, where a ball bounces, must be exactly on the border of the
@@ -115,8 +115,7 @@ No post effect at first. *Bloom* on the highlights can be tried in the last step
 
 ## 8. UI and fonts
 
-One plain, heavy font with a free license, readable at 18 pixels; numbers of equal
-width. Panels are dark with round corners and a thin brass line; frames are drawn once
+The font is Karla (SIL Open Font License), readable at 18 pixels. Panels are dark with round corners and a thin brass line; frames are drawn once
 at 48 x 48 with a border of 16 and stretched in the middle. Headings brass, texts chalk,
 disabled texts grey.
 
@@ -133,18 +132,18 @@ use.
 
 | Asset | Files | Size | Origin and license | Status |
 |---|---|---|---|---|
-| Ball pictures (16) | `textures/balls/ball_{0..15}.png`, 0 is the cue ball | 256 x 128 | placeholder, then the user's | planned |
-| Table | `textures/table/{cloth,rail,pocket}_color.png` | section 4 | placeholder, then the user's | planned |
-| Cue, its tip at the right end | `textures/table/cue_color.png` | 840 x 32 | placeholder, then the user's | planned |
-| Shadow, ghost ball | `textures/table/{shadow,ghost}_color.png` | 80 x 80, 64 x 64 | placeholder | planned |
-| Dash of the preview, called pocket | `textures/table/{dash,called}_color.png` | 32 x 8, 160 x 160 | placeholder | planned |
-| Dot on the large cue ball, arc and handle of the angle | `textures/table/{dot,arc,handle}_color.png` | 20 x 20, 128 x 128, 24 x 24 | placeholder | planned |
-| Panels, buttons, strength bar | `textures/ui/` | section 8 | placeholder, then the user's | planned |
-| Trophy, confetti | `textures/ui/{trophy,confetti}_color.png` | 256 x 256, 16 x 16 | placeholder, then the user's | planned |
-| Mouse cursors: arrow, hand | `cursors/` | 32 x 32 | placeholder | planned |
-| Effects (section 8 of the GDD) | `audio/sfx/{cue,ball,cushion,pocket,foul,chime,win,hover,click}.wav` | under 2 s | placeholder, synthesised | planned |
-| Music | `audio/music/{menu,game}.ogg` | about 60 s | placeholder, synthesised | planned |
-| Font | `fonts/` | | to choose, open license | planned |
+| Ball pictures (16) | `textures/balls/ball_{0..15}.png`, 0 is the cue ball | 256 x 128 | placeholder, then the user's | placeholder in the game |
+| Table | `textures/table/{cloth,rail,pocket}_color.png` | section 4 | placeholder, then the user's | placeholder in the game |
+| Cue, its tip at the right end | `textures/table/cue_color.png` | 840 x 32 | placeholder, then the user's | placeholder in the game |
+| Shadow, ghost ball, the shape a ball is drawn on | `textures/table/{shadow,ghost,ball}_color.png` | 80 x 80, 64 x 64, 64 x 64 | placeholder | placeholder in the game |
+| Dash of the preview, called pocket | `textures/table/{dash,called}_color.png` | 32 x 8, 160 x 160 | placeholder | placeholder in the game |
+| Dot on the large cue ball, arc and handle of the angle | `textures/table/{dot,arc,handle}_color.png` | 20 x 20, 128 x 128, 24 x 24 | placeholder | placeholder in the game |
+| Panels, buttons, strength bar | `textures/ui/` | section 8 | placeholder, then the user's | placeholder in the game |
+| Trophy, confetti | `textures/ui/{trophy,confetti}_color.png` | 256 x 256, 16 x 16 | placeholder, then the user's | placeholder in the game |
+| Mouse cursors: arrow, hand | `cursors/` | 32 x 32 | placeholder | placeholder in the game |
+| Effects (section 8 of the GDD) | `audio/sfx/{cue,ball,cushion,pocket,foul,chime,win,hover,click}.wav` | under 2 s | placeholder, synthesised | placeholder in the game |
+| Music | `audio/music/{menu,game}.ogg` | about 60 s | placeholder, synthesised | placeholder in the game |
+| Font | `fonts/Karla-Regular.ttf` | | Karla by Jonathan Pinhorn, SIL Open Font License (`fonts/OFL.txt`) | in the game |
 
 For the user's art, the license or the permission to publish it with this repository
 goes into this table and into the `.info` files.

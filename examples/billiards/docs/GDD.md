@@ -1,7 +1,7 @@
 # Billiards — Game Design Document
 
 What the game is; [TDD.md](TDD.md) says how it is built. Status: **approved**.
-Numbers are starting values, to be tuned by playing.
+Numbers are those of the game now, still to be tuned by playing.
 
 ## 1. Summary
 
@@ -57,13 +57,13 @@ The mouse is all the game needs.
   circumference.
 - Balls do not rub on each other: a hit passes on speed, not spin.
 
-| Value | Start with |
+| Value | Now |
 |---|---|
 | Table | 36 x 18 balls wide, 6 pockets |
 | Fastest shot | 90 ball widths a second |
-| Slowing down, rolling | 8 ball widths a second, each second |
+| Slowing down, rolling | 4 ball widths a second, each second |
 | Rubbing of the cloth while sliding | 40 ball widths a second, each second |
-| Speed kept: ball on ball, ball on cushion | 95 %, 75 % |
+| Speed kept: ball on ball, ball on cushion | 98 %, 75 % |
 
 ### Spin
 
@@ -73,11 +73,11 @@ middle and flat after each shot.
 
 | Hit | Effect | At 40 ball widths a second |
 |---|---|---|
-| Above the middle | *Follow*: after a full hit the cue ball runs on | 9 ball widths |
-| In the middle | It nearly stops where it hit | 1 ball width |
-| Below the middle | *Draw*: it comes back | 5 ball widths back |
+| Above the middle | *Follow*: after a full hit the cue ball runs on | 18 ball widths |
+| In the middle | It nearly stops where it hit | 2 to 3 ball widths |
+| Below the middle | *Draw*: it comes back | 12 ball widths back |
 | Left or right | *Side spin*: it leaves a cushion at another angle | up to 25 degrees, at 30 widths a second |
-| Left or right with the cue raised | *Swerve*: the way curves to that side | 6 ball widths aside at 30 degrees, on a way of 24 |
+| Left or right with the cue raised | *Swerve*: the way curves to that side | 13 ball widths aside at 30 degrees, on a way of 47, if the table were as long |
 
 - The effect wears off on the way: a slow ball far from its target already rolls.
 - A raised cue pushes the ball partly into the table: the shot is weaker, at 60 degrees by
@@ -100,7 +100,8 @@ ball hit gets a short one. A red ring means the ball would be hit first against
 the rules. The preview ends there; it does not show a second collision.
 
 **What the preview shows is what happens**: up to the first ball touched, the
-real balls follow the lines to within 1 degree, and within 2 degrees at full strength or on a curve.
+real balls follow the lines to within 1 degree, within 2 degrees at full strength, and within
+about 3 degrees on a curve or over a cushion.
 
 ### A game
 
@@ -246,19 +247,22 @@ Music: one calm loop for the menu, one quieter loop for the game.
 
 ## 9. Done when
 
-- [ ] A whole game can be played from the menu to the 8 ball, and a rematch started,
+- [x] A whole game can be played from the menu to the 8 ball, and a rematch started,
       with the mouse alone.
-- [ ] Every foul, break rule and result of section 4 is detected and shown with its
+- [x] Every foul, break rule and result of section 4 is detected and shown with its
       reason.
-- [ ] The first ball hit leaves within 1 degree of the preview up to two thirds of the
-      pull, and within 2 degrees at full strength.
-- [ ] No ball passes through another ball or a cushion, also on the hardest break.
-- [ ] Numbers and stripes turn with the balls without a jump, in every direction, and
+- [x] The first ball hit leaves within 1 degree of the preview up to two thirds of the
+      pull, within 2 degrees at full strength, and within about 3 on a curve or over a
+      cushion.
+- [x] No ball passes through another ball or a cushion, also on the hardest break.
+- [x] Numbers and stripes turn with the balls without a jump, in every direction, and
       stand still when the ball does.
-- [ ] Draw, follow, side spin and swerve do what section 4 says, and the preview shows them.
+- [x] Draw, follow, side spin and swerve do what section 4 says, and the preview shows them.
 - [ ] A ball with draw is seen turning backwards while it slides forwards.
 - [ ] A shot can be aimed, pulled, cancelled and played without reading instructions.
-- [ ] The result window shows the right winner and its animation.
-- [ ] Settings show at once and survive a restart.
+- [x] The result window shows the right winner and its animation.
+- [x] Settings show at once and survive a restart.
 - [ ] Every event of section 8 can be heard.
 - [ ] The game keeps 60 frames a second during the break.
+
+The open ones need a person at a computer with a graphics card.

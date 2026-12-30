@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "description": "A ball on the table: a body for Box2D, and a sprite whose shader draws a turning sphere.",
+  "authored_by": "ai"
+}

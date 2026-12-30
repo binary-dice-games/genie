@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The rules of 8-ball, as section 4 of docs/GDD.md has them.",
+  "tags": [
+    "billiards",
+    "script"
+  ],
+  "authored_by": "ai"
+}

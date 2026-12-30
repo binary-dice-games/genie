@@ -1,0 +1,35 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The shadow of a ball"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "color": [1.0, 1.0, 1.0, 0.8],
+          "emissive": 1.0,
+          "height": 5.6,
+          "image": "textures/table.atlas#shadow",
+          "size_mode": "Manual",
+          "width": 5.6
+        }
+      }
+    ],
+    "fields": {
+      "name": "Shadow"
+    },
+    "node": "#a63647ba"
+  }
+}
