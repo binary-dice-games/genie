@@ -229,6 +229,7 @@ void register_rigidbody_component() {
             return dynamic{};
           },
           attr<DisplayName>("teleport"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Put the body at a world position on the next physics step, keeping its velocity. "
                             "Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
@@ -240,6 +241,7 @@ void register_rigidbody_component() {
             return dynamic{};
           },
           attr<DisplayName>("set_linear_velocity"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Request an authoritative linear velocity override, applied on the next "
                             "physics tick. Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
@@ -251,6 +253,7 @@ void register_rigidbody_component() {
             return dynamic{};
           },
           attr<DisplayName>("apply_linear_impulse"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Request a one-shot linear impulse, applied on the next physics tick. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Rigidbody Component"));

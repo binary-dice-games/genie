@@ -368,6 +368,9 @@ Use the component's methods, applied at the next physics step:
 | `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
 | `.teleport(x, y)` | Put it somewhere else, with the same velocity. Nothing in between is touched. |
 
+The body is made in the object's first physics step. In `on_create` and `on_start` it does
+not exist yet and these requests are lost: set the pose and the `velocity` field instead.
+
 Fields that make small, fast things such as balls behave:
 
 - **`linear_friction`**: speed lost each second, the same at any speed, until the

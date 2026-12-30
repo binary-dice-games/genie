@@ -1172,6 +1172,31 @@ class Caster(Behaviour):
   EXPECT_TRUE(var<bool>(*caster, "missed"));
 }
 
+TEST_F(ScriptManagerTest, RigidbodyMethodsTakePositionalArguments) {
+  write("scripts/mover.py", R"(
+from genie import Behaviour
+class Mover(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks != 3:     # the body exists by then
+            return
+        self.object.rigidbody.teleport(30, 5)
+        self.object.rigidbody.set_linear_velocity(x=0, y=0)
+        self.object.rigidbody.apply_linear_impulse(0, 0)
+)");
+  auto box = add_object("Box", 0, 0, {"scripts/mover.py"});
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*body)["body_type"_key] = "Dynamic"_key;
+  (*body)["gravity_scale"_key] = 0.0f;
+  box->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  frames(6, /*with_physics=*/true);
+  const auto at = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key))->position();
+  EXPECT_NEAR(at.x, 30.0f, 1e-3f);
+  EXPECT_NEAR(at.y, 5.0f, 1e-3f);
+}
+
 TEST_F(ScriptManagerTest, SendAndOnMessage) {
   write("scripts/sender.py", R"(
 import genie
