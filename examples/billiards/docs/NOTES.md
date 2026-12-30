@@ -64,21 +64,51 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Learned:** with y pointing down the screen and z to the viewer the usual formulas
   hold without a change of sign, as long as script and shader use the same ones.
 
+## Before building: does a simple model of the cloth give real spin?
+
+- **Goal:** the user wants to choose where the cue hits and how high it is held.
+  Box2D knows neither spin around a lying axis nor a cloth.
+- **Did:** the formulas of the TDD, "Spin", in Python: a hit, a way of 5 ball widths, a full
+  hit on another ball, and the way after it.
+- **Check:** ball widths travelled after the hit, back is negative.
+
+| Speed | Draw (-0.5) | Middle | Follow (+0.5) |
+|---|---|---|---|
+| 20 | 0 | 0.7 | 2 |
+| 40 | -5 | 1.4 | 9 |
+| 70 | -26 | 0.8 | 33 |
+
+  A free ball at 30 ball widths a second, hit on the right:
+
+| Angle of the cue | Ahead | To the right |
+|---|---|---|
+| 0 | 30.5 | 0 |
+| 15 | 28.8 | 3.6 |
+| 30 | 24.1 | 6.4 |
+| 60 | 10.5 | 8.1 |
+| 75 | 4.4 | 7.4 |
+
+- **Learned:**
+  - Draw, follow and swerve need no rules: they all come from the cloth rubbing on a ball
+    whose spin does not fit its speed.
+  - At 70 ball widths a second they are very strong. The numbers are for playing with: the
+    rubbing of the cloth and the largest distance from the middle.
+
 ## Engine gaps
 
-What the engine lacks or gets wrong, found while designing. Not worked around: the user
-decides (see [examples/CLAUDE.md](../../CLAUDE.md)). The numbers are those of the TDD's
-section 8, which also has the suggestions.
+What the engine lacked, found while designing. Not worked around: the user decided (see
+[examples/CLAUDE.md](../../CLAUDE.md)). The numbers are those of the TDD's section 8, which
+says what was added.
 
 | # | The game needs | What the engine does | How it was found | User's decision |
 |---|---|---|---|---|
-| 1 | Exact, fast collisions | Fixed 60 physics steps a second, at most 5 a frame | Measured above; `kFixedTimeStep`, `kMaxStepsPerTick` in `src/physics/physics_manager.cpp` | |
-| 2 | Cushions softer than balls | The larger *Restitution* counts | Measured above | |
-| 3 | A cast as wide as a ball | Ray casts only | `src/physics`, spec/11 "Ray casting" | |
-| 4 | A pixel's place within its sprite, for the shader | `v_uv` is the place in the atlas page | `docs/examples.md`, `src/render/sprite_shader_prelude.cpp` | |
-| 5 | A constant loss of speed | *Linear Damping* only | `RigidbodyComponent`'s fields | |
-| 6 | How hard a collision was | The event has only the other object | `publish_contact_events()` | |
-| 7 | Moving a `Dynamic` body by script | Its position is overwritten | `sync_pre_step()`, `write_back()` | |
+| 1 | Exact, fast collisions | Fixed 60 physics steps a second, at most 5 a frame | Measured above; `kFixedTimeStep`, `kMaxStepsPerTick` in `src/physics/physics_manager.cpp` | Approved, done |
+| 2 | Cushions softer than balls | The larger *Restitution* counts | Measured above | Approved, done |
+| 3 | A cast as wide as a ball | Ray casts only | `src/physics`, spec/11 "Ray casting" | Approved, done |
+| 4 | A pixel's place within its sprite, for the shader | `v_uv` is the place in the atlas page | `docs/examples.md`, `src/render/sprite_shader_prelude.cpp` | Approved, done |
+| 5 | A constant loss of speed | *Linear Damping* only | `RigidbodyComponent`'s fields | Approved, done |
+| 6 | How hard a collision was | The event has only the other object | `publish_contact_events()` | Approved, done |
+| 7 | Moving a `Dynamic` body by script | Its position is overwritten | `sync_pre_step()`, `write_back()` | Approved, done |
 
 ## Ideas for the tutorial
 

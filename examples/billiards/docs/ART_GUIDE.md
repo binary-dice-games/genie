@@ -1,7 +1,7 @@
 # Billiards — Art Guide
 
 What every asset looks and sounds like, and the sizes the final art needs. Status:
-**waiting for approval**. Everything starts as placeholder art, drawn by
+**approved**. Everything starts as placeholder art, drawn by
 `tools/make_art.py`; the user's art then replaces it file by file, with the **same
 names and sizes**, so that no scene or script changes.
 
@@ -106,6 +106,7 @@ files, at twice the size:
 |---|---|
 | Rolling | The shader; no frames |
 | Cue | Draws back with the mouse, strikes in 2 or 3 frames, fades in 0.2 s |
+| Raised cue | Drawn shorter, by the cosine of its angle |
 | Falling ball | Shrinks to 60 % and darkens in 0.25 s, moving to the middle of the pocket |
 | Message | Fades in 0.15 s, stays 1.5 s |
 | Result | 3 s: the table darkens, the 8 rolls in, title, trophy, confetti |
@@ -137,6 +138,7 @@ use.
 | Cue, its tip at the right end | `textures/table/cue_color.png` | 840 x 32 | placeholder, then the user's | planned |
 | Shadow, ghost ball | `textures/table/{shadow,ghost}_color.png` | 80 x 80, 64 x 64 | placeholder | planned |
 | Dash of the preview, called pocket | `textures/table/{dash,called}_color.png` | 32 x 8, 160 x 160 | placeholder | planned |
+| Dot on the large cue ball, arc and handle of the angle | `textures/table/{dot,arc,handle}_color.png` | 20 x 20, 128 x 128, 24 x 24 | placeholder | planned |
 | Panels, buttons, strength bar | `textures/ui/` | section 8 | placeholder, then the user's | planned |
 | Trophy, confetti | `textures/ui/{trophy,confetti}_color.png` | 256 x 256, 16 x 16 | placeholder, then the user's | planned |
 | Mouse cursors: arrow, hand | `cursors/` | 32 x 32 | placeholder | planned |
