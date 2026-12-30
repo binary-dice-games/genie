@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <queue>
-#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -154,12 +154,21 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     solids.push_back(std::move(s));
   }
   std::stable_sort(solids.begin(), solids.end(), [](const solid& a, const solid& b) { return a.key < b.key; });
+  // Ties between solids follow this order, so with nothing between them it is
+  // the answer.
+  if (solids.size() == items.size()) {
+    std::vector<size_t> order;
+    order.reserve(solids.size());
+    for (const solid& s : solids)
+      order.push_back(s.item);
+    return order;
+  }
 
   // ── Nodes: the solids, then the objects ───────────────────────────────────
   struct node {
     std::vector<size_t> items; ///< Objects of one group stay together.
     float depth = 0.0f;
-    std::vector<size_t> after; ///< Drawn after this one.
+    size_t last = SIZE_MAX; ///< The last node tied after this one.
     size_t waits = 0;
   };
   std::vector<node> nodes(solids.size());
@@ -183,8 +192,11 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     n.depth = items[i].point.y;
     nodes.push_back(std::move(n));
   }
+  std::vector<std::pair<uint32_t, uint32_t>> ties; ///< (first, second).
+  ties.reserve(solids.size() * 4);
   const auto tie = [&](size_t first, size_t second) {
-    nodes[first].after.push_back(second);
+    ties.emplace_back(static_cast<uint32_t>(first), static_cast<uint32_t>(second));
+    nodes[first].last = second;
     ++nodes[second].waits;
   };
 
@@ -197,14 +209,26 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
   };
   // Columns are measured from the camera; the strips from a grid corner.
   const float corner = view.to_view(grid.origin).x - view.camera.x;
+  // The strips objects can look into are kept whole, the others only their end.
   std::unordered_map<int32_t, std::vector<size_t>> by_strip;
+  for (size_t n = solids.size(); n < nodes.size(); ++n) {
+    const volume_item& object = items[nodes[n].items[0]];
+    const float reach = std::max(object.half_width, 0.1f * grid.cell.x) / view.depth(object.point.y);
+    const float x = view.column(object.point) - corner;
+    const auto [lo, hi] = strips(x - reach, x + reach);
+    for (int32_t k = lo; k <= hi; ++k)
+      by_strip[k];
+  }
+  std::unordered_map<int32_t, size_t> ends;
   for (size_t i = 0; i < solids.size(); ++i) {
     const auto [lo, hi] = strips(solids[i].left - corner, solids[i].right - corner);
     for (int32_t k = lo; k <= hi; ++k) {
-      std::vector<size_t>& chain = by_strip[k];
-      if (!chain.empty() && (nodes[chain.back()].after.empty() || nodes[chain.back()].after.back() != i))
-        tie(chain.back(), i);
-      chain.push_back(i);
+      const auto [end, first] = ends.try_emplace(k, i);
+      if (!first && nodes[end->second].last != i)
+        tie(end->second, i);
+      end->second = i;
+      if (const auto it = by_strip.find(k); it != by_strip.end())
+        it->second.push_back(i);
     }
   }
 
@@ -265,7 +289,7 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
             tie(n, i);
         }
       std::vector<size_t>& chain = objects_by_strip[k];
-      if (!chain.empty() && chain.back() != n && (nodes[chain.back()].after.empty() || nodes[chain.back()].after.back() != n))
+      if (!chain.empty() && chain.back() != n && nodes[chain.back()].last != n)
         tie(chain.back(), n);
       chain.push_back(n);
     }
@@ -280,30 +304,49 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     return ready_entry{object, object ? nodes[i].depth : static_cast<float>(i), i};
   };
   std::priority_queue<ready_entry, std::vector<ready_entry>, std::greater<>> ready;
-  std::set<std::pair<float, size_t>> waiting;
+  // Who comes after each node: `after[from[i]..from[i + 1]]`.
+  std::vector<uint32_t> from(nodes.size() + 1, 0), after(ties.size());
+  for (const auto& [first, second] : ties)
+    ++from[first + 1];
+  for (size_t i = 0; i < nodes.size(); ++i)
+    from[i + 1] += from[i];
+  std::vector<uint32_t> at(from.begin(), from.end() - 1);
+  for (const auto& [first, second] : ties)
+    after[at[first]++] = second;
+  size_t waiting = 0;
   for (size_t i = 0; i < nodes.size(); ++i)
     if (nodes[i].waits == 0)
       ready.push(ready_node(i));
     else
-      waiting.emplace(nodes[i].depth, i);
+      ++waiting;
+  std::vector<std::pair<float, size_t>> by_depth; ///< Only sorted when a tie cannot be kept.
+  size_t next_waiting = 0;
   std::vector<size_t> order;
   order.reserve(items.size());
-  while (!ready.empty() || !waiting.empty()) {
+  while (!ready.empty() || waiting > 0) {
     size_t i;
     if (!ready.empty()) {
       i = std::get<2>(ready.top());
       ready.pop();
     } else {
       // A card that cuts into a block has no right order: the farthest goes.
-      i = waiting.begin()->second;
-      waiting.erase(waiting.begin());
+      if (by_depth.empty()) {
+        for (size_t n = 0; n < nodes.size(); ++n)
+          if (nodes[n].waits > 0)
+            by_depth.emplace_back(nodes[n].depth, n);
+        std::sort(by_depth.begin(), by_depth.end());
+      }
+      while (nodes[by_depth[next_waiting].second].waits == 0)
+        ++next_waiting;
+      i = by_depth[next_waiting++].second;
       nodes[i].waits = 0;
+      --waiting;
     }
     order.insert(order.end(), nodes[i].items.begin(), nodes[i].items.end());
-    for (const size_t next : nodes[i].after)
-      if (node& n = nodes[next]; n.waits > 0 && --n.waits == 0) {
-        waiting.erase({n.depth, next});
-        ready.push(ready_node(next));
+    for (uint32_t k = from[i]; k < from[i + 1]; ++k)
+      if (node& n = nodes[after[k]]; n.waits > 0 && --n.waits == 0) {
+        --waiting;
+        ready.push(ready_node(after[k]));
       }
   }
   return order;

@@ -154,6 +154,7 @@ class scene_walk {
   ImTextureID white_{}, flat_normal_{};
   view_2d base_prev_;             ///< Last frame's base view (motion).
   vec2 distance_range_{0.5f, 4.0f};
+  std::vector<block_quad> caster_quads_; ///< Of one block, reused.
   float shadow_reach_ = 0.0f;
   cull_volume_set scene_volumes_;
   std::vector<perf::layer_stats> layer_counts_;
@@ -498,7 +499,8 @@ void scene_walk::add_map_casters(
           }
           continue;
         }
-        for (const block_quad& q : block_quads(wall, lv_.heading)) {
+        block_quads(caster_quads_, wall, lv_.heading, /*all=*/false, /*seen=*/0xff);
+        for (const block_quad& q : caster_quads_) {
           // Underneath, or below the ground the shadows lie on.
           if (q.normal.z < -0.5f || *std::max_element(q.heights.begin(), q.heights.end()) < 1e-3f)
             continue;

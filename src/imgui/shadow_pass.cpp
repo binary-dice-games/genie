@@ -11,7 +11,6 @@
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -417,10 +416,9 @@ float travel_per_height(const shadow::light_desc& light, vec2 base) {
   return (base - light.position).length() / shadow::point_height(light);
 }
 
-/// The casters of one light by where their shadows can reach a receiver's
-/// card, so a receiver looks at those near its feet line instead of at all of
-/// them (spec/66 LGT-2). A caster whose base line is not along x is returned
-/// for every receiver.
+/// The casters of one light by where their shadows can reach a receiver, so a
+/// receiver looks at those near its base line instead of at all of them
+/// (spec/66 LGT-2, spec/72 SHD-1).
 class caster_grid {
  public:
   /// @p below is how far any receiver of the layer reaches under its feet line.
@@ -428,27 +426,24 @@ class caster_grid {
     casters_ = &casters;
     seen_.assign(casters.size(), 0);
     query_ = 0;
-    always_.clear();
     boxes_.clear();
     const float max_len = std::max(light.max_length, 1e-3f);
+    const float sun = light.directional ? travel_per_height(light, {}) : 0.0f;
     rect all{};
     bool empty = true;
-    for (uint32_t i = 0; i < casters.size(); ++i) {
-      const shadow_caster& c = *casters[i];
-      if (c.axis.y != 0.0f) {
-        always_.push_back(i);
-        continue;
-      }
+    for (const shadow_caster* c : casters) {
       // Beyond max_len the shadow has faded out; below the card there is
       // nothing to receive it.
-      const vec2 a = shadow::light_facing_axis(light, c.base);
-      const float reach =
-          std::min(max_len, std::max(c.z_top + below, 0.0f) * travel_per_height(light, c.base));
-      const float x0 = c.base.x + c.axis.x * c.u0, x1 = c.base.x + c.axis.x * c.u1;
-      const float deep = c.solid ? c.u1 : 0.0f;
-      const rect box{{std::min(x0, x1) + std::min(0.0f, a.x * reach), c.base.y - deep + std::min(0.0f, a.y * reach)},
-          {std::max(x0, x1) + std::max(0.0f, a.x * reach), c.base.y + deep + std::max(0.0f, a.y * reach)}};
-      boxes_.push_back({i, box});
+      const vec2 a = shadow::light_facing_axis(light, c->base);
+      const float reach = std::min(
+          max_len, std::max(c->z_top + below, 0.0f) * (light.directional ? sun : travel_per_height(light, c->base)));
+      const vec2 p0 = c->base + c->axis * c->u0, p1 = c->base + c->axis * c->u1;
+      const float deep = c->solid ? c->u1 : 0.0f; // the faces of a solid go every way from its base
+      const rect& box = boxes_.emplace_back(rect{
+          {std::min(p0.x, p1.x) + std::min(0.0f, a.x * reach),
+           std::min(p0.y, p1.y) - deep + std::min(0.0f, a.y * reach)},
+          {std::max(p0.x, p1.x) + std::max(0.0f, a.x * reach),
+           std::max(p0.y, p1.y) + deep + std::max(0.0f, a.y * reach)}});
       grow(all, box.min, empty);
       grow(all, box.max, empty);
     }
@@ -457,32 +452,29 @@ class caster_grid {
     cols_ = empty ? 0 : static_cast<int>((all.max.x - all.min.x) / cell_) + 1;
     rows_ = empty ? 0 : static_cast<int>((all.max.y - all.min.y) / cell_) + 1;
     cells_.assign(static_cast<size_t>(cols_) * static_cast<size_t>(rows_), {});
-    for (const auto& [index, box] : boxes_) {
-      for (int y = row_of(box.min.y); y <= row_of(box.max.y); ++y)
-        for (int x = col_of(box.min.x); x <= col_of(box.max.x); ++x)
-          cells_[static_cast<size_t>(y * cols_ + x)].push_back(index);
-    }
+    for (uint32_t i = 0; i < boxes_.size(); ++i)
+      for (int y = row_of(boxes_[i].min.y); y <= row_of(boxes_[i].max.y); ++y)
+        for (int x = col_of(boxes_[i].min.x); x <= col_of(boxes_[i].max.x); ++x)
+          cells_[static_cast<size_t>(y * cols_ + x)].push_back(i);
   }
 
-  /// Calls @p fn once for every caster that may shadow a card with its feet
-  /// on the line `y = plane_y` between @p x0 and @p x1.
+  /// Calls @p fn once for every caster that may shadow a receiver whose base
+  /// line, in any direction, is inside @p feet.
   template <class Fn>
-  void for_each(float x0, float x1, float plane_y, Fn&& fn) {
-    for (const uint32_t i : always_)
-      fn(*(*casters_)[i]);
-    if (cols_ == 0 || x1 < origin_.x || plane_y < origin_.y || x0 > origin_.x + cell_ * static_cast<float>(cols_) ||
-        plane_y > origin_.y + cell_ * static_cast<float>(rows_))
+  void for_each(const rect& feet, Fn&& fn) {
+    if (cols_ == 0 ||
+        !feet.intersects({origin_, origin_ + vec2{static_cast<float>(cols_), static_cast<float>(rows_)} * cell_}))
       return;
     ++query_;
-    const int row = row_of(plane_y);
-    for (int x = col_of(x0); x <= col_of(x1); ++x) {
-      for (const uint32_t i : cells_[static_cast<size_t>(row * cols_ + x)]) {
-        if (seen_[i] == query_)
-          continue;
-        seen_[i] = query_;
-        fn(*(*casters_)[i]);
-      }
-    }
+    for (int y = row_of(feet.min.y); y <= row_of(feet.max.y); ++y)
+      for (int x = col_of(feet.min.x); x <= col_of(feet.max.x); ++x)
+        for (const uint32_t i : cells_[static_cast<size_t>(y * cols_ + x)]) {
+          if (seen_[i] == query_)
+            continue;
+          seen_[i] = query_;
+          if (boxes_[i].intersects(feet)) // the grid is coarse
+            fn(*(*casters_)[i]);
+        }
   }
 
  private:
@@ -491,15 +483,106 @@ class caster_grid {
   int row_of(float y) const { return std::clamp(static_cast<int>((y - origin_.y) / cell_), 0, rows_ - 1); }
 
   const std::vector<const shadow_caster*>* casters_ = nullptr;
-  std::vector<std::pair<uint32_t, rect>> boxes_;
+  std::vector<rect> boxes_; ///< Ground each caster's shadow can reach, by caster.
   std::vector<std::vector<uint32_t>> cells_;
-  std::vector<uint32_t> always_;
   std::vector<uint32_t> seen_;
   uint32_t query_ = 0;
   vec2 origin_{};
   float cell_ = 64.0f;
   int cols_ = 0, rows_ = 0;
 };
+
+/// Gives each area, in draw order, a level above those it overlaps among the
+/// earlier ones: areas of one level can be drawn together, level by level, and
+/// everything still hides what it did (spec/72 SHD-6).
+class draw_levels {
+ public:
+  /// The level of the clip-space rect @p area.
+  int place(const rect& area) {
+    const int x0 = tile_of(area.min.x), x1 = tile_of(area.max.x), y0 = tile_of(area.min.y), y1 = tile_of(area.max.y);
+    int level = 0;
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x)
+        for (uint32_t n = last_[static_cast<size_t>(y * kTiles + x)]; n != kNone; n = entries_[n].before) {
+          // Touching counts: a receiver's stamps include the pixels on its edge.
+          const entry& e = entries_[n];
+          if (e.level >= level && e.area.intersects(area))
+            level = e.level + 1;
+        }
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x) {
+        uint32_t& last = last_[static_cast<size_t>(y * kTiles + x)];
+        entries_.push_back({area, level, last});
+        last = static_cast<uint32_t>(entries_.size() - 1);
+      }
+    return level;
+  }
+  void clear() {
+    last_.fill(kNone);
+    entries_.clear();
+  }
+
+ private:
+  static constexpr int kTiles = 32; ///< Per side of the view.
+  static constexpr uint32_t kNone = UINT32_MAX;
+  static int tile_of(float clip) {
+    return static_cast<int>(std::clamp((clip + 1.0f) * 0.5f * kTiles, 0.0f, static_cast<float>(kTiles - 1)));
+  }
+  /// An area in one tile, and the one placed there before it.
+  struct entry {
+    rect area;
+    int level;
+    uint32_t before;
+  };
+  std::vector<entry> entries_;
+  std::array<uint32_t, kTiles * kTiles> last_ = [] {
+    std::array<uint32_t, kTiles * kTiles> none;
+    none.fill(kNone);
+    return none;
+  }();
+};
+
+/// Keeps the @p cards cards and the @p faces faces of solids nearest to
+/// @p centre, and only whole solids: half a block would cast half a shadow.
+void limit_casters(std::vector<const shadow_caster*>& list, vec2 centre, size_t cards, size_t faces) {
+  const auto solids =
+      static_cast<size_t>(std::count_if(list.begin(), list.end(), [](const shadow_caster* c) { return c->solid; }));
+  if (solids <= faces && list.size() - solids <= cards)
+    return;
+  // The faces of a solid have one base, so they stay side by side.
+  std::stable_sort(list.begin(), list.end(), [&](const shadow_caster* a, const shadow_caster* b) {
+    const vec2 da = a->base - centre, db = b->base - centre;
+    return da.dot(da) < db.dot(db);
+  });
+  size_t kept_cards = 0, kept_faces = 0, first_of_solid = 0;
+  const shadow_caster* solid = nullptr;
+  std::vector<const shadow_caster*> kept;
+  bool full = false;
+  for (const shadow_caster* c : list) {
+    if (!c->solid) {
+      if (kept_cards++ < cards)
+        kept.push_back(c);
+      continue;
+    }
+    if (full)
+      continue;
+    if (!solid || solid->owner != c->owner || solid->part != c->part) {
+      solid = c;
+      first_of_solid = kept_faces;
+    }
+    if (kept_faces == faces) {
+      full = true;
+      if (first_of_solid > 0)
+        std::erase_if(kept, [&](const shadow_caster* k) {
+          return k->solid && k->owner == solid->owner && k->part == solid->part;
+        });
+      continue;
+    }
+    ++kept_faces;
+    kept.push_back(c);
+  }
+  list = std::move(kept);
+}
 
 } // namespace
 
@@ -530,17 +613,10 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
           list.push_back(&c);
       }
       // The faces of blocks have a limit of their own: a block has many, and
-      // without a texture to sample each costs little.
-      const auto cards = static_cast<size_t>(std::max(params.max_casters, 1)), faces = cards * kFacesPerCaster;
-      const auto solid = static_cast<size_t>(
-          std::count_if(list.begin(), list.end(), [](const shadow_caster* c) { return c->solid; }));
-      if (solid > faces || list.size() - solid > cards) {
-        std::stable_sort(list.begin(), list.end(), [&](const shadow_caster* a, const shadow_caster* b) {
-          return (a->base - desc.position).length() < (b->base - desc.position).length();
-        });
-        std::array<size_t, 2> kept{};
-        std::erase_if(list, [&](const shadow_caster* c) { return ++kept[c->solid ? 1 : 0] > (c->solid ? faces : cards); });
-      }
+      // without a texture to sample each costs little. A sun shines from
+      // nowhere in particular: near the middle of the view counts.
+      const auto cards = static_cast<size_t>(std::max(params.max_casters, 1));
+      limit_casters(list, desc.directional ? layers[li].view.camera : desc.position, cards, cards * kFacesPerCaster);
     }
   }
 
@@ -560,7 +636,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   // Receiver stamps and erases alternate from one cell to the next, and each
   // only touches its own cell. So those of cells that do not overlap are
   // drawn together, all erases before all stamps: a few draws, not two per
-  // cell (spec/66 LGT-2).
+  // cell (spec/66 LGT-2, spec/72 SHD-6).
   struct pending_stamp {
     ImTextureID caster;
     ImTextureID receiver;
@@ -570,24 +646,50 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     ImTextureID sprite;
     std::array<shadow_vertex, 4> quad;
   };
+  struct pending_cell {
+    int level;
+    size_t first_erase, last_erase; ///< Its range in `pending_erases`.
+    size_t first_stamp, last_stamp;
+  };
   std::vector<pending_stamp> pending_stamps;
   std::vector<pending_erase> pending_erases;
-  std::vector<rect> group; // the clip-space area of each pending cell
-  constexpr size_t kGroupCells = 64;
-  auto draw_group = [&] {
-    for (const pending_erase& e : pending_erases)
-      writer.add_quad(erase_pipe, e.sprite, std::nullopt, e.quad);
-    for (const pending_stamp& p : pending_stamps)
-      writer.add_quad(recv_pipe, p.caster, p.receiver, p.quad);
+  std::vector<pending_cell> pending_cells;
+  draw_levels levels;
+  constexpr size_t kMaxPending = size_t{1} << 13; // quads: 2 MB, more only leaves the CPU caches
+  auto draw_pending = [&] {
+    std::stable_sort(pending_cells.begin(), pending_cells.end(), [](const pending_cell& a, const pending_cell& b) {
+      return a.level < b.level;
+    });
+    for (auto first = pending_cells.begin(); first != pending_cells.end();) {
+      const auto last =
+          std::find_if(first, pending_cells.end(), [&](const pending_cell& c) { return c.level != first->level; });
+      for (auto c = first; c != last; ++c)
+        for (size_t i = c->first_erase; i < c->last_erase; ++i)
+          writer.add_quad(erase_pipe, pending_erases[i].sprite, std::nullopt, pending_erases[i].quad);
+      for (auto c = first; c != last; ++c)
+        for (size_t i = c->first_stamp; i < c->last_stamp; ++i)
+          writer.add_quad(recv_pipe, pending_stamps[i].caster, pending_stamps[i].receiver, pending_stamps[i].quad);
+      first = last;
+    }
     pending_erases.clear();
     pending_stamps.clear();
-    group.clear();
+    pending_cells.clear();
+    levels.clear();
   };
+
+  // Travel per height of a sun is the same for every caster.
+  std::vector<float> sun_cot;
+  for (const shadow_light& l : lights)
+    sun_cot.push_back(l.desc.directional ? travel_per_height(l.desc, {}) : 0.0f);
 
   // Projects a caster card from a light onto the floor (receiver == nullptr)
   // or onto a receiver's card plane, and appends its strips to the writer.
-  auto emit_caster = [&](const shadow_layer& layer, const shadow_light& light, const shadow_caster& c,
-                         const shadow_receiver* receiver, const rect* receiver_bounds) {
+  auto emit_caster = [&](const shadow_layer& layer,
+                         size_t k,
+                         const shadow_caster& c,
+                         const shadow_receiver* receiver,
+                         const rect* receiver_bounds) {
+    const shadow_light& light = lights[k];
     const float plane_y = receiver ? receiver->world.ty : 0.0f;
     // A wall standing along another direction: the light and the caster are
     // turned about its base so that it lies along x like a sprite's card.
@@ -628,50 +730,92 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         return;
     }
 
-    const int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
-    rows.assign(static_cast<size_t>(n) + 1, stamp_row{});
+    if (receiver && c.solid) {
+      // Most faces miss: their corners tell, without the strips (spec/72 SHD-2).
+      const vec2 a = shadow::light_facing_axis(desc, caster_base);
+      const float cot = desc.directional ? sun_cot[k] : travel_per_height(desc, caster_base);
+      if (std::fabs(a.y) < 1e-3f || cot < 1e-4f)
+        return;
+      const float inv_y = 1.0f / a.y, inv_cot = 1.0f / cot;
+      const float far = std::max(desc.max_length, 1e-3f);
+      rect reach{{1e30f, 1e30f}, {-1e30f, -1e30f}};
+      int ahead = 0, faded = 0;
+      for (size_t i = 0; i < 4; ++i) {
+        const vec2 foot = caster_base + solid_at[i];
+        const float t = (plane_y - foot.y) * inv_y;
+        ahead += t > 0.0f;
+        faded += t >= far;
+        const float x = foot.x + a.x * t, y = plane_y - c.z[i] + t * inv_cot;
+        reach.min = {std::min(reach.min.x, x), std::min(reach.min.y, y)};
+        reach.max = {std::max(reach.max.x, x), std::max(reach.max.y, y)};
+      }
+      // A face partly behind the receiver goes on to the strips.
+      if (ahead == 0 || faded == 4 || (ahead == 4 && !reach.intersects(*receiver_bounds)))
+        return;
+    }
+
     rect bounds{};
     bool bounds_empty = true;
-    for (int k = 0; k <= n; ++k) {
-      const float t = static_cast<float>(k) / static_cast<float>(n);
-      const float z = c.z_bottom + (c.z_top - c.z_bottom) * t;
-      stamp_row& row = rows[static_cast<size_t>(k)];
-      row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
-      shadow::card_point a;
-      shadow::card_point b;
-      if (c.solid) {
-        // The points of its left and right edges, at the same share of each.
-        const auto project = [&](size_t bottom, size_t top) {
-          const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
-          const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
-          const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
-          if (!receiver)
-            return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
-          shadow::card_point p = shadow::project_to_card_plane(desc, caster_base, u, height, plane_y, way, false);
-          p.pos.y = plane_y - p.pos.y;
-          return p;
-        };
-        a = project(3, 0);
-        b = project(2, 1);
-      } else if (!receiver) {
-        a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
-        b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
-      } else {
-        a = shadow::project_to_card_plane(desc, caster_base, c.u0, z, plane_y, caster_axis);
-        b = shadow::project_to_card_plane(desc, caster_base, c.u1, z, plane_y, caster_axis);
-        a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
-        b.pos.y = plane_y - b.pos.y;
+    const auto project_rows = [&](int n) {
+      rows.assign(static_cast<size_t>(n) + 1, stamp_row{});
+      bounds_empty = true;
+      for (int i = 0; i <= n; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(n);
+        const float z = c.z_bottom + (c.z_top - c.z_bottom) * t;
+        stamp_row& row = rows[static_cast<size_t>(i)];
+        row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
+        shadow::card_point a;
+        shadow::card_point b;
+        if (c.solid) {
+          // The points of its left and right edges, at the same share of each.
+          const auto project = [&](size_t bottom, size_t top) {
+            const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
+            const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
+            const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
+            if (!receiver)
+              return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
+            shadow::card_point p = shadow::project_to_card_plane(desc, caster_base, u, height, plane_y, way, false);
+            p.pos.y = plane_y - p.pos.y;
+            return p;
+          };
+          a = project(3, 0);
+          b = project(2, 1);
+        } else if (!receiver) {
+          a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
+          b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
+        } else {
+          a = shadow::project_to_card_plane(desc, caster_base, c.u0, z, plane_y, caster_axis);
+          b = shadow::project_to_card_plane(desc, caster_base, c.u1, z, plane_y, caster_axis);
+          a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
+          b.pos.y = plane_y - b.pos.y;
+        }
+        row.valid = a.valid && b.valid;
+        if (!row.valid)
+          continue;
+        row.p0 = a.pos;
+        row.p1 = b.pos;
+        row.a0 = a.alpha;
+        row.a1 = b.alpha;
+        grow(bounds, a.pos, bounds_empty);
+        grow(bounds, b.pos, bounds_empty);
       }
-      row.valid = a.valid && b.valid;
-      if (!row.valid)
-        continue;
-      row.p0 = a.pos;
-      row.p1 = b.pos;
-      row.a0 = a.alpha;
-      row.a1 = b.alpha;
-      grow(bounds, a.pos, bounds_empty);
-      grow(bounds, b.pos, bounds_empty);
+    };
+    // Every projection moves a point along one direction by an amount linear in
+    // its height (on the ground up to shadow::soft_cap()'s knee), so one strip
+    // is exact, unless opacity changes across it or a part lies behind the
+    // receiver (spec/72 SHD-3).
+    int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
+    bool one_is_enough = false;
+    if (receiver || c.z_top * travel_per_height(light.desc, c.base) <= 0.5f * std::max(light.desc.max_length, 1e-3f)) {
+      project_rows(1);
+      const stamp_row &low = rows[0], &high = rows[1];
+      one_is_enough =
+          low.valid && high.valid && low.a0 == high.a0 && low.a1 == high.a1 && (!c.solid || low.a0 == low.a1);
     }
+    if (one_is_enough)
+      n = 1;
+    else
+      project_rows(n);
     if (bounds_empty)
       return;
     if (receiver_bounds && !bounds.intersects(*receiver_bounds))
@@ -723,9 +867,9 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       return v;
     };
 
-    for (int k = 0; k < n; ++k) {
-      const stamp_row& r0 = rows[static_cast<size_t>(k)];
-      const stamp_row& r1 = rows[static_cast<size_t>(k) + 1];
+    for (int i = 0; i < n; ++i) {
+      const stamp_row& r0 = rows[static_cast<size_t>(i)];
+      const stamp_row& r1 = rows[static_cast<size_t>(i) + 1];
       if (!r0.valid || !r1.valid)
         continue;
       const std::array<shadow_vertex, 4> quad{
@@ -755,7 +899,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   for (size_t li = 0; li < layers.size(); ++li) {
     for (size_t k = 0; k < lights.size(); ++k) {
       for (const shadow_caster* c : active[li][k])
-        emit_caster(layers[li], lights[k], *c, nullptr, nullptr);
+        emit_caster(layers[li], k, *c, nullptr, nullptr);
     }
   }
 
@@ -807,10 +951,14 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         area.min = {std::min(area.min.x, p.x), std::min(area.min.y, p.y)};
         area.max = {std::max(area.max.x, p.x), std::max(area.max.y, p.y)};
       }
-      if (group.size() >= kGroupCells ||
-          std::any_of(group.begin(), group.end(), [&](const rect& other) { return other.intersects(area); }))
-        draw_group();
-      group.push_back(area);
+      if (pending_stamps.size() >= kMaxPending)
+        draw_pending();
+      pending_cell& pending = pending_cells.emplace_back(pending_cell{
+          levels.place(area),
+          pending_erases.size(),
+          pending_erases.size(),
+          pending_stamps.size(),
+          pending_stamps.size()});
 
       if (erases_floor) {
         const vec2 uvs[4] = {{cell.uv_min.x, cell.uv_min.y}, {cell.uv_max.x, cell.uv_min.y},
@@ -826,26 +974,28 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
           v.a = cell.alpha;
         }
         pending_erases.push_back(e);
+        pending.last_erase = pending_erases.size();
         ++erases;
       }
       if (!gets_shadows)
         continue;
-      for (size_t k = 0; k < lights.size(); ++k) {
-        const auto emit = [&](const shadow_caster& c) {
-          if (c.owner != cell.owner || c.part != cell.part)
-            emit_caster(layer, lights[k], c, &cell, &cell_bounds);
-        };
-        // A wall along another direction is projected in turned coordinates:
-        // try every caster.
-        if (cell.axis.y != 0.0f) {
-          for (const shadow_caster* c : active[li][k])
-            emit(*c);
-        } else {
-          grids[k].for_each(cell_bounds.min.x, cell_bounds.max.x, cell.world.ty, emit);
-        }
-      }
+      // Its base line; that of a card along x is as wide as the card.
+      const vec2 base = {cell.world.tx, cell.world.ty};
+      const vec2 left = base + cell.axis * cell.local.min.x, right = base + cell.axis * cell.local.max.x;
+      const rect base_line = cell.axis.y != 0.0f
+          ? rect{{std::min(left.x, right.x), std::min(left.y, right.y)},
+                {std::max(left.x, right.x), std::max(left.y, right.y)}}
+          : rect{{cell_bounds.min.x, base.y}, {cell_bounds.max.x, base.y}};
+      for (size_t k = 0; k < lights.size(); ++k)
+        grids[k].for_each(base_line, [&](const shadow_caster& c) {
+          if (c.owner != cell.owner || c.part != cell.part) {
+            ++result.tested;
+            emit_caster(layer, k, c, &cell, &cell_bounds);
+          }
+        });
+      pending.last_stamp = pending_stamps.size();
     }
-    draw_group();
+    draw_pending();
   }
   writer.flush();
   gpu.end_gpu_pass();

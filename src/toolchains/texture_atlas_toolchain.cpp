@@ -4,6 +4,7 @@
 
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/toolchains/atlas_naming.hpp"
 
 #include <stb_image.h>
 #include <stb_image_resize2.h>
@@ -940,7 +941,16 @@ bool texture_atlas_toolchain::process(
   }
   const bool nearest = filter == "nearest";
 
+  atlas_naming naming;
+  try {
+    naming = atlas_naming{input.meta, input.output_name};
+  } catch (const std::runtime_error& e) {
+    error = std::string{"texture_atlas toolchain: "} + e.what();
+    return false;
+  }
+
   // ── Pass A: discover + group + validate ──────────────────────────────
+  std::set<std::string> named_sets; // by a pattern's {direction}
   std::map<std::string, logical_image> grouped;
   for (const auto& entry : std::filesystem::directory_iterator(images_dir, ec)) {
     if (ec)
@@ -951,10 +961,11 @@ bool texture_atlas_toolchain::process(
       continue;
 
     std::string stem = entry.path().stem().string();
-    auto parsed = parse_atlas_image_name(stem);
+    auto parsed = naming.parse(stem);
     if (!parsed) {
       error = "texture_atlas toolchain: \"" + entry.path().filename().string() +
-          "\" has no recognizable _color/_albedo/_normal suffix";
+          (naming.has_pattern() ? "\" does not match \"name_pattern\""
+                                : "\" has no recognizable _color/_albedo/_normal suffix");
       return false;
     }
     // Depth maps fed the removed depth buffer
@@ -982,6 +993,8 @@ bool texture_atlas_toolchain::process(
       return false;
     }
     img.channel_files[channel_key] = entry.path();
+    if (!parsed->direction_set.empty())
+      named_sets.insert(parsed->direction_set);
   }
   if (grouped.empty()) {
     error = "texture_atlas toolchain: no source images found in " + images_dir.string();
@@ -1076,6 +1089,9 @@ bool texture_atlas_toolchain::process(
   std::vector<baked::atlas_direction_rule> directions;
   if (!read_directions(input.meta, directions, error))
     return false;
+  for (const std::string& set : named_sets)
+    if (std::none_of(directions.begin(), directions.end(), [&](const auto& rule) { return rule.image == set; }))
+      directions.push_back({set, /*mirror=*/false, /*required=*/false});
   std::vector<std::string> warnings;
   try {
     baked::build_atlas_tables(manifest, directions, &warnings);

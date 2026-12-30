@@ -97,6 +97,18 @@ TEST_F(TilesetToolchainTest, TerrainsTakeNumberedAndAnimatedImages) {
   EXPECT_EQ(tile("tile-water_flow_01")["frame_rate"], 6);
 }
 
+TEST_F(TilesetToolchainTest, TheAtlasesNamePatternApplies) {
+  write(root_ / "assets" / "textures" / "t.meta",
+      R"({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "t"}],
+          "name_pattern": "{name}[.{animation}.{frame}]"})");
+  image("tile-grass");
+  image("tile-water.flow.1");
+  image("tile-water.flow.2");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}, {"name": "water"}])")) << error_;
+  EXPECT_FALSE(tile("tile-grass").is_null());
+  EXPECT_EQ(tile("tile-water_flow_01")["animation"], "tile-water_flow");
+}
+
 TEST_F(TilesetToolchainTest, TransitionNamesGiveCornersAndFullTiles) {
   for (const char* name : {"edge-grass-sand-00", "edge-grass-sand-05", "edge-grass-sand-15"})
     image(std::string{name} + "_color");

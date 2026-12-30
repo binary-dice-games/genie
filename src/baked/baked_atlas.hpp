@@ -9,6 +9,8 @@
  */
 #pragma once
 
+#include "src/math/facing.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -18,7 +20,7 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.atlas` format.
-inline constexpr uint32_t kAtlasFormatVersion = 4; // 3: lookup tables, 4: direction sets
+inline constexpr uint32_t kAtlasFormatVersion = 5; // 3: lookup tables, 4: direction sets, 5: 16 directions
 
 /// @brief One piece of a sliced source image (spec/30_tilemaps section 3.5).
 struct atlas_slice_record {
@@ -96,8 +98,9 @@ struct atlas_set_record {
   bool animated = false; ///< Of animations rather than still images.
   int32_t count = 1;     ///< Frames of every member.
   /// First image of each slot (`kDirectionNames`), all filled.
-  std::array<int32_t, 8> first{};
-  uint8_t mirrored = 0;  ///< Bit `s`: slot `s` is drawn mirrored left to right.
+  std::array<int32_t, kDirectionSlots> first{};
+  uint16_t mirrored = 0; ///< Bit `s`: slot `s` is drawn mirrored left to right.
+  int32_t directions = 8; ///< Turns that show a difference (`directions_shown()`): 8 or 16.
   /// In every frame all slots share size and pivot, as drawn.
   bool same_box = false;
   /// `same_box`, and all slots share the collider as well.
@@ -109,6 +112,8 @@ struct atlas_set_record {
 struct atlas_direction_rule {
   std::string image;   ///< The set's name, `<base>` or `<base>_<animation>`.
   bool mirror = false; ///< Missing directions take their mirrored opposite.
+  /// Whether an image must match. False for sets a name pattern implies.
+  bool required = true;
 };
 
 /// @brief The content of one atlas manifest.
@@ -140,7 +145,7 @@ struct atlas_data {
  * have different frame numbers, is left out with a warning.
  * @param rules     Declared sets. Their members join no other set.
  * @param warnings  Appended to when given.
- * @throws std::runtime_error for a rule that no image matches.
+ * @throws std::runtime_error for a required rule that no image matches.
  */
 void build_atlas_tables(atlas_data& data, const std::vector<atlas_direction_rule>& rules = {},
     std::vector<std::string>* warnings = nullptr);

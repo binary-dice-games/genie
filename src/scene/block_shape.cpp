@@ -539,6 +539,33 @@ void measure(block_shape& s) {
     s.covers |= kCoversBottom;
 }
 
+/// The order of @p parts from far to near looking @p heading, in a cell of
+/// proportions @p cell: by the depth of their middles, else as listed.
+std::vector<uint8_t> order_of(const part_list& parts, view_heading heading, vec2 cell) {
+  view_2d turned;
+  turned.heading = heading;
+  std::vector<std::pair<float, uint8_t>> depths;
+  for (const face_list& part : parts) {
+    outline corners;
+    for (const block_face& f : part)
+      for (const vec3& p : f.p)
+        if (std::none_of(corners.begin(), corners.end(), [&](vec2 c) { return (c - p.xy()).length() < kEps; }))
+          corners.push_back(p.xy());
+    vec2 sum;
+    for (const vec2 c : corners)
+      sum = sum + c;
+    const vec2 middle = sum / static_cast<float>(corners.size());
+    depths.emplace_back(
+        turned.turn_vector({middle.x * cell.x, middle.y * cell.y}).y, static_cast<uint8_t>(depths.size()));
+  }
+  std::stable_sort(
+      depths.begin(), depths.end(), [](const auto& a, const auto& b) { return a.first < b.first - 1e-3f; });
+  std::vector<uint8_t> out;
+  for (const auto& [depth, part] : depths)
+    out.push_back(part);
+  return out;
+}
+
 block_shape finished(const block_shape_info& info, form made, int turns, bool flip) {
   block_shape s;
   s.name = info.name;
@@ -556,6 +583,12 @@ block_shape finished(const block_shape_info& info, form made, int turns, bool fl
           for (size_t i = 0; i < 4; ++i)
             f.uv[i] = planar_block_uv(tile_face::floor, f.p[i]);
   }
+  // Two parts can be equally deep in a square cell only: then its longer side
+  // decides, whatever the exact proportions.
+  if (s.parts.size() > 1)
+    for (const vec2 cell : {vec2{1, 1}, {2, 1}, {1, 2}})
+      for (int h = 0; h < 8; ++h)
+        s.part_orders.push_back(order_of(s.parts, static_cast<view_heading>(h), cell));
   measure(s);
   s.walkable = s.walkable && (made.walkable || flip);
   s.flipped = flip;
@@ -747,6 +780,12 @@ const char* block_shape_name(uint16_t id) {
   if (id < kFirstBlockShape)
     return "thin_wall";
   return entries()[entry_index(id).value_or(0)].info.name;
+}
+
+const std::vector<uint8_t>& block_shape::parts_order(view_heading heading, vec2 cell) const {
+  const float slack = 1e-3f * std::max(cell.x, cell.y);
+  const size_t proportions = cell.x > cell.y + slack ? 1 : cell.y > cell.x + slack ? 2 : 0;
+  return part_orders[proportions * 8 + static_cast<size_t>(heading)];
 }
 
 const block_shape& shape_of(const block_ref& block) {

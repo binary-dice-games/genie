@@ -30,10 +30,10 @@ int32_t tileset_tile_id(const std::string& key);
  * @brief Bakes the binary `<output_name>.tileset` (spec/40_binary_baked_assets).
  *
  * Sources: `"images"`, the atlas's image directory, and `"atlas"`, the
- * atlas's `.meta` (read for its `"slices"`). The `.meta` declares the grid,
- * the atlas path, the property schema, terrain and stamp groups, transition
- * name patterns and per-tile overrides; which tiles exist follows from the
- * image names.
+ * atlas's `.meta` (read for its `"slices"` and for how it names images,
+ * `atlas_naming`). The `.meta` declares the grid, the atlas path, the property
+ * schema, terrain and stamp groups, transition name patterns and per-tile
+ * overrides; which tiles exist follows from the image names.
  */
 class tileset_toolchain : public toolchain {
  public:

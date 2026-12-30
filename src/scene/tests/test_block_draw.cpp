@@ -302,6 +302,60 @@ TEST_F(BlockDraw, WhatIsDrawnLastIsWhatIsNearest) {
   EXPECT_GT(compared, 300);
 }
 
+TEST_F(BlockDraw, AnObjectElsewhereDoesNotReorderBlocks) {
+  // Without objects the order takes a short way (spec/72 GEO-3): it must be
+  // that of the long one.
+  std::mt19937 rng(11);
+  const auto& catalogue = genie::block_shape_catalogue();
+  for (int scene = 0; scene < 16; ++scene) {
+    for (int32_t level = 0; level < 2; ++level)
+      for (int32_t y = 0; y < 5; ++y)
+        for (int32_t x = 0; x < 5; ++x) {
+          const uint32_t n = rng() % 32;
+          map_->set_blocks(
+              {{x, y}},
+              level,
+              n < catalogue.size() ? block_ref{catalogue[n].id, static_cast<uint8_t>(rng() % 4), false, {}, 3}
+                                   : block_ref{static_cast<uint16_t>(rng() % 16), 0, false, {}, 3});
+        }
+    const auto drawn = walls();
+    for (const view_heading heading :
+         {view_heading::north, view_heading::east, view_heading::north_west, view_heading::south_east}) {
+      auto with = order(drawn, {object_at({5000.0f, 5000.0f}, 0.0f)}, heading);
+      EXPECT_EQ(std::erase(with, drawn.size()), 1u);
+      EXPECT_EQ(order(drawn, {}, heading), with) << "scene " << scene;
+    }
+  }
+}
+
+TEST_F(BlockDraw, ReadingThroughChunksGivesWhatTheMapHolds) {
+  // Cells on both sides of the chunk borders, on more levels and faces than
+  // the reader has places (spec/72 GEO-1).
+  std::mt19937 rng(5);
+  for (int32_t level = -3; level < 6; ++level)
+    for (const int32_t y : {-17, -16, -1, 0, 15, 16})
+      for (const int32_t x : {-17, -16, -1, 0, 15, 16, 200}) {
+        map_->set_tiles(
+            {{x, y}},
+            {static_cast<int32_t>(1 + rng() % 9)},
+            std::nullopt,
+            {static_cast<tile_face>(1 + rng() % 4), level});
+        if (rng() % 2)
+          map_->set_blocks(
+              {{x, y}}, level, {static_cast<uint16_t>(rng() % 43), static_cast<uint8_t>(rng() % 4), false, {}, 1});
+      }
+  const genie::tile_reader tiles(*map_);
+  for (int pass = 0; pass < 2; ++pass)
+    for (int32_t level = -4; level < 7; ++level)
+      for (const int32_t y : {-17, -16, -1, 0, 1, 15, 16})
+        for (const int32_t x : {-17, -16, -1, 0, 1, 15, 16, 200}) {
+          EXPECT_EQ(tiles.block({x, y}, level), map_->block_at({x, y}, level));
+          EXPECT_EQ(tiles.thin_wall_sides({x, y}, level), map_->thin_wall_sides({x, y}, level));
+          for (const tile_face face : {tile_face::floor, tile_face::south, tile_face::west})
+            EXPECT_EQ(tiles({x, y}, {face, level}), map_->get_tile({x, y}, std::nullopt, {face, level}));
+        }
+}
+
 TEST_F(BlockDraw, ObjectsAreInFrontBehindOrOnTop) {
   put({2, 2}, 0, "cube");
   const auto drawn = walls();

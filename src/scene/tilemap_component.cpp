@@ -237,20 +237,21 @@ const tilemap_component::page_directions& tilemap_component::directions() const 
   d.valid = true;
   if (base.empty() || has_page(base))
     return d; // a page of that name wins
-  uint8_t members = 0;
+  uint16_t members = 0;
   int count = 0;
   for (const std::string& name : page_names()) {
     const auto split = split_direction(name);
     if (!split || split->first != base)
       continue;
     d.by_slot[static_cast<size_t>(split->second)] = name;
-    members = static_cast<uint8_t>(members | 1u << split->second);
+    members = static_cast<uint16_t>(members | 1u << split->second);
     ++count;
   }
   if (count < 2)
     return d;
   d.set = true;
-  const std::array<std::string, 8> own = d.by_slot;
+  d.directions = genie::directions_shown(members);
+  const auto own = d.by_slot;
   const auto filled = fill_direction_slots(members, /*mirror=*/false);
   for (size_t slot = 0; slot < filled.size(); ++slot)
     d.by_slot[slot] = own[static_cast<size_t>(filled[slot].slot)];
@@ -271,6 +272,10 @@ std::vector<std::string> tilemap_component::page_sets() const {
 
 bool tilemap_component::directional() const {
   return tile_sprite_ && directions().set;
+}
+
+int tilemap_component::directions_shown() const {
+  return directional() ? directions_.directions : 0;
 }
 
 const std::string& tilemap_component::active_page() const {

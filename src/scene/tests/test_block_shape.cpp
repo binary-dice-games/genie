@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace genie = bdg::genie;
@@ -91,6 +92,42 @@ TEST(BlockShape, IdsAndNamesAreStableAndUnique) {
   EXPECT_EQ(genie::parse_block_shape("sheet"), 42);
   EXPECT_EQ(genie::parse_block_shape("thin_wall"), 0);
   EXPECT_FALSE(genie::parse_block_shape("teapot"));
+}
+
+TEST(BlockShape, PartsAreOrderedByTheDepthOfTheirMiddles) {
+  // spec/72 GEO-2: the stored lists against sorting for the cell itself.
+  for (const auto& info : genie::block_shape_catalogue())
+    for (uint8_t v = 0; v < 8; ++v) {
+      const auto& s = genie::shape_of({info.id, static_cast<uint8_t>(v & 3), v >= 4});
+      if (s.parts.size() < 2) {
+        EXPECT_TRUE(s.part_orders.empty()) << info.name;
+        continue;
+      }
+      for (int h = 0; h < 8; ++h)
+        for (const vec2 cell : {vec2{32, 32}, {32, 16}, {16, 32}, {33, 32}, {200, 16}}) {
+          genie::view_2d view;
+          view.heading = static_cast<genie::view_heading>(h);
+          std::vector<std::pair<float, uint8_t>> depths;
+          for (const auto& part : s.parts) {
+            std::set<std::pair<long, long>> corners;
+            vec2 sum;
+            for (const block_face& f : part)
+              for (const vec3& p : f.p)
+                if (corners.emplace(std::lround(p.x * 1e4f), std::lround(p.y * 1e4f)).second)
+                  sum = sum + p.xy();
+            const vec2 middle = sum / static_cast<float>(corners.size());
+            depths.emplace_back(
+                view.turn_vector({middle.x * cell.x, middle.y * cell.y}).y, static_cast<uint8_t>(depths.size()));
+          }
+          std::stable_sort(
+              depths.begin(), depths.end(), [](const auto& a, const auto& b) { return a.first < b.first - 1e-3f; });
+          std::vector<uint8_t> expected;
+          for (const auto& [depth, part] : depths)
+            expected.push_back(part);
+          EXPECT_EQ(s.parts_order(view.heading, cell), expected)
+              << info.name << " turned " << (v & 3) << " heading " << h << " cell " << cell.x << "x" << cell.y;
+        }
+    }
 }
 
 TEST(BlockShape, PacksAndUnpacks) {

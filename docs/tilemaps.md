@@ -592,8 +592,10 @@ Other methods: `get_tile`, `set_tiles`, `erase`, `fill`, `stamp_at`,
 `cell_to_world`, `bounds`. Painting at run time changes collision on the
 next physics step; navigation needs a re-bake. `get_block(x, y, level)` returns a
 block's shape, color, turns and collision. Over MCP, `paint_tiles` and
-`paint_blocks` paint a rectangle or cell list in one undoable step
-([mcp.md](mcp.md)).
+`paint_blocks` paint a rectangle or cell list in one undoable step, `get_tilemap` and
+`get_tilemap_cells` read a map, and `paint_block_faces` paints the sides of existing
+blocks by color, shape or area, so an agent can add the detail to a level built from
+plain blocks ([mcp.md](mcp.md)).
 
 ## Tileset definition
 

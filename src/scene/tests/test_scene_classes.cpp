@@ -776,6 +776,11 @@ TEST_F(SceneClassesTest, FaceTurnsToTheNearestDirection) {
   EXPECT_EQ(pose->facing(), genie::facing::north_west);
   (*pose)["facing"_key] = "SouthWest"_key; // a raw write
   EXPECT_EQ(pose->facing(), genie::facing::south_west);
+  for (int i = 0; i < genie::kDirectionSlots; ++i) {
+    pose->set_facing(static_cast<genie::facing>(i));
+    EXPECT_EQ(pose->facing(), static_cast<genie::facing>(i));
+  }
+  EXPECT_EQ((*pose)["facing"_key].as<bdg::bison::key_t>(), "SouthSouthWest"_key);
 }
 
 TEST_F(SceneClassesTest, WorldFacingAddsUpTheParents) {

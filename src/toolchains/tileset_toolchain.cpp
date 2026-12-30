@@ -2,6 +2,8 @@
 /// @file tileset_toolchain.cpp
 #include "src/toolchains/tileset_toolchain.hpp"
 
+#include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/atlas_naming.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
@@ -48,12 +50,12 @@ json read_json(const fs::path& path) {
   return j;
 }
 
-image_map scan_images(const fs::path& dir) {
+image_map scan_images(const fs::path& dir, const atlas_naming& naming) {
   std::map<std::string, std::vector<source_image>> by_base;
   for (const auto& entry : fs::directory_iterator(dir)) {
     if (!entry.is_regular_file())
       continue;
-    auto parsed = parse_atlas_image_name(entry.path().stem().string());
+    auto parsed = naming.parse(entry.path().stem().string());
     if (!parsed || parsed->channel != atlas_channel::Albedo)
       continue;
     source_image img;
@@ -423,7 +425,12 @@ bool tileset_toolchain::process(
       throw std::runtime_error("\"images\" source must be a directory: " + images->second.string());
     const json meta = read_json(input.meta_path);
     const json atlas_meta = read_json(atlas->second);
-    const json tileset = builder(meta, atlas_meta, scan_images(images->second)).build();
+    std::string atlas_error;
+    const auto atlas_source = parse_asset_meta(atlas->second, atlas_error);
+    if (!atlas_source)
+      throw std::runtime_error(atlas_error);
+    const atlas_naming naming{atlas_source->raw, atlas_source->output_name};
+    const json tileset = builder(meta, atlas_meta, scan_images(images->second, naming)).build();
     // The generated document is definition JSON; parsing it applies the
     // same normalization and validation as a hand-written source.
     tileset_definition def;

@@ -15,7 +15,8 @@ app runs both in one process over the in-memory transport. See
 
 **Scene and rendering.** Scenes hold layers of objects built from components.
 One deferred pipeline on `sdl3_gpu` and `sdl3_gl`: normal-mapped lights, soft
-2D shadows, [directional sprites](docs/perspective.md#directional-sprites),
+2D shadows, [directional sprites](docs/perspective.md#directional-sprites)
+(4, 8 or 16 sides, chosen by the view),
 index/y/axis sprite sorting, camera parallax, draw-call batching, text, sprite
 shaders and video textures. Walls and props can block light ([occlusion](docs/occlusion.md));
 [cull volumes](docs/cull_volumes.md) open a roof or show one room.

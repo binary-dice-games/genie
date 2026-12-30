@@ -12,6 +12,9 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/shown_image.hpp"
+
+#include <iterator>
 
 namespace bdg::genie {
 
@@ -33,8 +36,11 @@ vec2 read_or_coerce_vec2(field& f) {
 
 /// `"facing"`'s values, by facing; registered, so that scripts read names.
 const key_t kFacingKeys[] = {
-    "South"_rkey, "SouthEast"_rkey, "East"_rkey, "NorthEast"_rkey,
-    "North"_rkey, "NorthWest"_rkey, "West"_rkey, "SouthWest"_rkey};
+    "South"_rkey, "SouthSouthEast"_rkey, "SouthEast"_rkey, "EastSouthEast"_rkey,
+    "East"_rkey, "EastNorthEast"_rkey, "NorthEast"_rkey, "NorthNorthEast"_rkey,
+    "North"_rkey, "NorthNorthWest"_rkey, "NorthWest"_rkey, "WestNorthWest"_rkey,
+    "West"_rkey, "WestSouthWest"_rkey, "SouthWest"_rkey, "SouthSouthWest"_rkey};
+static_assert(std::size(kFacingKeys) == kDirectionSlots);
 
 } // namespace
 
@@ -109,7 +115,15 @@ void pose_component::set_facing(genie::facing value) {
 
 void pose_component::face(float x, float y) {
   const genie::facing current = facing();
-  if (const genie::facing nearest = nearest_facing({x, y}, current); nearest != current)
+  genie::facing nearest = nearest_facing({x, y}, current, 16);
+  // Art of up to eight directions would show those between one side too long,
+  // so they are kept for art that has them.
+  if (static_cast<int>(nearest) % 2 != 0) {
+    const object* owner = owner_object();
+    if (!owner || directions_shown(*owner) < 16)
+      nearest = nearest_facing({x, y}, current, 8);
+  }
+  if (nearest != current)
     set_facing(nearest);
 }
 
@@ -199,8 +213,10 @@ void register_pose_component() {
           attr<Description>("Where the object looks, relative to its parent: South is world +y, East +x. A sprite "
                             "that names a direction set (images ending in -down, -right, ...) shows the side each "
                             "view sees (spec/64_directional_sprites). Does not depend on Rotation."),
-          attr<Enum>(Enum::table{{"South", 0}, {"SouthEast", 1}, {"East", 2}, {"NorthEast", 3}, {"North", 4},
-              {"NorthWest", 5}, {"West", 6}, {"SouthWest", 7}}),
+          attr<Enum>(Enum::table{{"South", 0}, {"SouthSouthEast", 1}, {"SouthEast", 2}, {"EastSouthEast", 3},
+              {"East", 4}, {"EastNorthEast", 5}, {"NorthEast", 6}, {"NorthNorthEast", 7}, {"North", 8},
+              {"NorthNorthWest", 9}, {"NorthWest", 10}, {"WestNorthWest", 11}, {"West", 12}, {"WestSouthWest", 13},
+              {"SouthWest", 14}, {"SouthSouthWest", 15}}),
           attr<Category>("Transform"),
           attr<Order>(3)});
   proto->addField(
@@ -252,8 +268,8 @@ void register_pose_component() {
           attr<DisplayName>("face"),
           attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Look along a world vector (the parent's space for a child): sets \"facing\" to the "
-                            "nearest of the eight directions, or keeps it for a zero vector. Params: \"x\", "
-                            "\"y\" (float).")});
+                            "nearest of eight directions, or of sixteen when the object's art has them, or keeps "
+                            "it for a zero vector. Params: \"x\", \"y\" (float).")});
   proto->addMethod(
       "set_rotation"_rkey,
       method{

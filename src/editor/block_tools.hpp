@@ -35,11 +35,28 @@ block_ref placed_block(
 
 /// @brief Whether something the Blocks mode edits is at @p cell on @p level:
 ///        a block, a wall or a ramp.
-bool has_block(const tilemap_component& map, tile_coord cell, int32_t level);
+bool has_block(const tilemap_component& map, tile_coord cell, int32_t level,
+    const tilemap_component::page_ref& page = std::nullopt);
 
 /// @brief The block at @p cell on @p level as the Blocks mode names it: a
 ///        painted ramp is the Ramp shape, turned the way it rises.
-block_ref shown_block(const tilemap_component& map, tile_coord cell, int32_t level);
+block_ref shown_block(const tilemap_component& map, tile_coord cell, int32_t level,
+    const tilemap_component::page_ref& page = std::nullopt);
+
+/// @brief A side of a block that takes a tile (DESIGN 3.1).
+struct block_slot {
+  tile_face side = tile_face::floor; ///< `floor` for the top.
+  face_ref at;                       ///< Where the map stores its tile.
+  int32_t tile = 0;                  ///< 0 if unpainted.
+  /// Nothing of it is seen: a block beside or above fills the side it lies on,
+  /// or (the top) a ramp stands there, which a tile would replace.
+  bool covered = false;
+};
+
+/// @brief The slots the block at @p cell on @p level shows, top first; empty
+///        if there is no block.
+std::vector<block_slot> block_slots(const tilemap_component& map, tile_coord cell, int32_t level,
+    const tilemap_component::page_ref& page = std::nullopt);
 
 /// @brief Whether a quarter turn changes how shape @p id stands: not for thin
 ///        walls, a cube, a cylinder or a Card.
