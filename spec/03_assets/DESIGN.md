@@ -259,9 +259,9 @@ same-named, same-shaped values from the previous shader:
   texture-path `std::string` field per declared texture slot (a scene field
   never holds an asset pointer, spec/04), tagged `attr<ShaderTexture>()`.
 
-`resolved_shader()` uses `find()` (load the shader first; the editor's
-Shader slot and the scene loader's dependency preload do) and rebuilds once
-the shader is `loaded`; while a shader is unknown or loading the saved
+`resolved_shader()` uses `load()`, so a sprite that names a shader gets it
+loaded on first use, and rebuilds once the shader is `loaded`; while a shader
+is loading or failed to, the sprite is drawn with the built-in one and the saved
 values stay untouched, so a scene loads its authored values intact. See
 spec/42_sprite_surface/DESIGN.md section 3.1, and
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md) for how these fields become

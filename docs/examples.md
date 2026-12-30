@@ -277,7 +277,7 @@ built-in shader, and the bake says so.
 
 Assign the shader with `sprite_component::set_shader_name()` (scripts:
 `sprite.shader_name = "shaders/tint.shader"`; in the editor, drop its tile on
-the sprite's Shader slot). The sprite's `"shader_params"` and
+the sprite's Shader slot). It is loaded when the sprite is first drawn. The sprite's `"shader_params"` and
 `"shader_textures"` then follow the shader's declarations.
 
 The shader's tile in the Assets panel shows it on a sprite of a built-in scene;

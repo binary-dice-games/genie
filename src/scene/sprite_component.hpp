@@ -284,13 +284,13 @@ class sprite_component : public component {
   std::string current_atlas_path() const;
 
   /**
-   * @brief The `"shader_name"` shader, found through @p manager (it is
-   *        loaded by whoever assigns it), rebuilding `"shader_params"`/
+   * @brief The `"shader_name"` shader, loaded through @p manager on first
+   *        use as `atlas()` is, rebuilding `"shader_params"`/
    *        `"shader_textures"` (`rebuild_shader_bindings()`) whenever the
    *        resolved shader or its loading state changed since they were last
    *        built. Values of same-named slots carry over.
-   * @return The shader, or `nullptr` for the built-in one (empty or not yet
-   *         known name).
+   * @return The shader, which may still be loading or have failed to, or
+   *         `nullptr` for the built-in one (empty or invalid name).
    */
   shader_asset* resolved_shader(asset_manager& manager);
 

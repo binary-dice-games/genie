@@ -399,7 +399,11 @@ shader_asset* sprite_component::resolved_shader(asset_manager& manager) {
     x.shader.reset();
     x.shader_name.clear();
   } else if (!x.shader || x.shader_name != name) {
-    x.shader = std::dynamic_pointer_cast<shader_asset>(manager.find(name, "ShaderAsset"_key));
+    try {
+      x.shader = std::dynamic_pointer_cast<shader_asset>(manager.load(name, "ShaderAsset"_key));
+    } catch (const std::runtime_error&) {
+      x.shader.reset(); // sandbox-escaping path
+    }
     x.shader_name = x.shader ? name : std::string{};
   }
   shader_asset* shader = x.shader.get();
