@@ -174,7 +174,8 @@ bool runs_on(const shader_asset& shader, const deferred_capable_renderer& gpu) {
 }
 
 std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, const dynamic& surface, float time,
-    float camera_x, float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light) {
+    float camera_x, float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light,
+    const rect& image_uv) {
   std::vector<uint8_t> buf(geometry_uniform_buffer_size(shader), 0);
   size_t offset = 0;
   for (size_t i = 0; i < shader.param_count(); ++i) {
@@ -216,6 +217,9 @@ std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, const dynamic&
       case ShaderParamUsage::PrimaryLightIntensity:
         if (primary_light)
           value[0] = primary_light->intensity;
+        break;
+      case ShaderParamUsage::ImageRect:
+        value = {image_uv.min.x, image_uv.min.y, image_uv.max.x, image_uv.max.y};
         break;
       case ShaderParamUsage::Custom:
       default: {

@@ -193,6 +193,7 @@ void register_shader_param_desc() {
               {"PrimaryLightPosition", static_cast<int32_t>(ShaderParamUsage::PrimaryLightPosition)},
               {"PrimaryLightColor", static_cast<int32_t>(ShaderParamUsage::PrimaryLightColor)},
               {"PrimaryLightIntensity", static_cast<int32_t>(ShaderParamUsage::PrimaryLightIntensity)},
+              {"ImageRect", static_cast<int32_t>(ShaderParamUsage::ImageRect)},
           })});
   // Optional editor metadata (spec/34_post_processing/DESIGN.md section 5.2):
   // only changes the Inspector widget; the uniform is always 1-4 floats.

@@ -67,6 +67,7 @@ enum class ShaderParamUsage : int32_t {
   PrimaryLightPosition = 4,
   PrimaryLightColor = 5,
   PrimaryLightIntensity = 6,
+  ImageRect = 7, ///< The sprite's image on its atlas page: min u, min v, max u, max v.
 };
 
 /**

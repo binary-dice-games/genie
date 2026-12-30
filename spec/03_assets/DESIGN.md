@@ -225,7 +225,7 @@ complete shader of the older form (starts with `#version`) has no GLSL file, and
   `"default_value"` (`vector<float>`), `"usage"` (`Custom` — authored on the
   mesh — or a computed-per-frame value: `Time`/`CameraPosition`/
   `ViewportSize`/`PrimaryLightPosition`/`PrimaryLightColor`/
-  `PrimaryLightIntensity`, for which no mesh field is synthesized), and
+  `PrimaryLightIntensity`/`ImageRect` (the image's rect on its atlas page), for which no mesh field is synthesized), and
   optional editor metadata shared with post effects: `"display_name"`,
   `"description"`, `"min"`/`"max"`, `"kind"` (Inspector widget) and
   `"options"` (`|`-separated enum labels).

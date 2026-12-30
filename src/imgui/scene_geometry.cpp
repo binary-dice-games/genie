@@ -135,7 +135,7 @@ class scene_walk {
   void add_walls(const std::vector<mesh_cell_ref>& cells, size_t& ci, tilemap_component& map, const view_2d& lv);
   void add_sprite(const mesh_cell_ref& cell, const view_2d& lv);
   sprite_program custom_program(
-      shader_asset& shader, const sprite_component& sprite, ImTextureID albedo, ImTextureID normal);
+      shader_asset& shader, const sprite_component& sprite, const resolved_surface_image& image);
   void receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
       const rect& uv, ImTextureID albedo);
   float object_alpha(const object& obj);
@@ -733,7 +733,7 @@ void scene_walk::add_whole_map(object& obj, tilemap_component& map, const view_2
 /// pipeline when the shader fails or has no form for this backend: the
 /// built-in one then draws the sprite.
 sprite_program scene_walk::custom_program(
-    shader_asset& shader, const sprite_component& sprite, ImTextureID albedo, ImTextureID normal) {
+    shader_asset& shader, const sprite_component& sprite, const resolved_surface_image& image) {
   sprite_program program;
   std::string error;
   if (runs_on(shader, f_.gpu)) {
@@ -747,9 +747,9 @@ sprite_program scene_walk::custom_program(
   }
   if (program.pipeline) {
     program_textures_ =
-        build_geometry_textures(r_, shader, sprite, am_, s_, albedo, normal, white_);
+        build_geometry_textures(r_, shader, sprite, am_, s_, image.albedo, image.normal ? image.normal : flat_normal_, white_);
     program_uniforms_ = pack_geometry_uniforms(shader, sprite, f_.time(), f_.view.camera.x, f_.view.camera.y,
-        float(f_.rw), float(f_.rh), f_.lights.primary());
+        float(f_.rw), float(f_.rh), f_.lights.primary(), image.uv);
     program.textures = program_textures_;
     program.uniforms = program_uniforms_;
   }
@@ -793,7 +793,7 @@ void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
   sprite_program program;
   if (surface.custom_shader)
     if (shader_asset* shader = surface.sprite->resolved_shader(am_))
-      program = custom_program(*shader, *surface.sprite, image.albedo, image.normal ? image.normal : flat_normal_);
+      program = custom_program(*shader, *surface.sprite, image);
   const quad_material material{image.albedo, image.normal, program.pipeline ? &program : nullptr};
 
   // The piece's corners and image UVs (sprite_component::cell_piece(): a

@@ -22,7 +22,7 @@ constexpr format kShaderFormat{{'G', 'S', 'H', 'D'}, kShaderFormatVersion, "shad
 
 const std::vector<std::string>& shader_param_usages() {
   static const std::vector<std::string> names{"Custom", "Time", "CameraPosition", "ViewportSize",
-      "PrimaryLightPosition", "PrimaryLightColor", "PrimaryLightIntensity"};
+      "PrimaryLightPosition", "PrimaryLightColor", "PrimaryLightIntensity", "ImageRect"};
   return names;
 }
 

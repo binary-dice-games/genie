@@ -263,8 +263,11 @@ numbers in errors.
   `genie_sprite_normal(uv)`, `genie_luma`, `genie_hash`, `genie_noise`.
 - **Parameters**, by name. `usage: "Custom"` is set on each sprite in the
   Inspector; any other (`Time`, `CameraPosition`, `ViewportSize`,
-  `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`) is
-  filled in every frame.
+  `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`,
+  `ImageRect`) is filled in every frame.
+- **The place within the image**, 0 to 1: declare `{"name": "image",
+  "component_count": 4, "usage": "ImageRect"}` and write
+  `vec2 p = (v_uv - image.xy) / (image.zw - image.xy);`.
 - **Textures**, by name: a texture path on each sprite. The image itself is
   always there as `albedo_tex` and `normal_tex`.
 
