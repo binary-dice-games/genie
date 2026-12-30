@@ -61,7 +61,7 @@ body. A component holding no handle also has nothing for a duplicated clone
 id to corrupt.
 
 **Commands, not direct calls.** `set_linear_velocity(x, y)`/
-`apply_linear_impulse(x, y)` only write plain fields
+`apply_linear_impulse(x, y)`/`teleport(x, y)` only write plain fields
 (`vec2 pending_velocity` + `"velocity_request_id"`, `vec2 pending_impulse` +
 `"impulse_request_id"` — each a single vector field, per the root
 DESIGN.md's vector-field decision, not separate `*_x`/`*_y` fields) and bump

@@ -1782,6 +1782,26 @@ TEST_F(BallTest, LinearFrictionTakesTheSameSpeedEachSecondAndStops) {
   EXPECT_NEAR(std::hypot(ball.at().x, ball.at().y), 100.0f, 1.0f); // v * v / (2 * friction)
 }
 
+TEST_F(BallTest, TeleportMovesAMovingAndASleepingBody) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  add_wall(10.0f);
+  step(1);
+  ball.rb->set_linear_velocity(6.0f, 0.0f);
+  step(1);
+  ball.rb->teleport(50.0f, 20.0f); // to the other side of the wall
+  step(1);
+  EXPECT_NEAR(ball.at().x, 50.1f, 0.01f);
+  EXPECT_NEAR(ball.at().y, 20.0f, 0.01f);
+  EXPECT_NEAR(ball.velocity().x, 6.0f, 0.01f);
+
+  ball.rb->set_linear_velocity(0.0f, 0.0f);
+  step(120); // asleep
+  ball.rb->teleport(-20.0f, 5.0f);
+  step(120);
+  EXPECT_FLOAT_EQ(ball.at().x, -20.0f);
+  EXPECT_FLOAT_EQ(ball.at().y, 5.0f);
+}
+
 TEST_F(BallTest, CircleCastStopsWhereTheCirclesTouch) {
   auto target = add_ball("Target", 0.0f, 0.0f);
   add_wall(40.0f);

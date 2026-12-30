@@ -224,6 +224,7 @@ struct tracked_body {
   bool remote = false; ///< kinematic replica of another app's body (spec/39_networking)
   std::int32_t last_velocity_request_id = 0;
   std::int32_t last_impulse_request_id = 0;
+  std::int32_t last_position_request_id = 0;
   /// The material and damping fields `resync_body()` last applied: a
   /// setter runs only when its field changed
   /// (spec/59_main_loop_performance/DESIGN.md section 4.3).
@@ -589,6 +590,7 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // (bumped after creation) triggers resync_body()'s apply-once branch.
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
+  tb.last_position_request_id = rb.position_request_id();
   if (rb.get_as<key_t>("shape"_key, "Box"_key) == "Sprite"_key)
     tb.shape_facing = obj.world_facing();
   state.bodies.emplace(obj_id, tb);
@@ -776,6 +778,23 @@ void write_back(world_state& state, tracked_body& tb) {
   ++state.bodies_written;
 }
 
+/// @brief Applies a new `teleport()` request: moves the body and its pose.
+void apply_teleport(world_state& state, tracked_body& tb, rigidbody_component& rb) {
+  const std::int32_t request = rb.position_request_id();
+  if (request == tb.last_position_request_id)
+    return;
+  tb.last_position_request_id = request;
+  const vec2 to = rb.pending_position();
+  b2Body_SetTransform(tb.body, {to.x, to.y}, b2Body_GetRotation(tb.body));
+  if (tb.type != b2_staticBody)
+    b2Body_SetAwake(tb.body, true);
+  // Built again, at the new place, by sync_companions().
+  if (b2Body_IsValid(tb.companion))
+    b2DestroyBody(tb.companion);
+  tb.companion = b2_nullBodyId;
+  write_back(state, tb);
+}
+
 /// @brief Takes `"linear_friction"` off every moving `Dynamic` body's speed,
 ///        for a step of @p dt.
 void apply_linear_friction(world_state& state, float dt) {
@@ -887,6 +906,8 @@ void sync_pre_step(scene& sc, world_state& state) {
         tb.seen_pass = pass;
         tb.obj = &obj;
         tb.rb = &rb;
+        if (!tb.remote)
+          apply_teleport(state, tb, rb);
         resync_facing(state, tb, obj, rb);
         drive_remote_body(state, tb, obj, rb);
         // Only moving bodies are written back after a step
@@ -955,8 +976,10 @@ void sync_step(world_state& state) {
   for (auto& [id, tb] : state.bodies) {
     if (!tb.obj || !tb.rb)
       continue;
-    if (!tb.remote)
+    if (!tb.remote) {
       resync_body(tb, *tb.rb);
+      apply_teleport(state, tb, *tb.rb);
+    }
     resync_facing(state, tb, *tb.obj, *tb.rb);
     drive_remote_body(state, tb, *tb.obj, *tb.rb);
   }

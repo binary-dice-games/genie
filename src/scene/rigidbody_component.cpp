@@ -23,6 +23,11 @@ void rigidbody_component::apply_linear_impulse(float x, float y) {
   *ensured_field(*this, impulse_request_id_field_, "impulse_request_id"_key) = impulse_request_id() + 1;
 }
 
+void rigidbody_component::teleport(float x, float y) {
+  vec2_field_view(*ensured_field(*this, pending_position_field_, "pending_position"_key)) = vec2{x, y};
+  *ensured_field(*this, position_request_id_field_, "position_request_id"_key) = position_request_id() + 1;
+}
+
 void rigidbody_component::observe_velocity(float x, float y) {
   vec2_field_view(*ensured_field(*this, velocity_field_, "velocity"_key)) = vec2{x, y};
 }
@@ -37,6 +42,10 @@ vec2 rigidbody_component::pending_velocity() const {
 
 vec2 rigidbody_component::pending_impulse() const {
   return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_impulse_field_, "pending_impulse"_key)));
+}
+
+vec2 rigidbody_component::pending_position() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_position_field_, "pending_position"_key)));
 }
 
 void register_rigidbody_component() {
@@ -197,6 +206,31 @@ void register_rigidbody_component() {
           attr<Description>("Bumped by every apply_linear_impulse() call -- lets physics_manager "
                             "detect a new command since it last looked."),
           attr<Category>("Runtime"), attr<Order>(17)});
+  proto->addField(
+      "pending_position"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Pending Position"),
+          attr<Description>("Set by teleport(); consumed by physics_manager's next step."),
+          attr<Category>("Runtime"), attr<Order>(18)});
+  proto->addField(
+      "position_request_id"_rkey,
+      field{
+          std::int32_t{0},
+          attr<DisplayName>("Position Request ID"),
+          attr<Description>("Bumped by every teleport() call -- lets physics_manager detect a new command "
+                            "since it last looked."),
+          attr<Category>("Runtime"), attr<Order>(19)});
+  proto->addMethod(
+      "teleport"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<rigidbody_component&>(self).teleport(p.as<float>("x"_key), p.as<float>("y"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("teleport"),
+          attr<Description>("Put the body at a world position on the next physics step, keeping its velocity. "
+                            "Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
       "set_linear_velocity"_rkey,
       method{

@@ -366,6 +366,8 @@ Use the component's methods, applied at the next physics step:
 | `self.object.rigidbody` | Effect |
 |---|---|
 | `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
+| `.teleport(x, y)` | Put it somewhere else, with the same velocity. Nothing in between is touched. |
+
 Fields that make small, fast things such as balls behave:
 
 - **`linear_friction`**: speed lost each second, the same at any speed, until the
