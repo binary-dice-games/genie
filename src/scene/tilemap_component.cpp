@@ -27,6 +27,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -85,6 +86,8 @@ const char* tile_face_name(tile_face face) {
     return "ramp_north";
   case tile_face::ramp_east:
     return "ramp_east";
+  case tile_face::block:
+    return "block";
   default:
     return "floor";
   }
@@ -665,8 +668,95 @@ std::vector<int32_t> tilemap_component::set_tiles(
       if (!cleared.empty())
         set_tiles(cleared, std::vector<int32_t>(cleared.size(), 0), name, there);
     }
+    // A Ramp's block goes with its ramp (spec/71_block_shapes 3.5).
+    std::vector<tile_coord> ramps;
+    if (const page_state* blocks = surfaces(name); blocks && !blocks->block_levels.empty())
+      for (size_t i = 0; i < n; ++i)
+        if (const block_ref b = unpack_block(get_tile(cells[i], name, {tile_face::block, at.level}));
+            b.shape == ramp_shape_id() && (ramp_face_of(b.turns) == at.face) == (ids[i] == 0))
+          ramps.push_back(cells[i]);
+    if (!ramps.empty())
+      set_tiles(ramps, std::vector<int32_t>(ramps.size(), 0), name, {tile_face::block, at.level});
   }
   return previous;
+}
+
+// ── Blocks (spec/71_block_shapes) ────────────────────────────────────────────
+
+block_ref tilemap_component::block_at(tile_coord c, int32_t level, const page_ref& page) const {
+  const block_ref b = unpack_block(get_tile(c, page, {tile_face::block, level}));
+  if (b.shape == ramp_shape_id() && !get_tile(c, page, {ramp_face_of(b.turns), level}))
+    return {};
+  return b;
+}
+
+uint8_t tilemap_component::thin_wall_sides(tile_coord c, int32_t level, const page_ref& page) const {
+  const block_ref b = block_at(c, level, page);
+  if (!b.thin())
+    return 0;
+  auto sides = static_cast<uint8_t>(b.shape);
+  for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    if (get_tile(c, page, {side, level}) & kTileIdMask)
+      sides |= block_side_bit(side);
+  return sides;
+}
+
+void tilemap_component::set_blocks(
+    const std::vector<tile_coord>& cells, int32_t level, const block_ref& block, const page_ref& page) {
+  if (!takes_structure()) {
+    log_warning(kLogScene, "tilemap: this map takes no blocks (subdivided or a tile sprite)");
+    return;
+  }
+  const bool ramp = block.shape == ramp_shape_id();
+  const tile_face slope = ramp ? ramp_face_of(block.turns) : tile_face::floor;
+  // The ramp tiles first: writing one drops a ramp block turned another way.
+  std::map<tile_face, std::vector<tile_coord>> gone;
+  std::vector<int32_t> slopes;
+  for (tile_coord c : cells) {
+    const tile_face there = ramp_at(c, level, page);
+    if (ramp) {
+      const int32_t tile = is_ramp(there) ? get_tile(c, page, {there, level}) : 0;
+      slopes.push_back(tile ? tile : kSolidRampTile);
+    } else if (is_ramp(there)) {
+      gone[there].push_back(c);
+    }
+  }
+  if (ramp)
+    set_tiles(cells, slopes, page, {slope, level});
+  for (const auto& [face, at] : gone)
+    set_tiles(at, std::vector<int32_t>(at.size(), 0), page, {face, level});
+  set_tiles(cells, std::vector<int32_t>(cells.size(), pack_block(block)), page, {tile_face::block, level});
+}
+
+float tilemap_component::block_height_at(vec2 world, int32_t level) const {
+  const tileset_asset* ts = cached_tileset();
+  const vec2 size = grid(ts).cell_size();
+  const vec2 local = inverse_transform(world_transform(ts)).apply(world);
+  const vec2 at{local.x / size.x, local.y / size.y};
+  const tile_coord c{static_cast<int32_t>(std::floor(at.x)), static_cast<int32_t>(std::floor(at.y))};
+  float height = floor_height_at(at, level).value_or(static_cast<float>(level));
+  if (const block_ref b = block_at(c, level); !b.thin() && b.shape != ramp_shape_id())
+    height = static_cast<float>(level) +
+        shape_of(b).height_at({at.x - static_cast<float>(c.x), at.y - static_cast<float>(c.y)}).value_or(0.0f);
+  return (owner() ? placed_height(*owner()) : 0.0f) + height * level_unit();
+}
+
+std::vector<color3> tilemap_component::block_colors() const {
+  const field* f = cached_field(*this, block_colors_field_, "block_colors"_key);
+  if (!f || !f->is<std::vector<float>>() || f->as<std::vector<float>>().size() < 3)
+    return default_block_colors();
+  const auto& v = f->as<std::vector<float>>();
+  std::vector<color3> out;
+  for (size_t i = 0; i + 2 < v.size() && out.size() + 1 < static_cast<size_t>(kBlockColors); i += 3)
+    out.push_back({v[i], v[i + 1], v[i + 2]});
+  return out;
+}
+
+void tilemap_component::set_block_colors(const std::vector<color3>& colors) {
+  std::vector<float> v;
+  for (const color3& c : colors)
+    v.insert(v.end(), {c.r, c.g, c.b});
+  *ensured_field(*this, block_colors_field_, "block_colors"_key) = v;
 }
 
 tile_face tilemap_component::ramp_at(tile_coord c, int32_t level, const page_ref& page) const {
@@ -762,21 +852,43 @@ const int32_t* tilemap_component::chunk_tiles(tile_coord chunk, face_ref at, con
   return values ? values->data() + header_of(*values) : nullptr;
 }
 
-std::vector<face_ref> tilemap_component::faces(const page_ref& page) const {
-  page_state* state = ensure_index(resolve(page));
-  if (!state)
-    return {};
-  if (!state->faces_valid) {
+const tilemap_component::page_state* tilemap_component::surfaces(const std::string& page) const {
+  page_state* state = ensure_index(page);
+  if (state && !state->faces_valid) {
     // The index is ordered by chunk first: collect its distinct surfaces.
     std::set<std::pair<int32_t, int32_t>> found;
     for (const auto& [key, slot] : state->index)
       found.insert({key[2], key[3]});
     state->faces.clear();
+    state->block_levels.clear();
     for (const auto& [face, level] : found)
-      state->faces.push_back({static_cast<tile_face>(face), level});
+      if (face == static_cast<int32_t>(tile_face::block))
+        state->block_levels.push_back(level);
+      else
+        state->faces.push_back({static_cast<tile_face>(face), level});
     state->faces_valid = true;
   }
-  return state->faces;
+  return state;
+}
+
+std::vector<face_ref> tilemap_component::faces(const page_ref& page) const {
+  const page_state* state = surfaces(resolve(page));
+  return state ? state->faces : std::vector<face_ref>{};
+}
+
+std::vector<int32_t> tilemap_component::block_levels(const page_ref& page) const {
+  const page_state* state = surfaces(resolve(page));
+  return state ? state->block_levels : std::vector<int32_t>{};
+}
+
+std::vector<face_ref> tilemap_component::filled(const page_ref& page) const {
+  const page_state* state = surfaces(resolve(page));
+  if (!state)
+    return {};
+  std::vector<face_ref> out = state->faces;
+  for (const int32_t level : state->block_levels)
+    out.push_back({tile_face::block, level});
+  return out;
 }
 
 uint64_t tilemap_component::chunk_revision(tile_coord chunk, face_ref at) const {
@@ -1535,6 +1647,15 @@ void register_tilemap_component() {
           attr<Category>("Walls"),
           attr<Order>(41)});
   proto->addField(
+      "block_colors"_rkey,
+      field{
+          std::vector<float>{},
+          attr<DisplayName>("Block Colors"),
+          attr<Description>("Colors of the map's blocks, [r, g, b, ...] for colors 1, 2, ... (up to 63). Empty uses "
+                            "the default set of 16."),
+          attr<Category>("Tiles"), attr<Order>(3),
+          attr<Hidden>()});
+  proto->addField(
       "shadow_height"_rkey,
       field{
           float{0.0f},
@@ -1569,6 +1690,10 @@ void register_tilemap_component() {
       {"cell_to_world", {"x:int", "y:int"}},
       {"tile_property", {"x:int", "y:int", "name:str"}},
       {"bounds", {"page:str", "face:str", "level:int"}},
+      {"get_block", {"x:int", "y:int", "level:int", "page:str"}},
+      {"set_blocks", {"cells", "shape:str", "color:int", "turns:int", "level:int", "flipped:bool", "collision:str",
+                         "sides:str", "page:str"}},
+      {"block_height", {"x:float", "y:float", "level:int"}},
       {"invalidate", {}},
   };
   auto method_of = [&](const char* name, method_fn fn, const char* description) {
@@ -1606,6 +1731,72 @@ void register_tilemap_component() {
       "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]) of {page} (default: the active one). Returns "
       "\"previous\" ids. Also takes {face} and {level} on a map of whole scene cells (walls, ramps and "
       "upper levels; subdivided maps take level-0 floors only).");
+  method_of(
+      "get_block",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        const tilemap_component& map = self_of(self);
+        const tile_coord c = coord_param(p);
+        const int32_t level = p.get_as<int32_t>("level"_key, 0);
+        const block_ref b = map.block_at(c, level, page_param(p));
+        const uint8_t walls = map.thin_wall_sides(c, level, page_param(p));
+        dynamic r;
+        r["shape"_key] = std::string{b.thin() && !walls ? "" : block_shape_name(b.shape)};
+        r["turns"_key] = static_cast<int32_t>(b.turns);
+        r["flipped"_key] = b.flipped;
+        r["collision"_key] = std::string{block_collision_name(b.collision)};
+        r["color"_key] = static_cast<int32_t>(b.color);
+        std::string sides;
+        for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+          if (walls & block_side_bit(side))
+            sides += (sides.empty() ? "" : " ") + std::string{tile_face_name(side)};
+        r["sides"_key] = sides;
+        return r;
+      },
+      "The block at {x, y} of {level} (spec/71_block_shapes): \"shape\" (\"\" for none, \"thin_wall\", \"cube\", "
+      "\"wedge\", ...), \"color\" (0 = none), \"turns\", \"flipped\", \"collision\" and a thin wall's \"sides\" (\"south west\").");
+  method_of(
+      "set_blocks",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        const std::string name = p.get_as<std::string>("shape"_key, "cube");
+        const auto shape = name.empty() ? std::optional<uint16_t>{0} : parse_block_shape(name);
+        if (!shape)
+          throw std::runtime_error("genie::tilemap_component: unknown block shape \"" + name + "\"");
+        block_ref b;
+        if (!name.empty()) {
+          b = {*shape, static_cast<uint8_t>(p.get_as<int32_t>("turns"_key, 0) & 3), p.get_as<bool>("flipped"_key, false),
+              block_collision::standard, static_cast<uint8_t>(std::clamp(p.get_as<int32_t>("color"_key, 1), 0, 63))};
+          const std::string mode = p.get_as<std::string>("collision"_key, "standard");
+          const auto collision = parse_block_collision(mode);
+          if (!collision)
+            throw std::runtime_error("genie::tilemap_component: unknown block collision \"" + mode + "\"");
+          b.collision = *collision;
+          if (b.thin()) {
+            b.turns = 0;
+            b.flipped = false;
+            std::istringstream sides(p.get_as<std::string>("sides"_key, "south west north east"));
+            for (std::string side; sides >> side;)
+              if (const auto face = parse_tile_face(side))
+                b.shape |= block_side_bit(*face);
+          }
+        }
+        self_of(self).set_blocks(unpack_cells(ints_param(p, "cells"_key)), p.get_as<int32_t>("level"_key, 0), b,
+            page_param(p));
+        return {};
+      },
+      "Fill {cells} (flat [x0, y0, ...]) of {level} with the block {shape} (\"cube\", \"wedge\", \"stairs\", "
+      "\"cylinder\", ...; \"\" removes blocks) in {color} (1..63 of the map's palette, 0 = only tiles), turned "
+      "{turns} quarters to the right. Also {flipped}, {collision} (standard, solid, from_tiles, none) and, for "
+      "\"thin_wall\", its {sides} (\"south west\").");
+  method_of(
+      "block_height",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        dynamic r;
+        r["height"_key] = self_of(self).block_height_at(
+            {p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)}, p.get_as<int32_t>("level"_key, 0));
+        return r;
+      },
+      "World height of the surface at world point {x, y} on {level}: the top of the block or ramp there, else the "
+      "level's floor. Returns \"height\".");
   method_of(
       "set_page",
       [](dynamic& self, const dynamic& p) -> dynamic {

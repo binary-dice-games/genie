@@ -520,8 +520,10 @@ void render_ramp_arrows(scene& sc, const view_2d& base, const slice_cut* cut) {
       face_view ramps;
       ramps.faces = kRampFaces;
       for (const wall_draw& w : visible_walls(map, chunks, 0.0, ramps)) {
+        if (w.shape)
+          continue;
         if (cut && cut->hides() && map.cached_tileset() &&
-            face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+            face_sliced_out(*cut, map, map.cached_tileset(), w.cell, w.at))
           continue;
         vec2 corner[4];
         for (int i = 0; i < 4; ++i) {
@@ -565,15 +567,17 @@ void render_side_walls(scene& sc, const view_2d& base, const slice_cut* cut) {
       const view_2d view = object_view(base, obj);
       const bool side = view.pitch == view_pitch::side;
       std::vector<tile_coord> chunks;
-      for (const face_ref& at : map.faces())
+      for (const face_ref& at : map.filled())
         for (tile_coord c : map.chunk_coords(std::nullopt, at))
           if (std::find(chunks.begin(), chunks.end(), c) == chunks.end())
             chunks.push_back(c);
       for (const wall_draw& w : visible_walls(map, chunks, 0.0)) {
         if (cut && cut->hides() && map.cached_tileset() &&
-            face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+            face_sliced_out(*cut, map, map.cached_tileset(), w.cell, w.at))
           continue;
         const vec2 a = view.turn(w.left), b = view.turn(w.right);
+        if (w.shape) // seen as what it is
+          continue;
         if (w.flat() || std::abs(a.y - b.y) <= std::abs(a.x - b.x))
           continue;
         auto at = [&](vec2 ground, float height) {

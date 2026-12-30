@@ -11,6 +11,8 @@
 #include "src/math/rect.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/math/vec3.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/tilemap_component.hpp"
 
@@ -38,7 +40,7 @@ using face_set = uint16_t;
 constexpr face_set face_bit(tile_face face) {
   return static_cast<face_set>(1u << static_cast<int>(face));
 }
-inline constexpr face_set kAllFaces = 0x1FF;
+inline constexpr face_set kAllFaces = 0x3FF;
 /// @brief The four ramps (they show wherever the floor does).
 inline constexpr face_set kRampFaces = 0x1E0;
 
@@ -57,6 +59,9 @@ struct face_view {
   /// What the cull volumes leave of the map (spec/67_cull_volumes): faces of
   /// opacity 0 are left out. Null: everything.
   const map_cull* cull = nullptr;
+  /// The Blocks mode of the editor (spec/71_block_shapes 7): painted walls
+  /// come as thin walls with a thickness instead of as tiles.
+  bool solid = false;
 };
 
 /// @brief World AABB of chunk @p chunk of @p map, grown by the map's
@@ -191,10 +196,42 @@ struct wall_draw {
   std::array<vec2, 4> ground{};
   std::array<float, 4> heights{};
 
+  /// A block, or a thin wall with a color (spec/71_block_shapes DESIGN 4.1):
+  /// drawn by `block_quads()`, and the fields above but `cell` and `at` only
+  /// say where it is. `at.face` is `block`, or the side a thin wall is on.
+  const block_shape* shape = nullptr;
+  uint8_t color = 0;          ///< Of the map's palette, 0: unpainted slots do not show.
+  std::array<int32_t, 5> slots{-1, -1, -1, -1, -1}; ///< Atlas image by `tile_face` (floor: the top), -1 unpainted.
+  vec2 origin, size;          ///< The cell in world units.
+  float unit = 0.0f;          ///< World height of a level.
+  float low = 0.0f, high = 1.0f; ///< A ramp's slope, in levels above its own.
+  /// Sides (`block_shape::covers` bits) hidden behind a colored neighbour.
+  uint8_t hidden = 0;
+
   /// A floor or ramp, lying on the level's floor plane.
   bool flat() const { return is_floor_like(at.face); }
   bool ramp() const { return is_ramp(at.face); }
 };
+
+/// @brief One quad of a block to draw, in world units.
+struct block_quad {
+  std::array<vec2, 4> ground;    ///< Corners, clockwise seen from outside.
+  std::array<float, 4> heights;  ///< Above the ground.
+  std::array<vec2, 4> uv;        ///< On the slot's tile.
+  vec3 normal;                   ///< Outward; ground axes and up.
+  std::optional<tile_face> side; ///< The slot it shows; none: only color.
+  int32_t image = -1;            ///< The slot's atlas image, -1: the color.
+};
+
+/// @brief The quads of block @p w (`wall_draw::shape`), its parts from far to
+///        near looking @p heading. Quads with neither tile nor color are left
+///        out, as are those behind a neighbour unless @p all.
+std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all = false);
+
+/// @brief The block that filling @p cell with @p block would draw (the editor's
+///        preview), or nothing. Thin walls give one item per side.
+std::vector<wall_draw> block_preview(
+    const tilemap_component& map, tile_coord cell, int32_t level, const block_ref& block);
 
 /// @brief Whether map with walls @p map can be drawn: an orthogonal grid on an
 ///        unrotated, positively scaled object. Warns once otherwise.
@@ -232,7 +269,9 @@ struct wall_ref {
 
 /// @brief `wall_at()` for each of @p faces, in order, resolving the map's
 ///        geometry and tile images once.
-std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds);
+/// @param solid  `face_view::solid`.
+std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds,
+    bool solid = false);
 
 /// @brief What `volume_draw_order()` needs to know of a wall or an object, in
 ///        view space (`view_2d::turn_vector()` of world points).
@@ -249,6 +288,11 @@ struct volume_item {
   /// A ramp (`top` is set too): how far its high edge is above `z`, which is
   /// the height of its level.
   float rise = 0.0f;
+  // Read by `block_draw_order()` only:
+  float height = 0.0f;                ///< An object's height; 0: a level's.
+  tile_coord cell;                    ///< Of a wall, floor or block.
+  const block_shape* shape = nullptr; ///< What fills the cell; null: a floor.
+  float low = 0.0f, high = 1.0f;      ///< A ramp's slope, in levels above `z`.
 };
 
 /// @brief The cells of a map seen along their diagonals
@@ -257,6 +301,24 @@ struct volume_lattice {
   vec2 origin;                ///< View-space position of a grid corner.
   vec2 cell{32.0f, 32.0f};    ///< Cell size along the lattice axes (`view_2d::quarter_turn()`).
   float level_height = 32.0f; ///< World units per level.
+};
+
+/// @brief How a view looks, beyond its heading and camera, for the order of
+///        blocks.
+struct block_sight {
+  float perspective = 0.0f; ///< `view_2d::depth_slope()`.
+  bool side = false;        ///< A side view.
+};
+
+/// @brief The cells of a map that holds blocks (spec/71_block_shapes 4.2).
+struct block_grid {
+  vec2 origin;       ///< World position of cell (0, 0)'s corner.
+  vec2 cell{32.0f, 32.0f};
+  float unit = 32.0f; ///< World units per level.
+  view_heading heading = view_heading::north;
+  vec2 camera;        ///< In world coordinates.
+  std::optional<float> side_eye; ///< `volume_rows::side_eye`.
+  block_sight sight;
 };
 
 /// @brief The rows of a map with walls in view space.
@@ -271,11 +333,14 @@ struct volume_rows {
   /// fields are then unused.
   std::optional<volume_lattice> lattice;
   float level_height = 32.0f; ///< World units per level.
+  /// Set when the map holds blocks: `block_draw_order()` then decides.
+  std::optional<block_grid> blocks;
 };
 
 /// @brief The rows of @p map seen looking @p heading by a camera at @p camera
 ///        (world coordinates).
-volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera);
+volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera,
+    std::optional<float> side_eye = {}, block_sight sight = {});
 
 /// @brief Whether an eye at @p side_eye (`volume_rows::side_eye`; empty when
 ///        looking down) sees the ground hide what is under it.
@@ -287,7 +352,8 @@ inline bool ground_hides_below(std::optional<float> side_eye) {
 ///        0 first when the ground hides them (`ground_hides_below()`).
 /// @return How many come first: they are drawn before the map's own floor.
 size_t order_walls(
-    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera, std::optional<float> side_eye = {});
+    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera,
+    std::optional<float> side_eye = {}, block_sight sight = {});
 
 /// @brief The item of the wall on @p at of @p cell.
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);
@@ -308,6 +374,7 @@ class tilemap_places {
   ///        billboard stands (`tile_floor_point()`).
   vec2 sort_point(tile_coord cell) const;
   /// @brief `wall_volume_item(map, cell, at, heading)`.
+  ///        A `tile_face::block` entry is the cell's block.
   volume_item wall_item(tile_coord cell, face_ref at) const;
 
  private:

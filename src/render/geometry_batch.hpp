@@ -12,6 +12,7 @@
 #include "src/math/color.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/transform2d.hpp"
+#include "src/math/vec3.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/fullscreen_quad.hpp"
@@ -64,6 +65,17 @@ struct geometry_vertex {
   // DESIGN 3.5). x and y stay NDC; the vertex shader multiplies them by w.
   float w = 1.0f;
 };
+
+/// @brief `geometry_vertex::upright` of a block's face is this plus its
+///        `facing_code()`.
+inline constexpr float kFacingBase = 8.0f;
+
+/// @brief Which way a face of a block looks, for the lighting pass: its azimuth
+///        in 64 steps (0 down the screen, turning to its right), plus 64 for a
+///        slope, which lights behind it darken half as much
+///        (spec/71_block_shapes DESIGN 5.1). Nothing for a top.
+/// @param normal  Unit length, in view space: x right, y down the screen, z up.
+std::optional<int> facing_code(vec3 normal);
 
 /// @brief The vertex the GPU reads, 28 bytes: `geometry_vertex` with its small
 ///        fields packed (geometry.vert.glsl decodes it).
@@ -220,6 +232,12 @@ class frame_builder {
   /// the faces of maps; objects fade through set_fade(). Null: none.
   const cull_volume_set* volumes = nullptr;
   tile_edge_overlay edges;         ///< Set while a Scene view draws tile edges.
+  /// Solid block faces are shaded by a fixed light of their own: no light of
+  /// the scene but an ambient one shades them (spec/71_block_shapes 5.2).
+  bool form_shading = false;
+  /// The map shown in solid colors, without tiles or lights: the editor's
+  /// Blocks mode (spec/71_block_shapes 7). Null: none.
+  const tilemap_component* solid_map = nullptr;
 
   /// @brief Starts a frame: empties both lists (keeping their storage) and
   ///        resets the state.
@@ -228,6 +246,9 @@ class frame_builder {
   /// @param texture_slots Textures a built-in run may hold ("render.batch_textures",
   ///        at most `kTextureSlots`); 1 or less: one albedo and normal pair.
   void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots);
+
+  /// @brief The white texture given to begin().
+  ImTextureID white() const { return white_; }
 
   /// @brief Quads go to `overlay` (which has no aux data) or to `main`.
   void set_overlay(bool on) { current_ = on ? &overlay : &main; }
@@ -252,6 +273,7 @@ class frame_builder {
 
   geometry_list* current_ = &main;
   gpu_pipeline_id geometry_pipeline_ = nullptr;
+  ImTextureID white_{};
   int texture_slots_ = kTextureSlots;
   geometry_vertex last_[4] = {};
   std::optional<rect> clip_;

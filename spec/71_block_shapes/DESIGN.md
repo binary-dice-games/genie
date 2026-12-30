@@ -194,12 +194,15 @@ An id stays below 2^23, the limit for ids that pass through a float. Pages, undo
 prefabs, saves, revisions and replication work on chunks and need no change.
 `faces()` does not list the block kind, and `is_ramp()` needs an upper bound.
 
-**Ramps become blocks.** Loading converts each `ramp_*` tile to a Ramp block of
-no color and collision From tiles, plus the tile in its top slot, as
-`migrate_mirrored()` does for old walls.
-Its unpainted sides stay undrawn, so old maps look the same. A floor
-directly above a ramp was ignored (54); the ramp's tile replaces it. Scripts and
-MCP keep accepting `ramp_north` and the others.
+**A Ramp's slope stays a `ramp_*` tile.** Runs, side guards, floor agents,
+navigation and ambient occlusion all read it, so it remains the one record of
+where a ramp is; an old map is not converted. A Ramp placed in Blocks mode is that
+tile plus a block that holds its color. With no tile chosen the ramp tile is
+`kSolidRampTile`, an id no tileset has, which counts as a ramp and has no image.
+`set_blocks()` keeps the two in step: placing a Ramp writes both, any other block
+removes both, and so does a floor or another ramp painted there. A block that
+says Ramp where there is no ramp tile is ignored. *Rejected:* converting ramps to
+blocks on load, which rewrites every reader of ramps for no visible gain.
 
 ## 4. Drawing
 
@@ -280,7 +283,7 @@ walls made by painting tiles (shape id 0): there the tile's `collision` property
 decides, as in 57, or decorative walls of old scenes would start to block.
 Each block can override it: **Solid**, **None** for decoration, or **From
 tiles**, where each slot's tile decides with the geometry of the shape. Ramps
-converted from old maps use From tiles.
+keep the guards and levels they have.
 
 ### 6.1 Height inside a level
 

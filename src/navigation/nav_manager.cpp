@@ -7,6 +7,8 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/block_shape.hpp"
+#include "src/scene/floor_agent_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -156,8 +158,8 @@ void for_each_baked_tilemap(scene& sc, asset_manager* assets,
         if (const auto* rb = obj.find_component("RigidbodyComponent"_key);
             rb && rb->get_as<key_t>("body_type"_key, "Static"_key) != "Static"_key)
           return;
-      tileset_asset* ts = assets ? map->resolved_tileset(*assets) : map->cached_tileset();
-      if (ts && ts->state() == "loaded"_key)
+      if (const tileset_asset* ts =
+              collision_tileset(*map, assets ? map->resolved_tileset(*assets) : map->cached_tileset()))
         fn(obj, *map, *ts);
     });
   });
@@ -425,6 +427,10 @@ void gather_levels(std::vector<level_item>& out, const tilemap_component& map, c
               continue;
             const tile_coord cell{
                 chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            // A tile lying on a slope or a low block is no floor up here.
+            if (const block_ref b = map.block_at(cell, at.level - 1);
+                at.face == tile_face::floor && !b.thin() && b.shape != ramp_shape_id() && shape_of(b).takes_top_tile())
+              continue;
             if (at.face == tile_face::floor && is_ramp(map.ramp_at(cell, at.level - 1))) {
               if (!std::exchange(warned, true))
                 log_warning(kLogScene, "navigation: a floor directly above a ramp is ignored");
@@ -440,6 +446,61 @@ void gather_levels(std::vector<level_item>& out, const tilemap_component& map, c
           }
         },
         std::nullopt, at);
+  }
+}
+
+/// @brief The way a block rises from its level to the next, as a Wedge or
+///        Stairs do; nothing for any other.
+std::optional<tile_coord> block_rise(const block_shape& shape) {
+  if (!shape.walkable || shape.bottom > 0.0f || (shape.covers & kCoversTop))
+    return std::nullopt;
+  const auto height = [&](float x, float y) { return shape.height_at({x, y}).value_or(-1.0f); };
+  for (const tile_coord d : {tile_coord{0, -1}, tile_coord{1, 0}, tile_coord{0, 1}, tile_coord{-1, 0}}) {
+    const vec2 up{0.5f + 0.49f * static_cast<float>(d.x), 0.5f + 0.49f * static_cast<float>(d.y)};
+    const vec2 side{0.49f * static_cast<float>(d.y), 0.49f * static_cast<float>(d.x)};
+    const float low = height(1.0f - up.x, 1.0f - up.y);
+    // The whole far edge is high and the near one within a step.
+    if (low >= 0.0f && low <= kBlockStepLevels + 1e-3f && height(up.x + side.x, up.y + side.y) > 0.9f &&
+        height(up.x - side.x, up.y - side.y) > 0.9f)
+      return d;
+  }
+  return std::nullopt;
+}
+
+/// @brief Appends the blocks of @p map: those that lead up a level as ramps and
+///        the tops of whole ones as floors to @p levels, and what cannot be
+///        walked onto to @p blocking (spec/71_block_shapes DESIGN 6.2).
+void gather_blocks(std::vector<level_item>& levels, std::vector<poly_item>& blocking, const tilemap_component& map,
+    const tileset_asset& ts, std::int32_t base) {
+  const tile_grid tgrid = map.grid(&ts);
+  const transform2d world = map.world_transform(&ts);
+  const auto world_poly = [&](const auto& poly) {
+    std::vector<vec2> out;
+    for (const vec2& p : poly)
+      out.push_back(world.apply(p));
+    return out;
+  };
+  for (const std::int32_t at : map.block_levels()) {
+    const std::int32_t level = base + at;
+    for (const tile_coord chunk : map.chunk_coords(std::nullopt, {tile_face::block, at}))
+      for (const block_footprint& f : tilemap_chunk_block_collision(map, ts, chunk, at)) {
+        const block_shape& shape = *f.shape;
+        if (const auto rise = block_rise(shape)) {
+          levels.push_back(level_item{world_poly(tgrid.cell_polygon(f.cell)), level, true, rise->x, rise->y,
+              static_cast<float>(level)});
+          continue;
+        }
+        if ((shape.covers & kCoversTop) && level + 1 != 0) {
+          // A merged rectangle, or the one cell.
+          std::vector<vec2> top = world_poly(f.polygon);
+          if (shape.foot.size() != 4)
+            top = world_poly(tgrid.cell_polygon(f.cell));
+          levels.push_back(level_item{std::move(top), level + 1});
+        }
+        if (shape.walkable && shape.top <= kBlockStepLevels + 1e-3f)
+          continue; // a step
+        blocking.push_back({world_poly(f.polygon), level});
+      }
   }
 }
 
@@ -731,11 +792,12 @@ bake_plan gather_bake(scene& sc, const nav_bake_params& params, asset_manager* a
     const std::int32_t base = map_level_of(obj);
     for (tile_coord chunk : tilemap_level_collision_chunks(map))
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
-    for (const face_ref& at : map.faces())
-      td.top_level = std::max(td.top_level, base + at.level);
+    for (const face_ref& at : map.filled())
+      td.top_level = std::max(td.top_level, base + at.level + (at.face == tile_face::block ? 1 : 0));
     // Levels: cells of other levels are walkable where a floor or ramp is;
     // ramp cells link a level to the next.
     gather_levels(td.levels, map, ts, base);
+    gather_blocks(td.levels, td.blocking_polys, map, ts, base);
 
     const transform2d world = map.world_transform(&ts);
     // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
@@ -754,7 +816,7 @@ bake_plan gather_bake(scene& sc, const nav_bake_params& params, asset_manager* a
     // (spec/53_view_directions/DESIGN.md section 3.7), on their level,
     // grown by the exact agent radius.
     std::set<std::int32_t> wall_levels{0};
-    for (const face_ref& at : map.faces())
+    for (const face_ref& at : map.filled())
       if (!is_floor_like(at.face))
         wall_levels.insert(at.level);
     const auto chunks = tilemap_level_collision_chunks(map);

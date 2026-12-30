@@ -13,7 +13,9 @@
 #include "src/math/scene_grid.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/transform2d.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/tile_face.hpp"
 #include "src/scene/tilemap_collision.hpp"
 
 #include <algorithm>
@@ -41,106 +43,14 @@ class tilemap_ao_cache;
 /// @brief Tiles per chunk (`kTileChunkSize` squared).
 inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
 
-/**
- * @brief A face of the block at a cell and level (spec/53_view_directions
- *        DESIGN 3.3). `floor` is the block's bottom, which is also the top of
- *        the block below; level 0's is the ground. The sides are one-sided:
- *        each is seen only from outside its block. +y is south.
- */
-enum class tile_face : uint8_t {
-  floor,
-  south,
-  west,
-  north,
-  east,
-  /// Ramps (spec/54_tilemap_levels DESIGN 3.1): a floor that rises one level
-  /// over its run, named by the world direction it rises toward. A cell holds
-  /// at most one of `floor` and the ramps on a level.
-  ramp_south,
-  ramp_west,
-  ramp_north,
-  ramp_east,
-};
-
-/// @brief Whether @p face is one of the four ramps.
-constexpr bool is_ramp(tile_face face) {
-  return face >= tile_face::ramp_south;
-}
-/// @brief Whether @p face lies on the floor plane of its level: `floor` or a
-///        ramp.
-constexpr bool is_floor_like(tile_face face) {
-  return face == tile_face::floor || is_ramp(face);
-}
-/// @brief The ramp rising toward side @p side (`south`, `west`, `north` or
-///        `east`); `floor` for any other face.
-constexpr tile_face ramp_toward(tile_face side) {
-  return side >= tile_face::south && side <= tile_face::east
-      ? static_cast<tile_face>(static_cast<int>(side) + 4)
-      : tile_face::floor;
-}
-/// @brief The side a ramp rises toward (`south` for `ramp_south`, ...);
-///        @p ramp itself for a face that is not a ramp.
-constexpr tile_face ramp_side(tile_face ramp) {
-  return is_ramp(ramp) ? static_cast<tile_face>(static_cast<int>(ramp) - 4) : ramp;
-}
-/// @brief The cell step uphill along ramp @p ramp (+y is south); {0, 0} for
-///        a face that is not a ramp.
-inline tile_coord ramp_rise_step(tile_face ramp) {
-  switch (ramp) {
-  case tile_face::ramp_south:
-    return {0, 1};
-  case tile_face::ramp_west:
-    return {-1, 0};
-  case tile_face::ramp_north:
-    return {0, -1};
-  case tile_face::ramp_east:
-    return {1, 0};
-  default:
-    return {0, 0};
-  }
-}
-
-/// @brief Which surface of the cells a call acts on. A level is one cell
-///        tall; planar maps only have the default.
-struct face_ref {
-  tile_face face = tile_face::floor;
-  int32_t level = 0;
-  friend bool operator==(const face_ref&, const face_ref&) = default;
-  bool is_default() const { return *this == face_ref{}; }
-};
-
-/// @brief "floor", "south", "west", "north", "east", "ramp_south",
-///        "ramp_west", "ramp_north" or "ramp_east".
-const char* tile_face_name(tile_face face);
-/// @brief Inverse of `tile_face_name()`, also reading "bottom" as the floor;
-///        nullopt for another string.
-std::optional<tile_face> parse_tile_face(const std::string& name);
-/// @brief The surface a script or tool names by @p name at @p level: a
-///        `parse_tile_face()` name, or "top", the floor of the level above.
-std::optional<face_ref> parse_face_ref(const std::string& name, int32_t level);
-
-/// @brief The ends of side face @p face of the cell covering @p cell, left
-///        then right as seen from outside the block.
-inline std::array<vec2, 2> tile_face_segment(const rect& cell, tile_face face) {
-  const vec2 top_left = cell.min, bottom_right = cell.max;
-  const vec2 top_right{cell.max.x, cell.min.y}, bottom_left{cell.min.x, cell.max.y};
-  switch (face) {
-  case tile_face::north:
-    return {top_right, top_left};
-  case tile_face::west:
-    return {top_left, bottom_left};
-  case tile_face::east:
-    return {bottom_right, top_right};
-  default:
-    return {bottom_left, bottom_right};
-  }
-}
-
 /// @brief Bit that project 53's first volume maps set on a wall painted from
 ///        the south or west. Loading moves such a tile to the face it was
 ///        painted on. `kTileIdMask` removes it.
 inline constexpr int32_t kTileMirrored = int32_t{1} << 30;
 inline constexpr int32_t kTileIdMask = kTileMirrored - 1;
+/// @brief The tile of a ramp that shows only its block's color: a ramp to
+///        everything that reads one, with no image (spec/71_block_shapes 3.5).
+inline constexpr int32_t kSolidRampTile = int32_t{1} << 22;
 
 /// @brief The ramp run through one ramp cell (spec/54_tilemap_levels DESIGN
 ///        3.1): the maximal line of contiguous cells holding the same ramp on
@@ -247,9 +157,16 @@ class tilemap_component : public component {
   /// @brief Coordinates of every stored chunk, sorted.
   std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt, face_ref at = {}) const;
 
-  /// @brief Every surface the page holds tiles on, floor first. Cached per
+  /// @brief Every surface the page holds tiles on, floor first; not the
+  ///        blocks, which are no tiles (`block_levels()`). Cached per
   ///        page until a chunk is added or dropped.
   std::vector<face_ref> faces(const page_ref& page = std::nullopt) const;
+  /// @brief The levels with a block (spec/71_block_shapes), ascending.
+  std::vector<int32_t> block_levels(const page_ref& page = std::nullopt) const;
+
+  /// @brief `faces()`, and a `tile_face::block` entry per level with blocks:
+  ///        every surface that holds something.
+  std::vector<face_ref> filled(const page_ref& page = std::nullopt) const;
 
   /// @brief Changes whenever a tile of the active page's chunk @p chunk
   ///        does, and differs between pages; 0 for an absent chunk. Not
@@ -304,6 +221,30 @@ class tilemap_component : public component {
   ///        level @p level: the ramp's height there, else @p level if the
   ///        cell has a floor (level 0 always does), else nullopt.
   std::optional<float> floor_height_at(vec2 cell_point, int32_t level, const page_ref& page = std::nullopt) const;
+
+  // ── Blocks (spec/71_block_shapes DESIGN 3.5, 8) ────────────────────────
+
+  /// @brief The block of @p c on @p level. A default one (thin walls on the
+  ///        painted sides) where none was set.
+  block_ref block_at(tile_coord c, int32_t level, const page_ref& page = std::nullopt) const;
+  /// @brief The sides of @p c with a thin wall on @p level (`block_side_bit()`):
+  ///        those its block names and those with a tile. 0 when another shape
+  ///        fills the cell.
+  uint8_t thin_wall_sides(tile_coord c, int32_t level, const page_ref& page = std::nullopt) const;
+  /// @brief Puts @p block in @p cells; a default one removes what is there. The
+  ///        tiles of the cells' sides stay. A Ramp also makes its ramp tile
+  ///        (`kSolidRampTile` unless the cell has one), and any other block
+  ///        removes the cell's ramp. Warns and does nothing on a map that
+  ///        cannot `takes_structure()`.
+  void set_blocks(const std::vector<tile_coord>& cells, int32_t level, const block_ref& block,
+      const page_ref& page = std::nullopt);
+  /// @brief World height of the surface at the world point @p world on
+  ///        @p level: a block's or ramp's top there, else the level's floor.
+  float block_height_at(vec2 world, int32_t level) const;
+  /// @brief The block palette: `[i - 1]` is color `i`. The map's
+  ///        `"block_colors"`, or `default_block_colors()`.
+  std::vector<color3> block_colors() const;
+  void set_block_colors(const std::vector<color3>& colors);
 
   /// @brief The grid line segment nearest to world point @p world.
   tile_edge world_to_edge(const tileset_asset* tileset, vec2 world) const;
@@ -716,6 +657,7 @@ class tilemap_component : public component {
     /// `faces()`, rebuilt when `faces_valid` is cleared (a chunk added or
     /// dropped).
     std::vector<face_ref> faces;
+    std::vector<int32_t> block_levels; ///< `block_levels()`, kept with `faces`.
     bool faces_valid = false;
   };
 
@@ -733,6 +675,8 @@ class tilemap_component : public component {
   };
   const page_directions& directions() const;
   page_state* ensure_index(const std::string& page) const;
+  /// @brief That page's state with `faces` and `block_levels` up to date.
+  const page_state* surfaces(const std::string& page) const;
   void check_face(face_ref at) const;
   /// @brief Moves `kTileMirrored` walls of @p page to their own face.
   void migrate_mirrored(const std::string& page);
@@ -793,6 +737,7 @@ class tilemap_component : public component {
   mutable bison::field_cache time_offset_field_;
   mutable bison::field_cache sort_per_tile_field_;
   mutable bison::field_cache wall_thickness_field_;
+  mutable bison::field_cache block_colors_field_;
 };
 
 /// @brief Inverse of an affine `transform2d` (identity if singular).

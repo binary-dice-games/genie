@@ -4,7 +4,7 @@ Architecture and reasons: `DESIGN.md`. Each step leaves the engine working, and
 maps painted only with tiles unchanged. Sizes are relative (S, M, L). Steps 1-5 are the
 useful first release: shapes in solid colors and tiles, in every view.
 
-## Step 1 -- Shape library (M) -- not started
+## Step 1 -- Shape library (M) -- done
 
 **Goal:** the catalogue as data, with no engine behavior.
 
@@ -17,19 +17,26 @@ prototype's shapes, Thin wall with its 16 side sets, and Ramp;
 **Tests:** the shape and packing tests of DESIGN section 12, over every shape,
 turn and flip.
 
-## Step 2 -- Storage and ramp conversion (M) -- not started
+**Result:** done, in `src/scene/tests/test_block_shape.cpp`. Every shape also has
+a bottom, for a view from below and as the top of a flipped shape. `tile_face`
+moved to `src/scene/tile_face.hpp`.
 
-**Goal:** maps hold blocks; ramps are blocks.
+## Step 2 -- Storage (M) -- in progress
+
+**Goal:** maps hold blocks.
+
+**Changed from the first plan:** ramps are not converted on load. A Ramp's slope
+stays the `ramp_*` tile it is today, and a Ramp that is colored has a block beside
+it (DESIGN 3.5). Runs, guards, floor agents, navigation and ambient occlusion of
+ramps keep working unchanged, and an old map is not rewritten by opening it.
 
 **Deliverables:** `tile_face::block`, bounded `is_ramp()` and face masks,
-`block_at()`, `set_blocks()`, `block_height_at()`, the palette field, conversion
-of `ramp_*` on load, old ramp names mapped to blocks in the component's API. Ramp
-drawing, collision, floor agent and navigation read the block.
+`block_at()`, `set_blocks()`, `block_height_at()`, `block_levels()`, the palette
+field, Ramp blocks kept in step with their ramp tile.
 
-**Tests:** round trip, undo, pages, prefab and replication of blocks; the value 0
-reads as a Thin wall on the painted sides; old ramp
-maps convert; every existing ramp test passes; `tilemap_volume` and
-`tilemap_volume_perspective` screenshots do not change.
+**Tests:** round trip, undo, pages of blocks; the value 0 reads as a Thin wall on
+the painted sides; placing a Ramp makes a ramp and placing another block or a
+floor removes it; every existing ramp test passes unchanged.
 
 ## Step 3 -- Drawing and order (L) -- not started
 

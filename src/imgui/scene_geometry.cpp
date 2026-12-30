@@ -250,6 +250,10 @@ void scene_walk::run() {
       white_, f_.settings.batch_textures);
   if (f_.measured)
     geometry_.stats = &f_.stats;
+  // Only what an ambient light (or none) reaches looks flat without it.
+  geometry_.form_shading = true;
+  for (int32_t i = 0; i < f_.lights.uniforms.light_count; ++i)
+    geometry_.form_shading = geometry_.form_shading && f_.lights.uniforms.lights[i].light_type == 2;
   begin_motion();
   for (const shadow_light& l : f_.lights.shadows)
     shadow_reach_ = std::max(shadow_reach_, l.desc.max_length);
@@ -347,7 +351,7 @@ void scene_walk::add_layer(key_t name, layer& lyr) {
   side_eye_.reset();
   if (lv_.pitch == view_pitch::side && lv_.level_height > 0.0f)
     side_eye_ = (lv_.horizon - lv_.lift) / lv_.level_height;
-  sort_cells(lyr, cells, lv_.heading, lv_.camera, side_eye_);
+  sort_cells(lyr, cells, lv_.heading, lv_.camera, side_eye_, lv_.depth_slope(), lv_.pitch == view_pitch::side);
   cull_scope.reset();
   if (f_.measured)
     count_layer(name, lyr, cells);
@@ -448,9 +452,7 @@ void scene_walk::add_map_casters(
     return;
   auto* atlas = map->cached_atlas();
   auto* ts = map->cached_tileset();
-  if (!atlas || !ts)
-    return;
-  const std::string& atlas_path = ts->definition().atlas;
+  const std::string atlas_path = ts ? ts->definition().atlas : std::string{};
   if (map->has_structure()) {
     // One card per face; a stack's cards join into one tall shadow.
     built_walls& built = shadow_walls_[map];
@@ -464,7 +466,25 @@ void scene_walk::add_map_casters(
       const float shown = cull.alpha(wall.cell, wall.at);
       if (shown <= 0.0f)
         continue;
-      if (cut_hides() && face_sliced_out(*geometry_.cut, *map, *ts, wall.cell, wall.at))
+      if (cut_hides() && face_sliced_out(*geometry_.cut, *map, ts, wall.cell, wall.at))
+        continue;
+      if (wall.shape) {
+        const vec2 centre = lv_.turn(wall.origin + wall.size * 0.5f);
+        const uint64_t part = block_shadow_part(wall.cell, wall.at.level);
+        for (const block_quad& q : block_quads(wall, lv_.heading)) {
+          if (q.normal.z < -0.5f)
+            continue;
+          std::array<vec2, 4> ground;
+          std::transform(q.ground.begin(), q.ground.end(), ground.begin(), [&](vec2 p) { return lv_.turn(p); });
+          const vec2 out = lv_.turn_vector({q.normal.x, q.normal.y});
+          shadow_caster caster = make_block_shadow_caster(
+              ground, q.heights, {out.x, out.y, q.normal.z}, centre, &obj, part, white_);
+          caster.alpha = alpha * shown;
+          shadows_->casters.push_back(caster);
+        }
+        continue;
+      }
+      if (!atlas || !ts)
         continue;
       const atlas_image_entry& entry = atlas->image(wall.image);
       const ImTextureID albedo =
@@ -482,13 +502,15 @@ void scene_walk::add_map_casters(
     }
     return;
   }
+  if (!atlas || !ts)
+    return;
   // A tile sprite is cut as one object.
   if (cut_hides() && sliced_out(*geometry_.cut, obj))
     return;
   const transform2d map_world = map->draw_transform();
   const vec2 pivot = object_floor_offset(obj);
   for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time_, lv_.heading)) {
-    if (cut_hides() && face_sliced_out(*geometry_.cut, *map, *ts, tile.cell, {}))
+    if (cut_hides() && face_sliced_out(*geometry_.cut, *map, ts, tile.cell, {}))
       continue;
     const transform2d tile_world = lv_.heading == view_heading::north
         ? map_world
@@ -661,7 +683,8 @@ void scene_walk::add_whole_map(object& obj, tilemap_component& map, const view_2
   });
   std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, chunks, shown)
                                          : visible_walls(map, chunks, tile_time_, shown);
-  const size_t under = order_walls(map, walls, lv.heading, lv.camera, side_eye_);
+  const size_t under = order_walls(map, walls, lv.heading, lv.camera, side_eye_,
+      {lv.depth_slope(), lv.pitch == view_pitch::side});
   f_.count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
   const auto split = walls.begin() + static_cast<std::ptrdiff_t>(under);
   const auto append_walls = [&](const std::vector<wall_draw>& faces) {

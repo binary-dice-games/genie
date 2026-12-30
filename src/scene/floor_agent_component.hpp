@@ -47,6 +47,9 @@ class floor_agent_component : public component {
   }
 };
 
+/// @brief How much higher a block's surface may be for an agent to step onto it.
+inline constexpr float kBlockStepLevels = 0.25f;
+
 /// @brief What a floor agent stands on (`floor_contact_at()`).
 struct floor_contact {
   enum class kind : uint8_t { drop, floor, ramp };
@@ -66,6 +69,10 @@ inline constexpr float kRampSnapLevels = 0.25f;
  *        @p map, `x + 0.5` being the middle of column x) and @p elevation
  *        (levels, relative to the map), by the rule of
  *        spec/54_tilemap_levels/DESIGN.md section 3.2:
+ *        0. a solid block of either level (spec/71_block_shapes DESIGN 6.1)
+ *           whose surface there is at most `kBlockStepLevels` above
+ *           @p elevation or `kRampSnapLevels` below: a `ramp` when it leads
+ *           up to the next level, else a `floor`;
  *        1. a ramp of the agent's level, or of the level below, whose height
  *           there is within `kRampSnapLevels` of @p elevation (`ramp`);
  *        2. else the floor of the level it is nearest, `floor(elevation +

@@ -191,7 +191,7 @@ bool sliced_out(const slice_cut& cut, object& obj);
 /// @brief Whether face @p at of cell @p cell of map @p map lies outside @p cut.
 ///        A tile sprite's tiles never do: it is cut as one object.
 bool face_sliced_out(
-    const slice_cut& cut, const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at);
+    const slice_cut& cut, const tilemap_component& map, const tileset_asset* ts, tile_coord cell, face_ref at);
 
 /// @brief @p view (an `object_view()` of @p obj) set to map points of @p obj as
 ///        it is drawn: as a billboard standing on its floor point when the view

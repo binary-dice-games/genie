@@ -102,12 +102,13 @@ sort_key group_key(
  * what is below level 0 goes before them, when seen from above) and
  * orders walls and objects by `volume_draw_order()`; @p camera (the view's
  * camera, in the layer's world coordinates) is the column side walls are
- * ordered toward.
+ * ordered toward. @p perspective (`view_2d::depth_slope()`) and @p side (a
+ * side view) order the blocks of a map that has some.
  *
  * The result is the only thing that decides overlap: the renderer draws in
  * this order with no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
  */
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading = view_heading::north,
-    vec2 camera = {0.0f, 0.0f}, std::optional<float> side_eye = {});
+    vec2 camera = {0.0f, 0.0f}, std::optional<float> side_eye = {}, float perspective = 0.0f, bool side = false);
 
 } // namespace bdg::genie

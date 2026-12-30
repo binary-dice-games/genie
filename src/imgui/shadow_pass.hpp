@@ -11,6 +11,7 @@
 #include "src/math/tile_grid.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/vec3.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/shadow_projection.hpp"
@@ -51,6 +52,13 @@ struct shadow_caster {
   float uv_v_bottom = 1, uv_v_top = 0; ///< Texture v at `z_bottom` / `z_top`.
   ImTextureID albedo{};        ///< Image whose alpha is the silhouette.
   float alpha = 1.0f;          ///< How opaque the card is drawn: a fading one casts a fading shadow.
+  /// The face of a block (spec/71_block_shapes DESIGN 5.4) instead of a card:
+  /// any quad, all of one block's thrown from the same `base`. The card fields
+  /// then only bound it.
+  bool solid = false;
+  vec2 at[4]{};                ///< Corners around `base`: TL, TR, BR, BL.
+  float z[4]{};                ///< Their heights.
+  vec3 normal{};               ///< Outward: ground x, y and up. Only lit faces cast.
 };
 
 /// @brief A drawn sprite cell, recorded in draw order. Upright cells hide the
@@ -160,6 +168,15 @@ bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, cons
 ///        the map is `Upright`).
 shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coord cell, const rect& tile_local,
     const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
+
+/// @brief The `part` of the block in @p cell at @p level: none of its faces
+///        shadows another.
+uint64_t block_shadow_part(tile_coord cell, int32_t level);
+
+/// @brief Builds the caster of one face of a block, clockwise from outside, in
+///        view space. @p centre is the cell's, on the ground.
+shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const std::array<float, 4>& heights,
+    vec3 normal, vec2 centre, const void* owner, uint64_t part, ImTextureID white);
 
 /// @brief Builds the card of a wall face standing on the ground segment
 ///        @p left to @p right (view space), spanning heights @p bottom to

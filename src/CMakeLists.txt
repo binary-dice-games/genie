@@ -708,6 +708,11 @@ add_library(genie_core STATIC
   scene/tile_sprite_component.cpp
   scene/tile_autotile.hpp
   scene/tile_autotile.cpp
+  scene/tile_face.hpp
+  scene/block_shape.hpp
+  scene/block_shape.cpp
+  scene/block_order.hpp
+  scene/block_order.cpp
   scene/tilemap_draw.hpp
   scene/tilemap_draw.cpp
   scene/tilemap_collision.hpp

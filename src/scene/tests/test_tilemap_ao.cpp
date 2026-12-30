@@ -333,7 +333,7 @@ TEST_F(TilemapAo, TheCacheMatchesTheRuleAndRebuildsOnlyChangedNeighbourhoods) {
     paint({x, 0});
   genie::tilemap_ao_cache cache;
   auto check = [&] {
-    cache.sync(*map, *tileset);
+    cache.sync(*map, tileset.get());
     for (int32_t x = -1; x < 64; ++x)
       ASSERT_EQ(cache.mask({x, 0}, {}), mask({x, 0})) << x;
   };
@@ -359,7 +359,7 @@ TEST_F(TilemapAo, TheCacheMatchesTheRuleAndRebuildsOnlyChangedNeighbourhoods) {
   const uint64_t bytes = cache.memory_bytes();
   for (int32_t x = 48; x < 64; ++x)
     paint({x, 0}, {}, 0);
-  cache.sync(*map, *tileset);
+  cache.sync(*map, tileset.get());
   EXPECT_LT(cache.memory_bytes(), bytes);
 }
 
@@ -368,28 +368,28 @@ TEST_F(TilemapAo, TheCacheFollowsThePage) {
   map->add_page("other");
   map->set_tiles({{1, 1}, {1, 2}}, {kPlain, kBlock}, std::string{"other"});
   genie::tilemap_ao_cache cache;
-  cache.sync(*map, *tileset);
+  cache.sync(*map, tileset.get());
   EXPECT_EQ(cache.mask({1, 1}, {}), 0);
   map->set_page("other");
-  cache.sync(*map, *tileset);
+  cache.sync(*map, tileset.get());
   EXPECT_EQ(cache.mask({1, 1}, {}), genie::kAoDown);
 }
 
 TEST_F(TilemapAo, OnlyAMapThatDrawsItKeepsACache) {
   paint_floor();
-  EXPECT_EQ(genie::prepare_tilemap_ao(*map, *tileset, true), nullptr);
+  EXPECT_EQ(genie::prepare_tilemap_ao(*map, tileset.get(), true), nullptr);
   EXPECT_EQ(map->ao_cache(), nullptr);
   (*map)["ambient_occlusion"_key] = true;
-  ASSERT_NE(genie::prepare_tilemap_ao(*map, *tileset, true), nullptr);
+  ASSERT_NE(genie::prepare_tilemap_ao(*map, tileset.get(), true), nullptr);
   EXPECT_NE(map->ao_cache(), nullptr);
-  EXPECT_EQ(genie::prepare_tilemap_ao(*map, *tileset, false), nullptr); // the config
+  EXPECT_EQ(genie::prepare_tilemap_ao(*map, tileset.get(), false), nullptr); // the config
   EXPECT_EQ(map->ao_cache(), nullptr);
-  ASSERT_NE(genie::prepare_tilemap_ao(*map, *tileset, true), nullptr);
+  ASSERT_NE(genie::prepare_tilemap_ao(*map, tileset.get(), true), nullptr);
   (*map)["ambient_occlusion"_key] = false;
-  EXPECT_EQ(genie::prepare_tilemap_ao(*map, *tileset, true), nullptr);
+  EXPECT_EQ(genie::prepare_tilemap_ao(*map, tileset.get(), true), nullptr);
   EXPECT_EQ(map->ao_cache(), nullptr);
 
   auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
   (*sprite)["ambient_occlusion"_key] = true;
-  EXPECT_EQ(genie::prepare_tilemap_ao(*sprite, *tileset, true), nullptr);
+  EXPECT_EQ(genie::prepare_tilemap_ao(*sprite, tileset.get(), true), nullptr);
 }

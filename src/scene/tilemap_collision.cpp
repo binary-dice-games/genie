@@ -4,14 +4,17 @@
 
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
-#include <map>
 #include <array>
 #include <cmath>
+#include <map>
 #include <optional>
+#include <set>
+#include <utility>
 #include <unordered_set>
 
 namespace bdg::genie {
@@ -26,6 +29,86 @@ struct cell_info {
 
 bool nearly(float a, float b) {
   return std::abs(a - b) < 1e-4f;
+}
+
+/// @brief The cells of a chunk that satisfy @p full as rectangles: row runs,
+///        merged downward while the span repeats. @p emit takes the first
+///        column and row, then the last ones.
+template <typename Full, typename Emit>
+void for_each_merged(const Full& full, const Emit& emit) {
+  std::array<bool, static_cast<size_t>(kTileChunkCells)> used{};
+  auto is_full = [&](int32_t lx, int32_t ly) {
+    return !used[static_cast<size_t>(ly * kTileChunkSize + lx)] && full(lx, ly);
+  };
+  for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
+    for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
+      if (!is_full(lx, ly))
+        continue;
+      int32_t end = lx;
+      while (end + 1 < kTileChunkSize && is_full(end + 1, ly))
+        ++end;
+      int32_t bottom = ly;
+      for (;;) {
+        const int32_t next = bottom + 1;
+        if (next >= kTileChunkSize)
+          break;
+        bool span = true;
+        for (int32_t x = lx; x <= end && span; ++x)
+          span = is_full(x, next);
+        if (!span)
+          break;
+        bottom = next;
+      }
+      for (int32_t y = ly; y <= bottom; ++y)
+        for (int32_t x = lx; x <= end; ++x)
+          used[static_cast<size_t>(y * kTileChunkSize + x)] = true;
+      emit(lx, ly, end, bottom);
+      lx = end;
+    }
+}
+
+/// @brief Whether the tiles on the slots of the block in @p cell have one that
+///        satisfies @p test.
+template <typename Test>
+bool any_slot(const tilemap_component& map, tile_coord cell, int32_t level, const Test& test) {
+  for (const face_ref at : {face_ref{tile_face::south, level}, face_ref{tile_face::west, level},
+           face_ref{tile_face::north, level}, face_ref{tile_face::east, level}, face_ref{tile_face::floor, level + 1}})
+    if (const int32_t id = map.get_tile(cell, std::nullopt, at) & kTileIdMask; id && test(id))
+      return true;
+  return false;
+}
+
+bool solid_block(const tilemap_component& map, const tileset_asset* ts, tile_coord cell, int32_t level,
+    const block_ref& b) {
+  if (b.thin() || b.shape == ramp_shape_id() || b.collision == block_collision::none)
+    return false;
+  return b.collision != block_collision::from_tiles ||
+      (ts && any_slot(map, cell, level, [&](int32_t id) { return ts->collision(id) != tile_collision::None; }));
+}
+
+/// @brief Whether a thin wall entry decides for its walls, and how.
+std::optional<bool> thin_wall_solid(const block_ref& b) {
+  switch (b.collision) {
+  case block_collision::solid:
+    return true;
+  case block_collision::none:
+    return false;
+  case block_collision::standard:
+    return b.color ? std::optional<bool>{true} : std::nullopt;
+  default:
+    return std::nullopt;
+  }
+}
+
+/// @brief @p outline (cell space) with at most the eight corners a polygon
+///        shape takes, evenly spread.
+std::vector<vec2> at_most_eight(const std::vector<vec2>& outline) {
+  if (outline.size() <= 8)
+    return outline;
+  std::vector<vec2> out;
+  for (size_t i = 0; i < 8; ++i)
+    out.push_back(outline[i * outline.size() / 8]);
+  return out;
 }
 
 /// @brief The atlas collider of the tile at @p cell as a local-space
@@ -102,43 +185,15 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
     return cells[static_cast<size_t>(ly * kTileChunkSize + lx)];
   };
 
-  // Full: row runs, merged downward while the span repeats.
   const vec2 size = grid.cell_size();
-  std::array<bool, static_cast<size_t>(kTileChunkCells)> used{};
-  auto is_full = [&](int32_t lx, int32_t ly) {
-    return at(lx, ly).kind == tile_collision::Full && !used[static_cast<size_t>(ly * kTileChunkSize + lx)];
-  };
-  for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
-    for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
-      if (!is_full(lx, ly))
-        continue;
-      int32_t end = lx;
-      while (end + 1 < kTileChunkSize && is_full(end + 1, ly))
-        ++end;
-      int32_t bottom = ly;
-      for (;;) {
-        int32_t next = bottom + 1;
-        if (next >= kTileChunkSize)
-          break;
-        bool span = true;
-        for (int32_t x = lx; x <= end && span; ++x)
-          span = is_full(x, next);
-        // The span must not continue sideways on the next row, or a later
-        // run there would overlap this rectangle's footprint differently.
-        if (!span)
-          break;
-        bottom = next;
-      }
-      for (int32_t y = ly; y <= bottom; ++y)
-        for (int32_t x = lx; x <= end; ++x)
-          used[static_cast<size_t>(y * kTileChunkSize + x)] = true;
-      const float left = static_cast<float>(x0 + lx) * size.x;
-      const float right = static_cast<float>(x0 + end + 1) * size.x;
-      const float top = static_cast<float>(y0 + ly) * size.y;
-      const float bot = static_cast<float>(y0 + bottom + 1) * size.y;
-      out.push_back({{left, top}, {right, top}, {right, bot}, {left, bot}});
-      lx = end;
-    }
+  for_each_merged([&](int32_t lx, int32_t ly) { return at(lx, ly).kind == tile_collision::Full; },
+      [&](int32_t lx, int32_t ly, int32_t end, int32_t bottom) {
+        const float left = static_cast<float>(x0 + lx) * size.x;
+        const float right = static_cast<float>(x0 + end + 1) * size.x;
+        const float top = static_cast<float>(y0 + ly) * size.y;
+        const float bot = static_cast<float>(y0 + bottom + 1) * size.y;
+        out.push_back({{left, top}, {right, top}, {right, bot}, {left, bot}});
+      });
 
   // Ramps: one trapezoid per continuous run in a row.
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
@@ -188,7 +243,7 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
   const float half = std::max(0.0f, map.wall_thickness()) * 0.5f + grow;
 
   const auto solid = [&](int32_t id) { return ts.collision(id) != tile_collision::None; };
-  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, level)) {
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, level, thin_wall_solid)) {
     const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
     rect r;
     if (run.along_x) {
@@ -269,8 +324,10 @@ std::vector<collision_polygon> tilemap_chunk_ramp_blocks(
 }
 
 std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_coord chunk,
-    const std::function<bool(int32_t tile_id)>& solid, int32_t level) {
+    const std::function<bool(int32_t tile_id)>& solid, int32_t level,
+    const std::function<std::optional<bool>(const block_ref&)>& by_block) {
   std::vector<wall_line_run> out;
+  const bool blocks = !map.block_levels().empty();
   for (const bool along_x : {true, false}) {
     // The face on a line's far side and the one on its near side.
     const tile_face before = along_x ? tile_face::south : tile_face::east;
@@ -279,6 +336,14 @@ std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_
       auto has = [&](int32_t i, int32_t across, tile_face face) {
         const tile_coord cell{chunk.x * kTileChunkSize + (along_x ? i : across),
             chunk.y * kTileChunkSize + (along_x ? across : i)};
+        if (blocks) {
+          const block_ref b = map.block_at(cell, level);
+          if (!b.thin() && b.shape != ramp_shape_id())
+            return false;
+          if (b.thin() && (map.thin_wall_sides(cell, level) & block_side_bit(face)) && by_block)
+            if (const std::optional<bool> decided = by_block(b))
+              return *decided;
+        }
         const int32_t id = map.get_tile(cell, std::nullopt, {face, level}) & kTileIdMask;
         return id != 0 && solid(id);
       };
@@ -298,6 +363,117 @@ std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_
   return out;
 }
 
+const tileset_asset* collision_tileset(const tilemap_component& map, const tileset_asset* tileset) {
+  if (tileset && tileset->state() == bison::key_t{"loaded"})
+    return tileset;
+  if (tileset || !map.tileset_path().empty() || map.block_levels().empty())
+    return nullptr;
+  static const std::shared_ptr<tileset_asset> none =
+      bison::dynamic::instantiate<tileset_asset>(bison::key_t{"genie"}, bison::key_t{"TilesetAsset"});
+  return none.get();
+}
+
+bool tilemap_block_solid(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell, int32_t level) {
+  return solid_block(map, tileset, cell, level, map.block_at(cell, level));
+}
+
+std::vector<block_footprint> tilemap_chunk_block_collision(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
+  std::vector<block_footprint> out;
+  if (!map.chunk_tiles(chunk, {tile_face::block, level}))
+    return out;
+  const vec2 size = map.grid(&ts).cell_size();
+  const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
+  std::array<bool, static_cast<size_t>(kTileChunkCells)> whole{};
+  for (int32_t i = 0; i < kTileChunkCells; ++i) {
+    const tile_coord cell{x0 + i % kTileChunkSize, y0 + i / kTileChunkSize};
+    const block_ref b = map.block_at(cell, level);
+    if (!solid_block(map, &ts, cell, level, b))
+      continue;
+    const block_shape& shape = shape_of(b);
+    if (shape.covers == (15 | kCoversTop | kCoversBottom)) {
+      whole[static_cast<size_t>(i)] = true;
+      continue;
+    }
+    block_footprint f{{}, &shape, cell};
+    for (const vec2 p : at_most_eight(shape.foot))
+      f.polygon.push_back(
+          {(static_cast<float>(cell.x) + p.x) * size.x, (static_cast<float>(cell.y) + p.y) * size.y});
+    out.push_back(std::move(f));
+  }
+  for_each_merged([&](int32_t lx, int32_t ly) { return whole[static_cast<size_t>(ly * kTileChunkSize + lx)]; },
+      [&](int32_t lx, int32_t ly, int32_t end, int32_t bottom) {
+        const vec2 lo{static_cast<float>(x0 + lx) * size.x, static_cast<float>(y0 + ly) * size.y};
+        const vec2 hi{static_cast<float>(x0 + end + 1) * size.x, static_cast<float>(y0 + bottom + 1) * size.y};
+        out.push_back({{lo, {hi.x, lo.y}, hi, {lo.x, hi.y}}, &shape_of({}), {x0 + lx, y0 + ly}});
+      });
+  return out;
+}
+
+namespace {
+
+/// @brief The outlines of the blocks (thin walls aside) that @p takes accepts,
+///        as polygons of each row's vertical plane: local x and height, y down.
+///        Whole blocks side by side make one rectangle.
+template <typename Takes>
+std::map<int32_t, std::vector<collision_polygon>> block_silhouettes(
+    const tilemap_component& map, vec2 size, const Takes& takes) {
+  std::map<int32_t, std::vector<collision_polygon>> out;
+  std::map<std::pair<int32_t, int32_t>, std::set<int32_t>> whole; // (row, level) -> columns
+  for (const int32_t level : map.block_levels())
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            const block_ref b = ids[i] ? map.block_at(cell, level) : block_ref{};
+            if (b.thin() || !takes(cell, level, b))
+              continue;
+            const block_shape& shape = shape_of(b);
+            if (shape.covers == (15 | kCoversTop | kCoversBottom)) {
+              whole[{cell.y, level}].insert(cell.x);
+              continue;
+            }
+            float low = 0.0f, high = 1.0f;
+            if (b.shape == ramp_shape_id())
+              if (const auto run = map.ramp_run_at(cell, level)) {
+                low = run->low() - static_cast<float>(level);
+                high = run->high() - static_cast<float>(level);
+              }
+            collision_polygon poly;
+            for (const vec2 p : shape.silhouette(false)) {
+              // A Ramp in a run only rises its share.
+              const float z = b.shape == ramp_shape_id() ? (p.y > 0.0f ? low + (high - low) * p.y : 0.0f) : p.y;
+              poly.push_back({(static_cast<float>(cell.x) + p.x) * size.x, -(static_cast<float>(level) + z) * size.y});
+            }
+            if (b.shape == ramp_shape_id() && low > 0.0f && poly.size() == 3) {
+              // The low end of a higher cell of the run is a step of its own.
+              const bool east = ramp_face_of(b.turns) == tile_face::ramp_east;
+              poly = {{static_cast<float>(cell.x) * size.x, -static_cast<float>(level) * size.y},
+                  {static_cast<float>(cell.x) * size.x, -(static_cast<float>(level) + (east ? low : high)) * size.y},
+                  {(static_cast<float>(cell.x) + 1.0f) * size.x,
+                      -(static_cast<float>(level) + (east ? high : low)) * size.y},
+                  {(static_cast<float>(cell.x) + 1.0f) * size.x, -static_cast<float>(level) * size.y}};
+            }
+            out[cell.y].push_back(std::move(poly));
+          }
+        },
+        std::nullopt, {tile_face::block, level});
+  for (const auto& [at, columns] : whole)
+    for (auto it = columns.begin(); it != columns.end();) {
+      const int32_t first = *it;
+      int32_t last = first;
+      for (++it; it != columns.end() && *it == last + 1; ++it)
+        last = *it;
+      const float left = static_cast<float>(first) * size.x, right = static_cast<float>(last + 1) * size.x;
+      const float bottom = -static_cast<float>(at.second) * size.y, top = bottom - size.y;
+      out[at.first].push_back({{left, top}, {right, top}, {right, bottom}, {left, bottom}});
+    }
+  return out;
+}
+
+} // namespace
+
 std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& map, const tileset_asset& ts) {
   std::vector<slice_occluders> out;
   const tile_grid grid = map.grid(&ts);
@@ -313,6 +489,8 @@ std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& ma
               continue;
             const tile_coord cell{
                 chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            if (!map.block_at(cell, at.level).thin())
+              continue; // its block is the occluder
             std::shared_ptr<tilemap_component>& plane = planes[cell.y];
             if (!plane) {
               plane = bison::dynamic::instantiate<tilemap_component>(
@@ -324,10 +502,21 @@ std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& ma
         },
         std::nullopt, at);
   }
-  for (auto& [row, plane] : planes) {
-    slice_occluders slice{row, {}};
+  std::map<int32_t, slice_occluders> rows;
+  for (auto& [row, plane] : planes)
     for (tile_coord chunk : plane->chunk_coords())
-      slice.outlines.push_back(tilemap_chunk_occluders(*plane, ts, chunk));
+      rows[row].outlines.push_back(tilemap_chunk_occluders(*plane, ts, chunk));
+  for (auto& [row, polygons] : block_silhouettes(map, size, [&](tile_coord cell, int32_t level, const block_ref& b) {
+         return b.color || any_slot(map, cell, level, [&](int32_t id) {
+           return ts.occluder(id) != tile_occluder::None;
+         });
+       })) {
+    tile_occluder_outline outline;
+    outline.shapes = std::move(polygons);
+    rows[row].outlines.push_back(std::move(outline));
+  }
+  for (auto& [row, slice] : rows) {
+    slice.row = row;
     out.push_back(std::move(slice));
   }
   return out;
@@ -356,6 +545,11 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
               continue;
             const tile_coord cell{
                 chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            // The tiles of a block's slots collide as the block, if at all.
+            const block_ref b = map.block_at(cell, at.face == tile_face::floor ? at.level - 1 : at.level);
+            if (at.face == tile_face::floor ? !b.thin() && (shape_of(b).shows & kCoversTop)
+                                            : !b.thin() || thin_wall_solid(b).has_value())
+              continue;
             const float left = static_cast<float>(cell.x) * size.x, right = left + size.x;
             const float bottom = static_cast<float>(-at.level) * size.y, top = bottom - size.y;
             if (at.face == tile_face::north || at.face == tile_face::south) {
@@ -382,6 +576,34 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
         },
         std::nullopt, at);
   }
+  for (auto& [row, polygons] : block_silhouettes(map, size, [&](tile_coord cell, int32_t level, const block_ref& b) {
+         return b.shape == ramp_shape_id() ? b.collision != block_collision::none
+                                           : solid_block(map, &ts, cell, level, b);
+       }))
+    for (collision_polygon& poly : polygons)
+      rows[row].polygons.push_back(std::move(poly));
+  for (const int32_t level : map.block_levels())
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            const block_ref b = ids[i] ? map.block_at(cell, level) : block_ref{};
+            if (!ids[i] || !b.thin() || !thin_wall_solid(b).value_or(false))
+              continue;
+            const uint8_t sides = map.thin_wall_sides(cell, level);
+            const float left = static_cast<float>(cell.x) * size.x, right = left + size.x;
+            const float bottom = static_cast<float>(-level) * size.y, top = bottom - size.y;
+            // As tiles: a wall across the view fills its cell.
+            if (sides & (block_side_bit(tile_face::south) | block_side_bit(tile_face::north)))
+              rows[cell.y].polygons.push_back({{left, top}, {right, top}, {right, bottom}, {left, bottom}});
+            for (const auto& [side, x] : {std::pair{tile_face::west, left}, std::pair{tile_face::east, right}})
+              if (sides & block_side_bit(side))
+                rows[cell.y].walls.push_back(
+                    {{x - half, top}, {x + half, top}, {x + half, bottom}, {x - half, bottom}});
+          }
+        },
+        std::nullopt, {tile_face::block, level});
   for (auto& [row, plane] : planes) {
     tilemap_component& slice = *plane;
     for (tile_coord chunk : slice.chunk_coords())
@@ -419,7 +641,8 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
   seen.reserve(floors.size() * 2);
   for (tile_coord chunk : floors)
     append_unique(out, seen, chunk);
-  for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+  for (tile_face face :
+      {tile_face::south, tile_face::west, tile_face::north, tile_face::east, tile_face::block})
     for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
       append_unique(out, seen, chunk);
   return out;
@@ -428,7 +651,7 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
 std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& map) {
   std::vector<tile_coord> out;
   std::unordered_set<uint64_t> seen;
-  for (const face_ref& at : map.faces())
+  for (const face_ref& at : map.filled())
     for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
       append_unique(out, seen, chunk);
   return out;
@@ -437,7 +660,7 @@ std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& 
 uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coord chunk) {
   uint64_t rev = 1469598103934665603ull;
   auto mix = [&](uint64_t v) { rev = (rev ^ v) * 1099511628211ull; };
-  for (const face_ref& at : map.faces()) {
+  for (const face_ref& at : map.filled()) {
     mix(static_cast<uint64_t>(static_cast<uint32_t>(at.level * 16 + static_cast<int32_t>(at.face))));
     mix(map.chunk_revision(chunk, at));
     if (is_ramp(at.face))
@@ -450,7 +673,8 @@ uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coo
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk) {
   uint64_t rev = map.chunk_revision(chunk);
   if (map.has_structure())
-    for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    for (tile_face face :
+        {tile_face::south, tile_face::west, tile_face::north, tile_face::east, tile_face::block})
       rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, {face, 0});
   return rev;
 }

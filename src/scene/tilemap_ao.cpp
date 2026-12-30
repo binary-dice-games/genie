@@ -52,11 +52,12 @@ face_frame frame_of(tile_face face) {
 ///        and tile properties it looked up: use it within one pass.
 class crease_finder {
  public:
-  crease_finder(const tilemap_component& map, const tileset_asset& tileset) : map_(map), tileset_(tileset) {}
+  crease_finder(const tilemap_component& map, const tileset_asset* tileset)
+      : map_(map), tileset_(tileset), blocks_(!map.block_levels().empty()) {}
 
   ao_mask mask(tile_coord cell, face_ref at) {
     const int32_t id = tile(cell, at);
-    if (!id || (at.face == tile_face::floor && traits_of(id).raised))
+    if (id ? at.face == tile_face::floor && traits_of(id).raised : !on_block(cell, at))
       return 0;
     const face_frame frame = frame_of(at.face);
     const step front = step{cell.x, cell.y, at.level} + frame.front;
@@ -90,12 +91,14 @@ class crease_finder {
 
   const traits& traits_of(int32_t id) {
     auto [it, inserted] = traits_.try_emplace(id);
-    if (inserted)
-      it->second = {tileset_.ambient_raised(id), tileset_.ambient_occluder(id) != tile_ambient_occluder::None};
+    if (inserted && tileset_)
+      it->second = {tileset_->ambient_raised(id), tileset_->ambient_occluder(id) != tile_ambient_occluder::None};
     return it->second;
   }
 
-  int32_t tile(tile_coord cell, face_ref at) {
+  int32_t tile(tile_coord cell, face_ref at) { return id_at(cell, at) & kTileIdMask; }
+
+  int32_t id_at(tile_coord cell, face_ref at) {
     const tile_coord chunk = tile_grid::chunk_of(cell);
     const std::array<int32_t, 4> key{chunk.x, chunk.y, static_cast<int32_t>(at.face), at.level};
     slot& s = slots_[(static_cast<uint32_t>(chunk.x) * 3u + static_cast<uint32_t>(chunk.y) * 5u +
@@ -106,18 +109,40 @@ class crease_finder {
     if (!s.ids)
       return 0;
     const int32_t x = cell.x - chunk.x * kTileChunkSize, y = cell.y - chunk.y * kTileChunkSize;
-    return s.ids[y * kTileChunkSize + x] & kTileIdMask;
+    return s.ids[y * kTileChunkSize + x];
+  }
+
+  /// Whether a colored block fills side @p side (`block_shape::covers`) of its
+  /// cell; a painted side counts by its tile.
+  bool block_covers(tile_coord cell, int32_t level, uint8_t side) {
+    const int32_t id = blocks_ ? id_at(cell, {tile_face::block, level}) : 0;
+    if (!id)
+      return false;
+    const block_ref b = unpack_block(id);
+    if (!b.color)
+      return false;
+    return b.thin() ? side < kCoversTop && (map_.thin_wall_sides(cell, level) & side)
+                    : b.shape != ramp_shape_id() && (shape_of(b).covers & side);
+  }
+
+  /// Whether face @p at with no tile shows the color of a block.
+  bool on_block(tile_coord cell, face_ref at) {
+    if (!blocks_ || is_ramp(at.face))
+      return false;
+    return at.face == tile_face::floor ? block_covers(cell, at.level - 1, kCoversTop)
+                                       : block_covers(cell, at.level, block_side_bit(at.face));
   }
 
   bool occludes(tile_coord cell, face_ref at) {
     const int32_t id = tile(cell, at);
-    return id && traits_of(id).occludes;
+    return (id && traits_of(id).occludes) || on_block(cell, at);
   }
 
   bool bounded(step from, step toward) {
     const tile_coord cell{from.x, from.y};
     if (toward.level != 0)
-      return occludes(cell, {tile_face::floor, toward.level > 0 ? from.level + 1 : from.level});
+      return occludes(cell, {tile_face::floor, toward.level > 0 ? from.level + 1 : from.level}) ||
+          (toward.level > 0 && block_covers(cell, from.level + 1, kCoversBottom));
     const tile_coord next{cell.x + toward.x, cell.y + toward.y};
     // The side of the neighbour turned toward this cell.
     const tile_face face = toward.y < 0 ? tile_face::south
@@ -136,7 +161,8 @@ class crease_finder {
     const int32_t* ids = nullptr;
   };
   const tilemap_component& map_;
-  const tileset_asset& tileset_;
+  const tileset_asset* tileset_; ///< Null: the map only has blocks.
+  const bool blocks_;
   std::array<slot, 64> slots_{};
   std::unordered_map<int32_t, traits> traits_;
 };
@@ -144,7 +170,7 @@ class crease_finder {
 } // namespace
 
 ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at) {
-  return crease_finder(map, tileset).mask(cell, at);
+  return crease_finder(map, &tileset).mask(cell, at);
 }
 
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out) {
@@ -183,28 +209,31 @@ size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 
 
 // ── Cache ────────────────────────────────────────────────────────────────────
 
-void tilemap_ao_cache::sync(const tilemap_component& map, const tileset_asset& tileset) {
+void tilemap_ao_cache::sync(const tilemap_component& map, const tileset_asset* tileset) {
+  const int32_t tileset_revision = tileset ? tileset->revision() : 0;
   map.faces(); // indexes a replaced page, which moves the revision
-  if (map_ == &map && tileset_ == &tileset && map_revision_ == map.revision() &&
-      tileset_revision_ == tileset.revision())
+  if (map_ == &map && tileset_ == tileset && map_revision_ == map.revision() &&
+      tileset_revision_ == tileset_revision)
     return;
-  if (tileset_ != &tileset || tileset_revision_ != tileset.revision())
+  if (tileset_ != tileset || tileset_revision_ != tileset_revision)
     chunks_.clear();
   map_ = &map;
-  tileset_ = &tileset;
+  tileset_ = tileset;
   map_revision_ = map.revision();
-  tileset_revision_ = tileset.revision();
+  tileset_revision_ = tileset_revision;
   ++generation_;
   last_ = nullptr;
   std::erase_if(chunks_, [&](const auto& entry) {
     const auto& [cx, cy, face, level] = entry.first;
-    return !map.chunk_tiles({cx, cy}, {static_cast<tile_face>(face), level});
+    const auto at = static_cast<tile_face>(face);
+    return !map.chunk_tiles({cx, cy}, {at, level}) &&
+        !map.chunk_tiles({cx, cy}, {tile_face::block, at == tile_face::floor ? level - 1 : level});
   });
 }
 
 uint64_t tilemap_ao_cache::chunk_stamp(tile_coord chunk) const {
   uint64_t h = 1;
-  for (const face_ref& at : map_->faces())
+  for (const face_ref& at : map_->filled())
     for (int32_t dy = -1; dy <= 1; ++dy)
       for (int32_t dx = -1; dx <= 1; ++dx) {
         // Absent chunks do not count, so a new face or level elsewhere in the
@@ -231,7 +260,7 @@ ao_mask tilemap_ao_cache::mask(tile_coord cell, face_ref at) {
     if (const uint64_t stamp = chunk_stamp(chunk); stamp != entry.stamp) {
       entry.stamp = stamp;
       ++rebuilt_;
-      crease_finder finder(*map_, *tileset_);
+      crease_finder finder(*map_, tileset_);
       for (int32_t i = 0; i < kTileChunkCells; ++i)
         entry.masks[static_cast<size_t>(i)] =
             finder.mask({first.x + i % kTileChunkSize, first.y + i / kTileChunkSize}, at);
@@ -244,7 +273,7 @@ uint64_t tilemap_ao_cache::memory_bytes() const {
   return chunks_.size() * sizeof(chunk_entry);
 }
 
-tilemap_ao_cache* prepare_tilemap_ao(const tilemap_component& map, const tileset_asset& tileset, bool enabled) {
+tilemap_ao_cache* prepare_tilemap_ao(const tilemap_component& map, const tileset_asset* tileset, bool enabled) {
   std::shared_ptr<tilemap_ao_cache>& cache = map.ao_cache();
   const bool draws = enabled && map.ambient_occlusion() && !map.tile_sprite() && map.ao_strength() > 0.0f;
   if (!draws) {

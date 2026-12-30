@@ -96,6 +96,15 @@ bool same_rect(const rect& a, const rect& b) {
 
 } // namespace
 
+std::optional<int> facing_code(vec3 normal) {
+  const float across = std::hypot(normal.x, normal.y);
+  if (across < 0.3f)
+    return std::nullopt;
+  constexpr float kTurn = 6.28318530717958648f;
+  const int step = static_cast<int>(std::lround(std::atan2(normal.x, normal.y) / kTurn * 64.0f)) & 63;
+  return across > 0.75f ? step : step + 64;
+}
+
 packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& material) {
   packed_vertex out;
   out.x = v.x;
@@ -116,9 +125,13 @@ packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& mater
   out.data0 = static_cast<uint32_t>(steps + 0.5f) | uint32_t{unorm8(v.emissive)} << 16 |
       (material.albedo_slot & 15u) << 24 | (material.normal_slot & 15u) << 28;
 
-  // `upright` is 0, 1, an isometric wall's code, or 2 + (128 + dx / 2) / 255.
+  // `upright` is 0, 1, an isometric wall's code, 2 + (128 + dx / 2) / 255, or
+  // `kFacingBase` + a facing_code() of a block's face.
   uint32_t kind = v.upright == 0.0f ? 0u : 1u, offset = 0;
-  if (v.upright >= 1.5f) {
+  if (v.upright >= kFacingBase - 0.5f) {
+    kind = 5;
+    offset = static_cast<uint32_t>(v.upright - kFacingBase + 0.5f) & 127u;
+  } else if (v.upright >= 1.5f) {
     kind = 2;
     offset = static_cast<uint32_t>(std::clamp((v.upright - 2.0f) * 255.0f * 128.0f, 0.0f, 32767.0f) + 0.5f);
   } else if (std::abs(v.upright - kRight) < 0.001f) {
@@ -152,6 +165,7 @@ geometry_vertex unpack_vertex(const packed_vertex& v, vertex_material* material)
       : kind == 1        ? 1.0f
       : kind == 2        ? 2.0f + static_cast<float>(v.data1 >> kOffsetShift) / (128.0f * 255.0f)
       : kind == 3        ? kRight
+      : kind == 5        ? kFacingBase + static_cast<float>(v.data1 >> kOffsetShift & 127u)
                          : kLeft;
   const float magnitude = 1.0f + static_cast<float>(v.data1 >> kTurnShift & 3u);
   out.normal_x = v.data1 & kNegXBit ? -magnitude : magnitude;
@@ -190,6 +204,7 @@ bool geometry_list::unlit() const {
 }
 
 void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots) {
+  white_ = white;
   main.clear();
   overlay.clear();
   main.fill = white;
@@ -205,6 +220,8 @@ void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int textu
   cut.reset();
   volumes = nullptr;
   edges = {};
+  form_shading = false;
+  solid_map = nullptr;
 }
 
 /// @brief The run @p material's next quad joins (the last one, or a new one),

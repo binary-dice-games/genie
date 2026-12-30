@@ -4,12 +4,14 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/render/occlusion_map.hpp"
 #include "src/scene/tilemap_collision.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/tilemap_component.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -50,6 +52,18 @@ void merge_collinear(collision_polygon& poly) {
   }
 }
 
+/// @brief Whether the block @p b in @p cell stops light: a colored one, or one
+///        with an occluding tile.
+bool block_occludes(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, const block_ref& b) {
+  if (b.color)
+    return true;
+  for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    if (const int32_t id = map.get_tile(cell, std::nullopt, {side, 0}) & kTileIdMask;
+        id && ts.occluder(id) != tile_occluder::None)
+      return true;
+  return false;
+}
+
 } // namespace
 
 tile_occluder_outline tilemap_chunk_occluders(
@@ -64,15 +78,32 @@ tile_occluder_outline tilemap_chunk_occluders(
   std::set<qedge> edges;
   std::map<qpoint, vec2> position;
   bool any_collision_tile = false;
+  const bool blocks = !map.block_levels().empty();
+  std::vector<collision_polygon> block_feet;
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
     for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
-      const int32_t id = map.get_tile({x0 + lx, y0 + ly});
-      if (!id)
-        continue;
-      const tile_occluder kind = ts.occluder(id);
+      const tile_coord cell{x0 + lx, y0 + ly};
+      const int32_t id = map.get_tile(cell);
+      const tile_occluder kind = id ? ts.occluder(id) : tile_occluder::None;
       if (kind == tile_occluder::Collision)
         any_collision_tile = true;
-      if (kind != tile_occluder::Full)
+      // A block occludes with its outline: a whole one as a Full tile does
+      // (spec/71_block_shapes DESIGN 5.5).
+      const block_ref b = blocks ? map.block_at(cell, 0) : block_ref{};
+      bool full = kind == tile_occluder::Full;
+      if (!b.thin() && b.shape != ramp_shape_id() && block_occludes(map, ts, cell, b)) {
+        const block_shape& shape = shape_of(b);
+        if (shape.covers & (kCoversTop | kCoversBottom)) {
+          full = true;
+        } else if (!full) {
+          collision_polygon foot;
+          for (const vec2 p : shape.foot)
+            foot.push_back({(static_cast<float>(cell.x) + p.x) * grid.cell_size().x,
+                (static_cast<float>(cell.y) + p.y) * grid.cell_size().y});
+          block_feet.push_back(std::move(foot));
+        }
+      }
+      if (!full)
         continue;
       const tile_polygon pts = grid.cell_polygon({x0 + lx, y0 + ly});
       for (size_t i = 0; i < pts.size(); ++i) {
@@ -115,9 +146,12 @@ tile_occluder_outline tilemap_chunk_occluders(
         map, ts, chunk, [&](int32_t id) { return ts.occluder(id) == tile_occluder::Collision; });
     out.shapes = std::move(collision);
   }
+  out.shapes.insert(out.shapes.end(), block_feet.begin(), block_feet.end());
   const vec2 size = grid.cell_size();
   const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
-  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, 0, [](const block_ref& b) {
+         return b.color ? std::optional<bool>{true} : std::nullopt;
+       })) {
     if (run.along_x) {
       const float y = static_cast<float>(y0 + run.line) * size.y;
       out.walls.push_back({vec2{static_cast<float>(x0 + run.start) * size.x, y},

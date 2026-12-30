@@ -53,6 +53,9 @@ namespace bdg::genie::viewport {
 using namespace bdg::bison;
 namespace wish = bdg::wish;
 
+/// The colour painted walls and floors have in the editor's Blocks mode.
+constexpr color3 kClay{0.74f, 0.68f, 0.62f};
+
 template <typename VertexAt>
 void append_ao_quads(frame_builder& frame, const quad_material& material, const tilemap_component& map, ao_mask mask,
     const VertexAt& vertex_at) {
@@ -77,7 +80,7 @@ void append_ao_quads(frame_builder& frame, const quad_material& material, const 
 ///        by `frame_builder::volumes`.
 class tile_tint {
  public:
-  tile_tint(const tilemap_component& map, const tileset_asset& ts, const frame_builder& frame)
+  tile_tint(const tilemap_component& map, const tileset_asset* ts, const frame_builder& frame)
       : map_(map), ts_(ts), cut_(frame.cut ? &*frame.cut : nullptr) {
     // A tile sprite fades as one object (`frame_builder::set_fade()`).
     if (frame.volumes && !frame.volumes->empty() && !map.tile_sprite())
@@ -102,7 +105,7 @@ class tile_tint {
 
  private:
   const tilemap_component& map_;
-  const tileset_asset& ts_;
+  const tileset_asset* ts_; ///< Null: the map has none, and only blocks.
   const slice_cut* cut_;
   std::optional<map_cull> cull_;
 };
@@ -242,18 +245,19 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts || tiles.empty())
     return;
-  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, ts, ambient_occlusion && frame.solid_map != &map);
+  const bool solid_view = frame.solid_map == &map; // the editor's Blocks mode
   const tile_grid grid = map.grid(ts);
   const std::string& atlas_path = ts->definition().atlas;
-  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const bool has_normal = !solid_view && atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
   const transform2d map_world = map.draw_transform();
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
-  const tile_tint tint(map, *ts, frame);
+  const tile_tint tint(map, ts, frame);
   const tilemap_component::page_ref page = map.shown_page(view.heading);
-  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  const float emissive = solid_view ? 1.0f : std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
   const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
   const object* owner = map.owner();
@@ -265,13 +269,17 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     if (tint.hidden(tile.cell, {}))
       continue;
     const atlas_image_entry* entry = &atlas->image(tile.image);
-    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    ImTextureID albedo = solid_view
+        ? frame.white()
+        : resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
     if (!albedo)
       continue;
     ImTextureID normal = has_normal
         ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
         : ImTextureID{};
-    const color4 t = tint(tile.cell, {});
+    color4 t = tint(tile.cell, {});
+    if (solid_view)
+      t = {t.r * kClay.r, t.g * kClay.g, t.b * kClay.b, t.a};
     const rect& l = tile.local;
     // In view space: the ground turns; a billboard moves to its turned feet.
     const transform2d world = view.heading == view_heading::north ? map_world
@@ -407,6 +415,192 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   }
 }
 
+namespace {
+
+/// @brief What the blocks of one append_wall_quads() call share.
+struct block_painter {
+  wish::imgui_renderer& r;
+  tilemap_component& map;
+  const wish::context& s;
+  const view_2d& view;
+  const view_2d draw; ///< `view.facing_north()`.
+  frame_builder& frame;
+  const tile_tint& tint;
+  tile_edge_lines& edges;
+  tilemap_ao_cache* ao;
+  float facing_scale;
+  shadow_layer* shadow_rec;
+  const void* owner;
+  bool solid_view; ///< The Blocks mode of the editor shows this map.
+  std::vector<color3> palette = map.block_colors();
+
+  void append(const wall_draw& w) const;
+
+ private:
+  color3 color_of(const wall_draw& w) const {
+    if (!w.color)
+      return kClay;
+    return w.color <= palette.size() ? palette[w.color - 1u] : color3{0.5f, 0.5f, 0.5f};
+  }
+};
+
+/// @brief The part of an atlas image a slot shows: the cell at its bottom left
+///        (a wall's image may be larger).
+rect slot_uv(const atlas_image_entry& entry, vec2 tile_size) {
+  const float w = entry.pixel_size.x > 0.0f ? std::min(tile_size.x / entry.pixel_size.x, 1.0f) : 1.0f;
+  const float h = entry.pixel_size.y > 0.0f ? std::min(tile_size.y / entry.pixel_size.y, 1.0f) : 1.0f;
+  return {{entry.uv.min.x, entry.uv.max.y - (entry.uv.max.y - entry.uv.min.y) * h},
+      {entry.uv.min.x + (entry.uv.max.x - entry.uv.min.x) * w, entry.uv.max.y}};
+}
+
+void block_painter::append(const wall_draw& w) const {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  const float emissive = solid_view ? 1.0f : std::clamp(map.emissive(), 0.0f, 1.0f);
+  const bool lit = facing_scale > 0.0f && map.receives_shadows() && !solid_view;
+  // Whatever may hide a neighbour alone leaves this block's sides to be seen.
+  const bool all = frame.cut || (frame.volumes && !frame.volumes->empty()) || view.near_row;
+  wall_draw shown = w;
+  if (solid_view) {
+    shown.slots.fill(-1);
+    shown.color = std::max<uint8_t>(w.color, 1);
+    shown.hidden = static_cast<uint8_t>(shown.hidden & ~kCoversTop); // its floor tile is not drawn
+  }
+  const color4 t = tint(w.cell, w.at);
+  const uint64_t part = block_shadow_part(w.cell, w.at.level);
+  const bool round = w.shape->radius > 0.0f || w.shape->foot.size() > 4;
+  edges.enter({tile_face::block, w.at.level * 4096 + w.cell.y, static_cast<float>(w.cell.x)});
+  for (const block_quad& q : block_quads(shown, view.heading, all)) {
+    std::array<vec2, 4> ground;
+    std::array<vec2, 4> clip;
+    for (size_t i = 0; i < 4; ++i) {
+      ground[i] = view.turn(q.ground[i]);
+      clip[i] = draw.to_clip_raised(ground[i], {ground[i].x, ground[i].y - q.heights[i]});
+    }
+    // Seen only from outside: its corners then run clockwise on the screen.
+    float area = 0.0f;
+    for (size_t i = 0; i < 4; ++i)
+      area += clip[i].x * clip[(i + 1) % 4].y - clip[(i + 1) % 4].x * clip[i].y;
+    if (area * view.size.x * view.size.y <= 1e-2f)
+      continue;
+    const vec2 across = view.turn_vector({q.normal.x, q.normal.y});
+    const vec3 normal{across.x, across.y, q.normal.z};
+
+    quad_material material{frame.white(), {}};
+    rect uv{{0.5f, 0.5f}, {0.5f, 0.5f}};
+    color3 paint{1.0f, 1.0f, 1.0f};
+    if (q.image >= 0) {
+      const atlas_image_entry& entry = atlas->image(q.image);
+      const std::string& path = ts->definition().atlas;
+      material.albedo = resolve_atlas_page_texture(r, *atlas, path, atlas_channel::Albedo, entry.page, s);
+      if (!material.albedo)
+        continue;
+      if (atlas->page_count(atlas_channel::Normal) > 0)
+        material.normal = resolve_atlas_page_texture(r, *atlas, path, atlas_channel::Normal, entry.page, s);
+      uv = slot_uv(entry, ts->definition().grid.tile_size);
+    } else {
+      const float shade = block_form_shade(normal);
+      // Lights shade a face by which way it looks; half of the fixed shade
+      // keeps the sides apart where one light reaches them all.
+      paint = (solid_view ? (w.color ? color_of(w) : kClay) : color_of(w)) *
+          (frame.form_shading || solid_view ? shade : 0.5f + 0.5f * shade);
+    }
+    const std::optional<int> code = lit ? facing_code(normal) : std::nullopt;
+    geometry_vertex verts[4];
+    for (size_t i = 0; i < 4; ++i) {
+      geometry_vertex& v = verts[i];
+      v = {};
+      v.x = clip[i].x;
+      v.y = clip[i].y;
+      v.u = uv.min.x + (uv.max.x - uv.min.x) * q.uv[i].x;
+      v.v = uv.min.y + (uv.max.y - uv.min.y) * q.uv[i].y;
+      v.emissive = emissive;
+      v.r = t.r * paint.r;
+      v.g = t.g * paint.g;
+      v.b = t.b * paint.b;
+      v.a = t.a;
+      v.normal_x = 1.0f;
+      v.w = draw.depth(ground[i].y);
+      if (code) {
+        v.height = (draw.to_clip(ground[i]).y - clip[i].y) * facing_scale;
+        v.upright = kFacingBase + static_cast<float>(*code);
+      }
+    }
+    frame.append_quad(material, verts);
+
+    const auto vertex_at = [&](vec2 at) {
+      geometry_vertex v = verts[0];
+      const auto mix = [&](auto field) {
+        return (verts[0].*field * (1.0f - at.x) + verts[1].*field * at.x) * (1.0f - at.y) +
+            (verts[3].*field * (1.0f - at.x) + verts[2].*field * at.x) * at.y;
+      };
+      const vec2 g = (ground[0] * (1.0f - at.x) + ground[1] * at.x) * (1.0f - at.y) +
+          (ground[3] * (1.0f - at.x) + ground[2] * at.x) * at.y;
+      const float height = (q.heights[0] * (1.0f - at.x) + q.heights[1] * at.x) * (1.0f - at.y) +
+          (q.heights[3] * (1.0f - at.x) + q.heights[2] * at.x) * at.y;
+      const vec2 p = draw.to_clip_raised(g, {g.x, g.y - height});
+      v.x = p.x;
+      v.y = p.y;
+      v.u = mix(&geometry_vertex::u);
+      v.v = mix(&geometry_vertex::v);
+      v.height = mix(&geometry_vertex::height);
+      v.w = draw.depth(g.y);
+      return v;
+    };
+    // Creases with what stands around the cell: on a whole side of it.
+    const std::array<vec2, 4> whole{vec2{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    if (ao && q.side && q.uv == whole && (w.shape->covers & (block_side_bit(*q.side) | kCoversTop))) {
+      const face_ref at = *q.side == tile_face::floor ? face_ref{tile_face::floor, w.at.level + 1}
+                                                      : face_ref{*q.side, w.at.level};
+      if (const ao_mask mask = ao->mask(w.cell, at))
+        append_ao_quads(frame, material, map, mask, vertex_at);
+    }
+    if (edges.active() && !round)
+      edges.add(vertex_at);
+
+    if (!shadow_rec)
+      continue;
+    // Whatever stands up hides the floor shadows behind it, and its upright
+    // faces receive their own.
+    shadow_receiver rec;
+    rec.owner = owner;
+    rec.part = part;
+    rec.quad = true;
+    for (size_t i = 0; i < 4; ++i) {
+      rec.quad_clip[i] = {verts[i].x, verts[i].y};
+      rec.quad_w[i] = verts[i].w;
+    }
+    const auto [low, high] = std::minmax_element(q.heights.begin(), q.heights.end());
+    const vec2 base = ground[2] - ground[3];
+    const bool upright = std::abs(normal.z) < 1e-3f && base.length() > 1e-3f;
+    // The mask is a rectangle: a triangle keeps none, or it would spill.
+    const bool square = std::abs(q.heights[0] - q.heights[1]) < 1e-3f && std::abs(q.heights[2] - q.heights[3]) < 1e-3f;
+    rec.receives = upright && square && map.receives_shadows();
+    // The whole face hides what is behind it, whatever its tile leaves out.
+    rec.albedo = frame.white();
+    rec.uv_min = rec.uv_max = {0.5f, 0.5f};
+    if (upright) {
+      const float half = base.length() * 0.5f;
+      const vec2 middle = (ground[2] + ground[3]) * 0.5f;
+      rec.world.tx = middle.x;
+      rec.world.ty = middle.y;
+      rec.axis = std::abs(base.y) < 1e-3f ? vec2{1.0f, 0.0f} : base / (2.0f * half);
+      rec.local = rect{{-half, -*high}, {half, -*low}};
+    } else {
+      rect bounds;
+      for (size_t i = 0; i < 4; ++i) {
+        const vec2 at{ground[i].x, ground[i].y - q.heights[i]};
+        bounds.min = i ? vec2{std::min(bounds.min.x, at.x), std::min(bounds.min.y, at.y)} : at;
+        bounds.max = i ? vec2{std::max(bounds.max.x, at.x), std::max(bounds.max.y, at.y)} : at;
+      }
+      rec.local = bounds;
+    }
+    shadow_rec->receive(rec, tint.shown(w.cell, w.at));
+  }
+}
+
+} // namespace
+
 void append_wall_quads(
     wish::imgui_renderer& r,
     tilemap_component& map,
@@ -420,35 +614,48 @@ void append_wall_quads(
     bool ambient_occlusion) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
-  if (!atlas || !ts || walls.empty())
+  if (walls.empty())
     return;
-  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  const bool solid_view = frame.solid_map == &map;
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, ts, ambient_occlusion && !solid_view);
   // The world size of a cell; a level is as tall as a cell is deep.
   const vec2 cell_size = map.grid(ts).cell_size();
   const transform2d map_world = map.draw_transform();
   const vec2 cell_world{cell_size.x * map_world.m00, cell_size.y * map_world.m11};
-  const std::string& atlas_path = ts->definition().atlas;
-  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const std::string atlas_path = ts ? ts->definition().atlas : std::string{};
+  const bool has_normal = atlas && !solid_view && atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
-  const tile_tint tint(map, *ts, frame);
-  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
-  const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
+  const tile_tint tint(map, ts, frame);
+  const float emissive = solid_view ? 1.0f : std::clamp(map.emissive(), 0.0f, 1.0f);
+  const bool lit_upright = facing_scale > 0.0f && map.receives_shadows() && !solid_view;
   tile_edge_lines edges(frame, map, view);
+  const block_painter blocks{
+      r, map, s, view, draw, frame, tint, edges, ao, facing_scale, shadow_rec, owner, solid_view};
   for (const wall_draw& w : walls) {
     if (tint.hidden(w.cell, w.at))
+      continue;
+    if (w.shape) {
+      blocks.append(w);
+      continue;
+    }
+    if (!atlas || !ts)
       continue;
     const atlas_image_entry* entry = &atlas->image(w.image);
     const vec2 a = view.turn(w.left), b = view.turn(w.right);
     // A face is seen only from outside its block.
     if (!w.flat() && !face_in_sight(view, a, b, w.bottom, w.top))
       continue;
-    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    ImTextureID albedo = solid_view
+        ? frame.white()
+        : resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
     if (!albedo)
       continue;
     ImTextureID normal = has_normal
         ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
         : ImTextureID{};
-    const color4 t = tint(w.cell, w.at);
+    color4 t = tint(w.cell, w.at);
+    if (solid_view)
+      t = {t.r * kClay.r, t.g * kClay.g, t.b * kClay.b, t.a};
     const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
     struct corner {
       vec2 ground;
