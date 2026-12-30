@@ -29,6 +29,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_tile_tool.cpp
     test_perf_render.cpp
     test_occlusion_pass.cpp
+    test_shadow_pass.cpp
   )
   target_compile_definitions(genie_imgui_tests PRIVATE
     GENIE_TEST_FONT="${genie_test_font}")

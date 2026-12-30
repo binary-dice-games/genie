@@ -114,6 +114,13 @@ struct block_shape {
   bool flat = false;
   bool faces_view = false; ///< Flat, and turned to whoever looks (`shape_seen()`).
   bool flipped = false;    ///< Upside down.
+  /// `parts_order()`: by which cell side is longer, then by heading. Empty for
+  /// a shape of one part, which needs no order: its visible faces never overlap.
+  std::vector<std::vector<uint8_t>> part_orders;
+
+  /// @brief The indices of `parts` far to near, looking @p heading at a cell of
+  ///        @p cell units. Only for shapes of several parts.
+  const std::vector<uint8_t>& parts_order(view_heading heading, vec2 cell) const;
 
   /// @brief Height of its surface above @p at (cell space), or nothing
   ///        outside the shape.

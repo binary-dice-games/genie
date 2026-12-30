@@ -125,6 +125,7 @@ struct shadow_pass_result {
   bool rendered = false;
   int passes = 0;      ///< GPU passes issued (mask + blur).
   int stamps = 0;      ///< Caster shadows stamped, on the floor or on a receiver.
+  int tested = 0; ///< Pairs of a caster and a receiver looked at: what the pass costs.
   int erases = 0;      ///< Cells erased from the floor shadow.
   int draws = 0;       ///< Draw calls issued, blur passes included.
 };
