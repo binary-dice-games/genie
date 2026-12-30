@@ -30,6 +30,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -1839,6 +1840,43 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
   sync_widgets(sc, base, pointer, all, dt);
 
   // States and transitions of every widget.
+  auto show_state = [&](object& obj, ui_interactable& widget, ui_state state, float step) {
+    if (state != widget.state()) {
+      widget.set_state(state);
+      if (events_) {
+        auto params = std::make_shared<dynamic>();
+        (*params)["state"_rkey] = std::string{ui_state_name(state)};
+        events_->send("ui_state_changed"_key, obj.id(), dynamic_ptr{params});
+      }
+    }
+    object* target = ref(sc, widget.target_ref());
+    if (!target)
+      target = &obj;
+    if (widget.state_animations() && widget.animated_state != state) {
+      widget.animated_state = state;
+      if (auto* anim = comp_of<animation_component>(*target, "AnimationComponent"_key)) {
+        std::string name = ui_state_name(state);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+        anim->play(name);
+      }
+    }
+    apply_transition(*target, widget, step);
+    if (widget.label_colors() && widget.transition() == ui_transition::color_tint) {
+      object* label = ref(sc, widget.label_ref());
+      if (!label)
+        label = first_text_child(obj);
+      if (auto* text = label ? comp_of<text_component>(*label, "TextComponent"_key) : nullptr) {
+        if (!widget.label_base_color)
+          widget.label_base_color = text->color();
+        const color4 tint = widget.state_color(state);
+        const color4& b = *widget.label_base_color;
+        const color4 want{b.r * tint.r, b.g * tint.g, b.b * tint.b, b.a * tint.a};
+        if (!same(text->color(), want))
+          (*text)["color"_key] = std::vector<float>{want.r, want.g, want.b, want.a};
+      }
+    }
+  };
+  std::unordered_set<std::uint32_t> lit;
   for (const ui_element_ref& e : all) {
     if (!e.widget)
       continue;
@@ -1851,41 +1889,20 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       state = ui_state::hover;
     else if (focus_visible_ && e.obj->id().id == focused_)
       state = ui_state::selected;
-    if (state != e.widget->state()) {
-      e.widget->set_state(state);
-      if (events_) {
-        auto params = std::make_shared<dynamic>();
-        (*params)["state"_rkey] = std::string{ui_state_name(state)};
-        events_->send("ui_state_changed"_key, e.obj->id(), dynamic_ptr{params});
-      }
-    }
-    object* target = ref(sc, e.widget->target_ref());
-    if (!target)
-      target = e.obj;
-    if (e.widget->state_animations() && e.widget->animated_state != state) {
-      e.widget->animated_state = state;
-      if (auto* anim = comp_of<animation_component>(*target, "AnimationComponent"_key)) {
-        std::string name = ui_state_name(state);
-        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
-        anim->play(name);
-      }
-    }
-    apply_transition(*target, *e.widget, dt);
-    if (e.widget->label_colors() && e.widget->transition() == ui_transition::color_tint) {
-      object* label = ref(sc, e.widget->label_ref());
-      if (!label)
-        label = first_text_child(*e.obj);
-      if (auto* text = label ? comp_of<text_component>(*label, "TextComponent"_key) : nullptr) {
-        if (!e.widget->label_base_color)
-          e.widget->label_base_color = text->color();
-        const color4 tint = e.widget->state_color(state);
-        const color4& b = *e.widget->label_base_color;
-        const color4 want{b.r * tint.r, b.g * tint.g, b.b * tint.b, b.a * tint.a};
-        if (!same(text->color(), want))
-          (*text)["color"_key] = std::vector<float>{want.r, want.g, want.b, want.a};
-      }
-    }
+    if (state != ui_state::normal && state != ui_state::disabled)
+      lit.insert(e.obj->id().id);
+    lit_.erase(e.obj->id().id);
+    show_state(*e.obj, *e.widget, state, dt);
   }
+  // Those that left the input (hidden, or below a modal panel) go back to
+  // normal at once: nothing else would tell them.
+  for (const std::uint32_t id : lit_) {
+    object* obj = sc.find_object(key_t{id});
+    ui_interactable* widget = obj ? widget_of(*obj) : nullptr;
+    if (widget)
+      show_state(*obj, *widget, ui_state::normal, std::numeric_limits<float>::max());
+  }
+  lit_ = std::move(lit);
 
   pointer_over_ui_ = hit != nullptr || blocked || was_captured || captured_.id != 0 || scroll_drag_.active;
   return pointer_over_ui_;

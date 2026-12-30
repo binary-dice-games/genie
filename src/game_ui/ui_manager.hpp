@@ -438,6 +438,7 @@ class ui_manager : public bison::dynamic {
   std::shared_ptr<audio_manager> audio_;
   bison::key_t hovered_{0U};
   bison::key_t captured_{0U};
+  std::unordered_set<std::uint32_t> lit_; ///< Widgets shown hovered, pressed or selected in the last frame.
   bool was_down_ = false;
   bool pointer_over_ui_ = false;
   std::optional<view_2d> view_; ///< The last Game view (process_input()).

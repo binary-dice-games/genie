@@ -253,6 +253,30 @@ TEST_F(UiPanelsTest, ModalBlocksPointerAndNavigationBelow) {
   EXPECT_FALSE(std::find(log.begin(), log.end(), "ui_click:B11") == log.end()) << "unblocked after closing";
 }
 
+TEST_F(UiPanelsTest, HoveredWidgetGoesBackToNormalWhenItLeavesTheInput) {
+  std::vector<std::string> states;
+  events->subscribe("ui_state_changed"_key, [&](const event& e) {
+    states.push_back(names[e.source_id.id] + ":" + e.params->get_as<std::string>("state"_key));
+  });
+  const ui_pointer over_b11{true, {400.0f, 300.0f}, false};
+  frame({}, 0.016f, over_b11);
+  ASSERT_EQ(button("B11")->state(), ui_state::hover);
+
+  mgr->open_panel(*sc, *dialog); // covered by a modal panel
+  frame({}, 0.016f, over_b11);
+  EXPECT_EQ(button("B11")->state(), ui_state::normal);
+  mgr->back(*sc);
+  frame({}, 0.016f, over_b11);
+  EXPECT_EQ(button("B11")->state(), ui_state::hover);
+
+  mgr->open_panel(*sc, *options); // hidden with its panel
+  frame({}, 0.016f, over_b11);
+  EXPECT_FALSE(main->visible());
+  EXPECT_EQ(button("B11")->state(), ui_state::normal);
+  frame({}, 0.016f, over_b11);
+  EXPECT_EQ(states, (std::vector<std::string>{"B11:Hover", "B11:Normal", "B11:Hover", "B11:Normal"})) << "told once";
+}
+
 // ── Navigation ──────────────────────────────────────────────────────────────
 
 TEST_F(UiPanelsTest, AutomaticNavigationMovesThroughTheGrid) {
