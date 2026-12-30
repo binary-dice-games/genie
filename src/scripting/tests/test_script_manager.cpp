@@ -22,6 +22,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/camera_component.hpp"
+#include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/object.hpp"
@@ -38,6 +39,7 @@
 #include "src/scene/vision_map_component.hpp"
 #include "src/vision/vision_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
@@ -444,6 +446,37 @@ class Link(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "opened"));
   EXPECT_EQ(var<int32_t>(*obj, "refused"), 8);
   EXPECT_EQ(opened_urls_, (std::vector<std::string>{"https://example.com/a?b=1#c"}));
+}
+
+TEST_F(ScriptManagerTest, UntimedMethodsDoNotCountForTheLimits) {
+  genie::script_limits limits;
+  limits.callback_ms = 400;
+  limits.frame_ms = 10000;
+  make_manager(limits);
+  auto proto = dynamic_ptr{"SlowTestComponent"_rkey, {}};
+  const auto work = [](dynamic&, const dynamic&) -> dynamic {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    return {};
+  };
+  proto->addMethod("untimed"_rkey, method{work, attr<genie::Scriptable>(), attr<genie::ScriptUntimed>()});
+  proto->addMethod("timed"_rkey, method{work, attr<genie::Scriptable>()});
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<genie::component>("genie"_key, "SlowTestComponent"_key));
+  write("scripts/slow.py", R"(
+from genie import Behaviour
+class Slow(Behaviour):
+    def on_start(self):
+        slow = self.object.get_component('SlowTestComponent')
+        slow.untimed()
+        self.object.name = 'went on'
+        slow.timed()
+        self.object.name = 'not stopped'
+)");
+  auto obj = add_object("Slow", 0, 0, {"scripts/slow.py"});
+  obj->set_component("SlowTestComponent"_key, dynamic::create_instance("genie"_key, "SlowTestComponent"_key));
+  frames(1);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key), "went on") << slot_error(*obj);
+  EXPECT_NE(slot_state(*obj), "ok") << "the limit still counts the other method";
 }
 
 TEST_F(ScriptManagerTest, TimeLeftLetsLongWorkStopBeforeItsLimit) {

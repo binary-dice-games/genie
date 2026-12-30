@@ -377,6 +377,11 @@ void script_vm::initialize() {
   genie_pk_alloc_set_vm(previous);
 }
 
+script_vm* script_vm::current() {
+  const int index = py_currentvm();
+  return index > 0 && index < kMaxVms ? g_vms[index] : nullptr;
+}
+
 script_vm::~script_vm() {
   std::lock_guard lock(vm_mutex());
   int previous = py_currentvm();

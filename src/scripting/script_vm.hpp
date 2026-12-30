@@ -90,6 +90,10 @@ class script_vm {
       const script_limits& limits = {},
       import_resolver resolver = {});
 
+  /// @brief The VM whose Python code runs now, or null outside of one. Only
+  ///        inside an `entry` (engine functions called by a script).
+  static script_vm* current();
+
   ~script_vm();
   script_vm(const script_vm&) = delete;
   script_vm& operator=(const script_vm&) = delete;

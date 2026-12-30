@@ -3,6 +3,8 @@
 /// @brief Reflection bridge between bison objects and PocketPy scripts
 ///        (spec/23_scripting/DESIGN.md section 7).
 #include "src/scripting/script_bridge.hpp"
+#include "src/scripting/script_attributes.hpp"
+#include "src/scripting/script_vm.hpp"
 
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
@@ -1198,6 +1200,9 @@ bool call_method(
 
   dynamic result;
   try {
+    std::optional<script_vm::limits_pause> untimed;
+    if (script_vm* vm = m->findAttribute<ScriptUntimed>() ? script_vm::current() : nullptr)
+      untimed.emplace(*vm);
     result = target->call(name, params);
   } catch (const std::exception& e) {
     return raise(tp_RuntimeError, method_name + "(): " + e.what());

@@ -304,7 +304,8 @@ The limits stop runaway scripts, so slow engine work a script asks for once
 does not count: bindings wrap it in `script_vm::limits_pause`, which stops the
 watchdog, the callback budget and the frame budget meanwhile. Used by
 `genie.multiplayer.host()` (reads the scene's file) and `connect()` (may look
-a name up).
+a name up). A bison method gets the same with the attribute `ScriptUntimed`:
+`play_music()` and `crossfade_to()` open the sound's file.
 
 ### 5.6 Layer 6: all I/O through genie
 
