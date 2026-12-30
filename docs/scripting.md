@@ -346,11 +346,11 @@ casts from a world point to the ground point under the mouse, exact under
 Game-view screen position to a ground point.
 
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
-physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
-`normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
-caster), `include_triggers` and `level` (the level, or a side-scroller's
-depth row, to cast in; every one by default). A shape the ray
-starts inside is not reported.
+physics shape on the segment: `hit`, `object` (`None` without a hit) and its
+`object_id`, `x`, `y`, `normal_x`, `normal_y`,
+`distance`. Optional keywords: `ignore` (an object, usually the caster),
+`include_triggers` and `level` (the level, or a side-scroller's depth row, to cast
+in; every one by default). A shape the ray starts inside is not reported.
 
 `genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
 circle instead of a point: the path of a ball. It takes the same keywords and

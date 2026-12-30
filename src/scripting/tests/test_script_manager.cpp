@@ -1141,6 +1141,37 @@ class Crash(Behaviour):
   EXPECT_GE(var<int32_t>(*box, "hits"), 1);
 }
 
+TEST_F(ScriptManagerTest, RayAndCircleCastsTellWhatTheyHit) {
+  write("scripts/caster.py", R"(
+import genie
+from genie import Behaviour
+class Caster(Behaviour):
+    def on_create(self):
+        self.ray = self.circle = self.missed = False
+        self.name = ''
+    def on_tick(self, dt):
+        wall = genie.scene.find('Wall')
+        hit = genie.physics.ray_cast(self.scene, 0, 0, 100, 0)
+        self.ray = hit.hit and hit.object_id == wall.id
+        hit = genie.physics.circle_cast(self.scene, 0, 0, 100, 0, 2)
+        self.circle = hit.hit and hit.object_id == wall.id
+        self.name = hit.object.name if hit.object else ''
+        miss = genie.physics.ray_cast(self.scene, 0, 0, -100, 0)
+        self.missed = not miss.hit and miss.object_id is None and miss.object is None
+)");
+  auto wall = add_object("Wall", 50, 0);
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*body)["body_type"_key] = "Static"_key;
+  (*body)["height"_key] = 10.0f;
+  wall->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  auto caster = add_object("Caster", 0, 0, {"scripts/caster.py"});
+  frames(3, /*with_physics=*/true);
+  EXPECT_TRUE(var<bool>(*caster, "ray"));
+  EXPECT_TRUE(var<bool>(*caster, "circle"));
+  EXPECT_EQ(var<std::string>(*caster, "name"), "Wall");
+  EXPECT_TRUE(var<bool>(*caster, "missed"));
+}
+
 TEST_F(ScriptManagerTest, SendAndOnMessage) {
   write("scripts/sender.py", R"(
 import genie

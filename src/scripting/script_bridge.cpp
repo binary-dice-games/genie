@@ -14,6 +14,7 @@
 #include <limits>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <unordered_map>
 
 namespace bdg::genie::script_bridge {
@@ -294,6 +295,15 @@ void new_bound_method(
   new (ud) bound_method{target, method, std::move(name)};
 }
 
+/// @brief The `"object_id"` field of a method's result, e.g. of a ray cast (0
+///        without a hit); empty if @p result has none.
+std::optional<key_t> result_object_id(const dynamic& result) {
+  const field* f = result.findField("object_id"_key);
+  if (f == nullptr || !f->is<key_t>() || !field_readable(result, "object_id"_key))
+    return std::nullopt;
+  return f->as<key_t>();
+}
+
 // ── Python magic methods of genie.Ref ───────────────────────────────────────
 
 bool ref_getattr(int argc, py_StackRef argv) {
@@ -318,6 +328,16 @@ bool ref_getattr(int argc, py_StackRef argv) {
         new_bound_method(py_retval(), *ref_of(py_arg(0)), k, name);
         return true;
       }
+    }
+  }
+  if (name == "object") {
+    // The object a result names by its id, e.g. what a ray cast hit.
+    if (const std::optional<key_t> id = result_object_id(*target)) {
+      if (id->id != 0)
+        push_object_ref(py_retval(), id->id);
+      else
+        py_newnone(py_retval());
+      return true;
     }
   }
   if (dynamic_cast<object*>(target.get()) != nullptr) {
@@ -525,12 +545,14 @@ bool ref_object_id(int argc, py_StackRef argv) {
   if (!live_target(py_arg(0), target)) {
     return false;
   }
-  auto* obj = dynamic_cast<object*>(target.get());
-  if (obj == nullptr) {
-    py_newnone(py_retval());
-  } else {
+  if (auto* obj = dynamic_cast<object*>(target.get())) {
     py_newint(py_retval(), obj->id().id);
+    return true;
   }
+  // A result with a field of this name (a ray cast's hit), which this property
+  // would hide.
+  const std::optional<key_t> id = result_object_id(*target);
+  id && id->id != 0 ? py_newint(py_retval(), id->id) : py_newnone(py_retval());
   return true;
 }
 

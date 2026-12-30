@@ -587,7 +587,9 @@ bound callable maps Python arguments to `params`:
 - **Result.** Empty → `None`. A ref result (`set_ref_result()`) →
   `genie.Ref`. If `outputSpec()` declares exactly one field, or the result
   holds exactly one field, it is unwrapped to that value. Otherwise the
-  result becomes a `genie.Ref` over the result `dynamic`.
+  result becomes a `genie.Ref` over the result `dynamic`. Its field
+  `object_id`, as a ray cast has, reads as the same int as `obj.id`, and
+  `result.object` is that object.
 - **Errors.** A `std::exception` thrown by the method becomes a Python
   `RuntimeError(what())`. The bridge catches everything at this boundary,
   exactly as the C ABI does ("at C ABI boundaries, catch all exceptions").
