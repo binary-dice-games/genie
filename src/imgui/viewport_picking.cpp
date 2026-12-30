@@ -260,24 +260,34 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     // A wall is hit where its quad is drawn (spec/53_view_directions 3.7).
     auto add_wall_candidate = [&](object& owner, tilemap_component& map, const wall_draw& w, int pos) {
       if (cut && cut->hides() && map.cached_tileset() &&
-          face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+          face_sliced_out(*cut, map, map.cached_tileset(), w.cell, w.at))
         return;
       const vec2 a = lview.turn(w.left), b = lview.turn(w.right);
-      if (!w.flat() && !face_in_sight(lview, a, b, w.bottom, w.top))
+      if (!w.shape && !w.flat() && !face_in_sight(lview, a, b, w.bottom, w.top))
         return;
       auto at = [&](vec2 g, float z) { return north.to_screen_raised(g, {g.x, g.y - z}); };
       vec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
       if (w.flat())
         for (int i = 0; i < 4; ++i)
           quad[i] = at(lview.turn(w.ground[i]), w.heights[i]);
-      int left = 0, right = 0;
-      for (int i = 0; i < 4; ++i) {
-        const vec2 edge = quad[(i + 1) % 4] - quad[i], to = screen_point - quad[i];
-        const float cross = edge.x * to.y - edge.y * to.x;
-        left += cross < 0.0f;
-        right += cross > 0.0f;
-      }
-      if (left && right)
+      const auto hit = [&] {
+        int left = 0, right = 0;
+        for (int i = 0; i < 4; ++i) {
+          const vec2 edge = quad[(i + 1) % 4] - quad[i], to = screen_point - quad[i];
+          const float cross = edge.x * to.y - edge.y * to.x;
+          left += cross < 0.0f;
+          right += cross > 0.0f;
+        }
+        return !(left && right);
+      };
+      bool found = !w.shape && hit();
+      if (w.shape)
+        for (const block_quad& q : block_quads(w, lview.heading)) {
+          for (size_t i = 0; i < 4; ++i)
+            quad[i] = at(lview.turn(q.ground[i]), q.heights[i]);
+          found = found || hit();
+        }
+      if (!found)
         return;
       candidate c{&owner, nullptr, 0, world_point, false, world_point, layer_rank, pos};
       c.map = &map;
@@ -318,7 +328,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     std::optional<float> side_eye;
     if (lview.pitch == view_pitch::side && level_height > 0.0f)
       side_eye = (lview.horizon - lview.lift) / level_height;
-    sort_cells(lyr, cells, lview.heading, lview.camera, side_eye);
+    sort_cells(lyr, cells, lview.heading, lview.camera, side_eye, lview.depth_slope(),
+        lview.pitch == view_pitch::side);
     for (size_t pos = 0; pos < cells.size(); ++pos) {
       const mesh_cell_ref& cell = cells[pos];
       object* obj = cell.obj;
@@ -378,7 +389,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           if (!tiles[t].local.contains(tile_point))
             continue;
           if (cut && cut->hides() && map->cached_tileset() &&
-              face_sliced_out(*cut, *map, *map->cached_tileset(), tiles[t].cell, {}))
+              face_sliced_out(*cut, *map, map->cached_tileset(), tiles[t].cell, {}))
             continue;
           candidate c{obj, nullptr, 0, tile_point, false, world_point, layer_rank, static_cast<int>(pos)};
           c.map = map;
@@ -391,7 +402,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         // A map with one sort entry draws its walls over its floor.
         if (cell.cell_index == kTilemapCell && map->has_structure()) {
           std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], 0.0, shown);
-          order_walls(*map, walls, lview.heading, lview.camera);
+          order_walls(*map, walls, lview.heading, lview.camera, {},
+              {lview.depth_slope(), lview.pitch == view_pitch::side});
           for (const wall_draw& w : walls)
             add_wall_candidate(*obj, *map, w, static_cast<int>(pos));
         }

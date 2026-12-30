@@ -120,7 +120,7 @@ particles and sprites with a custom sprite shader are not affected.
 |---|---|---|
 | `render.shadow_quality` | `"soft"` | `"off"`, `"hard"` (ignores Shadow Softness) or `"soft"`. |
 | `render.shadow_scale` | `0.5` | Shadow mask resolution relative to the viewport (0.125-1). |
-| `render.shadow_max_casters` | `256` | Casters kept per light and layer (nearest first). |
+| `render.shadow_max_casters` | `256` | Casters kept per light and layer (nearest first). Faces of blocks are counted apart, up to 16 times this. |
 | `render.sprite_backlight` | `true` | Lights behind an upright sprite do not light it. |
 
 ## Shadows and occlusion

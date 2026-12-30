@@ -14,6 +14,7 @@
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -120,6 +121,32 @@ struct viewport_state {
   view_heading direction = view_heading::north;
 };
 
+/// @brief What the Blocks mode of the tile tools paints with
+///        (spec/71_block_shapes/DESIGN.md section 7).
+struct block_brush {
+  block_ref block{kFirstBlockShape, 0, false, block_collision::standard, 1}; ///< A thin wall names no side here.
+  bool turned = false;     ///< Turned by hand; until then slopes rise the way the view looks.
+  int32_t height = 1;      ///< Levels placed at once, 1..16.
+  bool on_surface = true;  ///< Place against the face under the pointer, not on the active level.
+  bool recolor = false;    ///< Only change the color of the blocks that are there.
+  friend bool operator==(const block_brush&, const block_brush&) = default;
+};
+
+/// @brief One block the Blocks mode is about to place, or remove.
+struct block_write {
+  tile_coord cell{};
+  int32_t level = 0;
+  block_ref block{};
+  bool erase = false; ///< Removes the block and the tiles of its slots.
+};
+
+/// @brief The slot of a block the pointer is over in the Tiles mode, whose
+///        reference tile the panel shows.
+struct block_slot_hover {
+  block_ref block{};
+  tile_face side = tile_face::floor; ///< `floor`: the top.
+};
+
 /// @brief What the Scene views tell each other while a tile tool is active
 ///        (spec/21_editor_ux/DESIGN.md section 4.1). Frames are ImGui frame
 ///        numbers: a view closed or tabbed away stops counting by itself.
@@ -143,6 +170,7 @@ struct tile_preview {
   paint_result tiles;                 ///< Tiles of the ground floor.
   std::vector<wall_write> walls;      ///< Faces of the map's structure.
   bool wall_images = true;            ///< Draw the faces, not only their slots.
+  std::vector<block_write> blocks;    ///< Blocks to place or remove.
 };
 
 /// @brief A change to the Scene view's camera asked for from outside the view
@@ -740,6 +768,29 @@ class editor_manager : public bison::dynamic {
   void set_show_tile_edges(bool on) { show_tile_edges_.store(on, std::memory_order_relaxed); }
   bool show_tile_edges() const { return show_tile_edges_.load(std::memory_order_relaxed); }
 
+  /// @brief Whether the tile tools edit blocks (form and color) instead of
+  ///        tiles (spec/71_block_shapes/DESIGN.md section 7). Transient.
+  void set_blocks_mode(bool on) { blocks_mode_.store(on, std::memory_order_relaxed); }
+  bool blocks_mode() const { return blocks_mode_.load(std::memory_order_relaxed); }
+
+  /// @brief The Blocks mode's brush; its height is clamped to 1..16.
+  void set_block_brush(block_brush brush);
+  block_brush current_block_brush() const { return *block_brush_.rlock(); }
+
+  /// @brief Whether the Blocks mode still draws the map's tiles and lights
+  ///        instead of its blocks in solid colors. Transient.
+  void set_show_block_tiles(bool on) { show_block_tiles_.store(on, std::memory_order_relaxed); }
+  bool show_block_tiles() const { return show_block_tiles_.load(std::memory_order_relaxed); }
+
+  /// @brief Whether the Tiles mode outlines the shapes and shows the reference
+  ///        tile of the slot under the pointer. Transient.
+  void set_show_block_guides(bool on) { show_block_guides_.store(on, std::memory_order_relaxed); }
+  bool show_block_guides() const { return show_block_guides_.load(std::memory_order_relaxed); }
+
+  /// @brief The slot last under the pointer in the Tiles mode, if any.
+  void set_block_slot_hover(std::optional<block_slot_hover> slot) { *block_slot_hover_.wlock() = slot; }
+  std::optional<block_slot_hover> current_block_slot_hover() const { return *block_slot_hover_.rlock(); }
+
   /// @brief Whether the Scene view marks edge-on walls (View menu "Side
   ///        Walls"; off initially). Transient like `set_show_grid()`.
   void set_show_side_walls(bool show) { show_side_walls_.store(show, std::memory_order_relaxed); }
@@ -1057,6 +1108,11 @@ class editor_manager : public bison::dynamic {
   std::array<std::atomic<int32_t>, 3> slice_above_{}; ///< By `tile_axis`.
   std::atomic<slice_mode> slice_mode_{slice_mode::fade};
   std::atomic<bool> snap_to_grid_{false};
+  std::atomic<bool> blocks_mode_{false};
+  bison::synchronized<block_brush> block_brush_{};
+  std::atomic<bool> show_block_tiles_{false};
+  std::atomic<bool> show_block_guides_{false};
+  bison::synchronized<std::optional<block_slot_hover>> block_slot_hover_{};
   std::atomic<bool> show_tile_edges_{false};
 };
 

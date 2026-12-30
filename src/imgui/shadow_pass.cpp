@@ -118,6 +118,48 @@ uint64_t tile_shadow_part(tile_coord cell) {
   return uint64_t{1} << 32 | uint64_t{static_cast<uint16_t>(cell.x)} << 16 | static_cast<uint16_t>(cell.y);
 }
 
+uint64_t block_shadow_part(tile_coord cell, int32_t level) {
+  return tile_shadow_part(cell) ^ (static_cast<uint64_t>(tile_face::block) << 34) ^
+      (static_cast<uint64_t>(static_cast<uint8_t>(level)) << 40);
+}
+
+shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const std::array<float, 4>& heights,
+    vec3 normal, vec2 centre, const void* owner, uint64_t part, ImTextureID white) {
+  shadow_caster out;
+  out.solid = true;
+  out.owner = owner;
+  out.part = part;
+  out.base = centre;
+  out.normal = normal;
+  out.albedo = white;
+  out.uv_u0 = out.uv_u1 = out.uv_v_bottom = out.uv_v_top = 0.5f;
+  out.z_bottom = heights[0];
+  float reach = 0.0f;
+  for (size_t i = 0; i < 4; ++i) {
+    out.at[i] = ground[i] - centre;
+    out.z[i] = heights[i];
+    out.z_bottom = std::min(out.z_bottom, heights[i]);
+    out.z_top = std::max(out.z_top, heights[i]);
+    reach = std::max(reach, out.at[i].length());
+  }
+  out.u0 = -reach;
+  out.u1 = reach;
+  return out;
+}
+
+/// Block faces kept per light and layer for each of `max_casters`.
+constexpr size_t kFacesPerCaster = 16;
+
+/// Whether the light shines on the outside of solid face @p c.
+bool lights_face(const shadow::light_desc& light, const shadow_caster& c) {
+  if (!light.directional) {
+    const vec2 to = light.position - (c.base + (c.at[2] + c.at[3]) * 0.5f);
+    return to.x * c.normal.x + to.y * c.normal.y + (shadow::point_height(light) - c.z_top) * c.normal.z > 0.0f;
+  }
+  const float e = std::clamp(light.elevation, shadow::kMinElevation, 1.5707964f);
+  return -std::cos(e) * light.travel.dot({c.normal.x, c.normal.y}) + std::sin(e) * c.normal.z > 1e-3f;
+}
+
 bool make_wall_shadow_caster(vec2 left, vec2 right, float bottom, float top, const void* owner, uint64_t part,
     float u_left, float u_right, float v_bottom, float v_top, ImTextureID albedo, shadow_caster& out) {
   const float length = (right - left).length();
@@ -403,8 +445,9 @@ class caster_grid {
       const float reach =
           std::min(max_len, std::max(c.z_top + below, 0.0f) * travel_per_height(light, c.base));
       const float x0 = c.base.x + c.axis.x * c.u0, x1 = c.base.x + c.axis.x * c.u1;
-      const rect box{{std::min(x0, x1) + std::min(0.0f, a.x * reach), c.base.y + std::min(0.0f, a.y * reach)},
-          {std::max(x0, x1) + std::max(0.0f, a.x * reach), c.base.y + std::max(0.0f, a.y * reach)}};
+      const float deep = c.solid ? c.u1 : 0.0f;
+      const rect box{{std::min(x0, x1) + std::min(0.0f, a.x * reach), c.base.y - deep + std::min(0.0f, a.y * reach)},
+          {std::max(x0, x1) + std::max(0.0f, a.x * reach), c.base.y + deep + std::max(0.0f, a.y * reach)}};
       boxes_.push_back({i, box});
       grow(all, box.min, empty);
       grow(all, box.max, empty);
@@ -483,14 +526,20 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       auto& list = active[li][k];
       for (const shadow_caster& c : layers[li].casters) {
         const float radius = std::max(std::fabs(c.u0), std::fabs(c.u1));
-        if (shadow::in_reach(desc, c.base, radius + c.z_top))
+        if (shadow::in_reach(desc, c.base, radius + c.z_top) && (!c.solid || lights_face(desc, c)))
           list.push_back(&c);
       }
-      if (list.size() > static_cast<size_t>(std::max(params.max_casters, 1))) {
+      // The faces of blocks have a limit of their own: a block has many, and
+      // without a texture to sample each costs little.
+      const auto cards = static_cast<size_t>(std::max(params.max_casters, 1)), faces = cards * kFacesPerCaster;
+      const auto solid = static_cast<size_t>(
+          std::count_if(list.begin(), list.end(), [](const shadow_caster* c) { return c->solid; }));
+      if (solid > faces || list.size() - solid > cards) {
         std::stable_sort(list.begin(), list.end(), [&](const shadow_caster* a, const shadow_caster* b) {
           return (a->base - desc.position).length() < (b->base - desc.position).length();
         });
-        list.resize(static_cast<size_t>(params.max_casters));
+        std::array<size_t, 2> kept{};
+        std::erase_if(list, [&](const shadow_caster* c) { return ++kept[c->solid ? 1 : 0] > (c->solid ? faces : cards); });
       }
     }
   }
@@ -547,14 +596,17 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     const bool angled = along.y != 0.0f;
     shadow::light_desc desc = light.desc;
     vec2 caster_base = c.base, caster_axis = c.axis;
+    std::array<vec2, 4> solid_at{c.at[0], c.at[1], c.at[2], c.at[3]};
     if (angled) {
       auto turn = [&](vec2 d) { return vec2{along.dot(d), along.x * d.y - along.y * d.x}; };
       desc.position = feet + turn(desc.position - feet);
       desc.travel = turn(desc.travel);
       caster_base = feet + turn(c.base - feet);
       caster_axis = turn(c.axis);
+      for (vec2& p : solid_at)
+        p = turn(p);
     }
-    if (receiver) {
+    if (receiver && !c.solid) {
       // Rejected before anything is projected (spec/66 LGT-2). The rows of a
       // card shadow need both ends ahead of the caster, and their bounds
       // follow from the four corners alone.
@@ -587,7 +639,21 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
       shadow::card_point a;
       shadow::card_point b;
-      if (!receiver) {
+      if (c.solid) {
+        // The points of its left and right edges, at the same share of each.
+        const auto project = [&](size_t bottom, size_t top) {
+          const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
+          const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
+          const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
+          if (!receiver)
+            return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
+          shadow::card_point p = shadow::project_to_card_plane(desc, caster_base, u, height, plane_y, way, false);
+          p.pos.y = plane_y - p.pos.y;
+          return p;
+        };
+        a = project(3, 0);
+        b = project(2, 1);
+      } else if (!receiver) {
         a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
         b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
       } else {

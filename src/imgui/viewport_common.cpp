@@ -290,10 +290,10 @@ bool sliced_out(const slice_cut& cut, object& obj) {
 }
 
 bool face_sliced_out(
-    const slice_cut& cut, const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at) {
+    const slice_cut& cut, const tilemap_component& map, const tileset_asset* ts, tile_coord cell, face_ref at) {
   if (map.tile_sprite())
     return false;
-  const vec2 centre = map.world_transform().apply(map.grid(&ts).cell_centre(cell));
+  const vec2 centre = map.world_transform().apply(map.grid(ts).cell_centre(cell));
   const float base = map.owner() ? placed_height(*map.owner()) : 0.0f;
   const float z = base + static_cast<float>(at.level) * map.level_unit();
   if (!slice_cut::within(cut.x, centre.x) || !slice_cut::within(cut.y, centre.y))

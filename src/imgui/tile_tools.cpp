@@ -9,6 +9,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/config/config.hpp"
+#include "src/editor/block_tools.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -40,6 +41,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef WISH_IMGUI_ENABLED
@@ -51,7 +53,7 @@ namespace bdg::genie::viewport {
 using namespace bdg::bison;
 namespace wish = bdg::wish;
 
-std::optional<tile_target> selected_tilemap(context& gs) {
+std::optional<tile_target> selected_tilemap(context& gs, bool blocks) {
   if (!gs.editor_manager || !gs.asset_manager)
     return std::nullopt;
   auto selection = gs.editor_manager->current_selection();
@@ -65,12 +67,13 @@ std::optional<tile_target> selected_tilemap(context& gs) {
     return std::nullopt;
   tileset_asset* ts = map->resolved_tileset(*gs.asset_manager);
   if (!ts || ts->state() != "loaded"_key)
-    return std::nullopt;
+    return blocks ? std::optional(tile_target{obj, map, nullptr, nullptr, *selection}) : std::nullopt;
   return tile_target{obj, map, ts, map->resolved_atlas(*gs.asset_manager), *selection};
 }
 
 bool tile_tool_owns_clicks(context& gs) {
-  return gs.editor_manager && gs.editor_manager->current_tile_tool() != tile_tool::none && selected_tilemap(gs);
+  return gs.editor_manager && gs.editor_manager->current_tile_tool() != tile_tool::none &&
+      selected_tilemap(gs, gs.editor_manager->blocks_mode());
 }
 
 /// @brief Cells of the grid-space rectangle spanned by @p a and @p b.
@@ -141,9 +144,6 @@ std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& br
   return out;
 }
 
-void commit_tile_stroke(gizmo_drag_state& state, context& gs);
-
-/// @brief Writes wall slots live, remembering each one's first old value.
 void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std::vector<wall_write>& writes) {
   state.tile_page = t.map->active_page();
   for (const wall_write& w : writes) {
@@ -163,44 +163,7 @@ void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std:
 void commit_wall_stroke(gizmo_drag_state& state, context& gs) {
   if (state.wall_old.empty())
     return;
-  object* obj = resolve_object(gs, state.tile_target);
-  auto* map = obj ? obj->component_as<tilemap_component>() : nullptr;
-  struct change {
-    std::vector<int32_t> cells, old_ids, new_ids;
-  };
-  std::map<std::pair<int32_t, int32_t>, change> surfaces; // (level, face)
-  for (const auto& [key, old_id] : state.wall_old) {
-    const auto [level, face, x, y] = key;
-    if (!map)
-      break;
-    const int32_t now = map->get_tile({x, y}, state.tile_page, {static_cast<tile_face>(face), level});
-    if (now == old_id)
-      continue;
-    change& c = surfaces[{level, face}];
-    c.cells.push_back(x);
-    c.cells.push_back(y);
-    c.old_ids.push_back(old_id);
-    c.new_ids.push_back(now);
-  }
-  state.wall_old.clear();
-  if (surfaces.empty())
-    return;
-  const bool grouped = gs.editor_manager->begin_group("Paint walls");
-  for (const auto& [surface, c] : surfaces) {
-    auto params = [&, &where = surface, &chg = c](const std::vector<int32_t>& ids) {
-      dynamic p;
-      p["cells"_key] = chg.cells;
-      p["ids"_key] = ids;
-      p["page"_key] = state.tile_page;
-      p["face"_key] = std::string{tile_face_name(static_cast<tile_face>(where.second))};
-      p["level"_key] = where.first;
-      return p;
-    };
-    gs.editor_manager->execute(gs, std::make_unique<call_method_command>(state.tile_target, "set_tiles"_key,
-                                       params(c.new_ids), "set_tiles"_key, params(c.old_ids), "TilemapComponent"_key));
-  }
-  if (grouped)
-    gs.editor_manager->end_group();
+  commit_surface_writes(gs, state.tile_target, state.tile_page, std::exchange(state.wall_old, {}));
 }
 
 /// @brief Writes @p r live, remembering each cell's first old id. A page
@@ -366,6 +329,12 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
   for (const auto& [key, tool] : keys)
     if (ImGui::IsKeyPressed(key, false))
       em.set_tile_tool(tool);
+  if (em.blocks_mode()) {
+    const int turn = ImGui::IsKeyPressed(ImGuiKey_RightBracket, false) - ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false);
+    if (turn)
+      turn_block_brush(em, turn);
+    return;
+  }
   tile_brush brush = em.current_tile_brush();
   if (brush.kind != tile_brush::kind_t::stamp)
     return;
@@ -435,8 +404,6 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
   }
 }
 
-/// @brief Tells the other Scene views what @p view, the one under the pointer,
-///        previews this frame (spec/21_editor_ux/DESIGN.md section 4.1).
 void share_tile_preview(context& gs, const tile_target& t, int32_t view, tile_preview preview) {
   preview.frame = ImGui::GetFrameCount();
   preview.view = view;
@@ -458,6 +425,7 @@ void draw_shared_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawL
     draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 220, 60, 200), 1.5f);
   draw_tile_ghosts(r, s, dl, view, t, shared.tiles);
   draw_wall_ghosts(r, s, dl, view, t, shared.walls, shared.wall_images, /*outlines=*/true);
+  draw_block_ghosts(dl, view, t, shared.blocks);
 }
 
 /// @brief Whether tile @p id is one @p brush paints.
@@ -493,15 +461,11 @@ float level_height(const tile_target& t, int32_t level) {
   return static_cast<float>(level) * t.map->level_unit();
 }
 
-/// @brief The cell under @p screen on the plane of @p level.
 tile_coord level_cell(const tile_target& t, const view_2d& view, vec2 screen, int32_t level) {
   const auto point = view.point_on_floor(screen, level_height(t, level));
   return t.map->world_to_cell(t.ts, point ? *point : view.to_world(screen));
 }
 
-/// @brief The view a wall under the pointer is painted from: the view's own
-///        direction, or in an isometric view, which shows two sides of every
-///        block, the one of the near side on the hovered half of @p cell.
 view_heading wall_heading(const tile_target& t, const view_2d& view, vec2 screen, int32_t level, tile_coord cell) {
   const view_heading quarter = quarter_heading(view.heading);
   if (!is_diagonal(view.heading))
@@ -1110,7 +1074,8 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   gizmo_drag_state& state = gizmo_state_for(node);
   if (!ImGui::IsItemHovered())
     state.tile_fresh = false;
-  auto target = selected_tilemap(gs);
+  const bool blocks = gs.editor_manager->blocks_mode();
+  auto target = selected_tilemap(gs, blocks);
   if (target)
     target->seed = static_cast<int32_t>(
         static_cast<uint32_t>(target->map->seed()) + gs.editor_manager->tile_roll() * 0x9E3779B9u);
@@ -1122,6 +1087,17 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   // On the grid gizmo the pointer paints nothing.
   if (state.grid_hovered && !state.tile_stroke)
     return;
+  if (blocks) {
+    if (!target->map->takes_structure(target->ts))
+      return;
+    if (ImGui::IsItemHovered())
+      handle_tile_tool_keys(gs, *target);
+    const view_2d shown = object_view(base, *target->obj);
+    if (!state.tile_stroke && !ImGui::IsItemHovered())
+      draw_shared_ghosts(r, s, ImGui::GetWindowDrawList(), gs, shown, *target, scene_view);
+    handle_block_tool(state, gs, *target, shown, scene_view);
+    return;
+  }
   if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
     if (target->map->takes_structure(target->ts) && !state.tile_stroke) {
@@ -1146,6 +1122,8 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   const tile_brush brush = gs.editor_manager->current_tile_brush();
   const int32_t size = gs.editor_manager->tile_brush_size();
   const view_2d view = object_view(base, *target->obj);
+  if (handle_slot_tool(state, gs, *target, view, tool))
+    return;
   const tile_grid grid = target->map->grid(target->ts);
   const transform2d world = target->map->world_transform();
   const tile_coord cell = level_cell(*target, view, to_vec(io.MousePos), 0);

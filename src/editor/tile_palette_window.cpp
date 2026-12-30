@@ -4,6 +4,7 @@
 
 #include "src/imgui/ui_scale.hpp"
 #include "src/editor/tile_palette_window.hpp"
+#include "src/editor/block_tools.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
@@ -57,6 +58,10 @@ constexpr const char* kLayout = R"JSON({
           "duplicate": { "type": "Button", "label": "Copy", "tooltip": "Duplicate this page", "order": 2 },
           "remove": { "type": "Button", "label": "Delete", "tooltip": "Delete this page", "order": 3 }
         } },
+        "mode": { "type": "HorizontalLayout", "spacing": 2.0, "visible": false, "order": 0, "children": {
+          "tiles": { "type": "Button", "label": "Tiles", "tooltip": "Paint tiles on the ground, walls and blocks", "order": 0 },
+          "blocks": { "type": "Button", "label": "Blocks", "tooltip": "Build with colored shapes; paint them with tiles later", "order": 1 }
+        } },
         "page_name": { "type": "InputText", "label": "Page name", "value": "", "flags": 64, "visible": false, "order": 0 },
         "tools": { "type": "HorizontalLayout", "spacing": 2.0, "order": 1, "children": {
           "brush": { "type": "Button", "label": "", "tooltip": "Brush (B)", "order": 0 },
@@ -70,8 +75,28 @@ constexpr const char* kLayout = R"JSON({
           "sides": { "type": "Button", "label": "", "tooltip": "Sides: paint all four sides of the blocks (T)", "visible": false, "order": 7 },
           "ramp": { "type": "Button", "label": "", "tooltip": "Ramp: paint ramps from this level to the next, rising the way the view looks or toward the chosen side; click a ramp again to turn it clockwise (T)", "visible": false, "order": 9 }
         } },
+        "blocks": { "type": "VerticalLayout", "visible": false, "order": 2, "children": {
+          "turn": { "type": "HorizontalLayout", "spacing": 2.0, "order": 0, "children": {
+            "left": { "type": "Button", "label": "Turn left", "tooltip": "Turn the shape a quarter to the left ([)", "order": 0 },
+            "right": { "type": "Button", "label": "Turn right", "tooltip": "Turn the shape a quarter to the right (])", "order": 1 },
+            "flip": { "type": "Button", "label": "Flip", "tooltip": "Turn the shape upside down", "order": 2 }
+          } },
+          "height": { "type": "SliderInt", "label": "Height", "tooltip": "Levels placed at once", "value": 1, "min": 1, "max": 16, "order": 1 },
+          "on_surface": { "type": "Checkbox", "label": "On surface", "tooltip": "Place against the face under the pointer; off: on the active level", "value": true, "order": 2 },
+          "recolor": { "type": "Checkbox", "label": "Recolor only", "tooltip": "Change the color of the blocks that are there, not their shape", "value": false, "order": 3 },
+          "show_tiles": { "type": "Checkbox", "label": "Show tiles", "tooltip": "Draw the tiles and lights instead of solid colors", "value": false, "order": 4 },
+          "collision": { "type": "Combo", "label": "Collision", "items": "Solid\nAlways solid\nFrom its tiles\nNone", "value": 0, "order": 5 },
+          "palette": { "type": "BlockPalette", "order": 6 },
+          "export": { "type": "HorizontalLayout", "spacing": 2.0, "order": 7, "children": {
+            "size": { "type": "Combo", "label": "##export_size", "items": "1x\n2x\n4x\n8x", "value": 0, "width": 60, "order": 0 },
+            "run": { "type": "Button", "label": "Export reference tiles", "tooltip": "Write the outlines of every shape's sides as PNGs to paint over, into the project's reference_tiles folder", "order": 1 }
+          } },
+          "exported": { "type": "Label", "text": "", "visible": false, "order": 8 }
+        } },
         "ramp_rise": { "type": "Combo", "label": "Rises toward", "items": "View direction\nNorth\nEast\nSouth\nWest", "value": 0, "visible": false, "order": 2 },
         "edges": { "type": "Checkbox", "label": "Show tile edges", "tooltip": "Draw the edges of the map's tiles in the scene, hidden by the tiles in front of them", "value": false, "visible": false, "order": 7 },
+        "guides": { "type": "Checkbox", "label": "Show guides", "tooltip": "Outline the blocks in the scene and show the reference tile of the side under the pointer", "value": false, "visible": false, "order": 7 },
+        "guide": { "type": "BlockGuide", "visible": false, "order": 7 },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 8 },
         "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 9 },
         "terrains_label": { "type": "Label", "text": "Terrains", "order": 10 },
@@ -228,6 +253,22 @@ void tile_palette_window::on_init() {
     size_ptr_ = e;
   });
   tree.with("vbox.body.preview_size", [&](const auto& e) { preview_size_id_ = wish_id_of(e); });
+  const std::pair<const char*, block_widget> blocks[] = {{"mode.tiles", block_widget::tiles_mode},
+      {"mode.blocks", block_widget::blocks_mode}, {"blocks.turn.left", block_widget::turn_left},
+      {"blocks.turn.right", block_widget::turn_right}, {"blocks.turn.flip", block_widget::flip},
+      {"blocks.height", block_widget::height}, {"blocks.on_surface", block_widget::on_surface},
+      {"blocks.recolor", block_widget::recolor}, {"blocks.show_tiles", block_widget::show_tiles},
+      {"blocks.collision", block_widget::collision}, {"blocks.export.size", block_widget::export_size},
+      {"blocks.export.run", block_widget::export_run}, {"guides", block_widget::guides}, {"mode", block_widget::mode_row},
+      {"blocks", block_widget::block_rows}, {"guide", block_widget::guide}, {"blocks.palette", block_widget::palette},
+      {"blocks.exported", block_widget::exported}};
+  for (const auto& [name, which] : blocks)
+    tree.with(std::string{"vbox.body."} + name, [&](const auto& e) {
+      block_ids_[wish_id_of(e)] = which;
+      block_widgets_[which] = e;
+    });
+  for (const char* name : {"terrains_label", "terrains", "stamps_label", "stamp", "picker", "tiles_label", "filter", "tiles"})
+    tree.with(std::string{"vbox.body."} + name, [&](const auto& e) { tile_only_.push_back(e); });
   tree.with("vbox.body.terrains", [&](const auto& e) { terrains_ptr_ = e; });
   tree.with("vbox.body.stamp", [&](const auto& e) {
     stamp_id_ = wish_id_of(e);
@@ -288,10 +329,20 @@ void tile_palette_window::refresh(context& gs) {
   clear_stamped(gs);
   counts_ = {0, 0, 0};
   if (!map || !ts) {
-    (*target_ptr_)["text"_key] =
-        std::string{map ? "The tilemap's tileset is not loaded." : "Select a tilemap to paint."};
-    (*body_ptr_)["visible"_key] = false;
+    // Blocks need no tileset.
+    const bool blocks = map && map->takes_structure(ts);
+    (*target_ptr_)["text"_key] = std::string{blocks && map->tileset_path().empty()
+            ? "No tileset: build with blocks."
+            : map ? "The tilemap's tileset is not loaded."
+                  : "Select a tilemap to paint."};
+    (*body_ptr_)["visible"_key] = blocks;
     tileset_path_.clear();
+    if (blocks) {
+      page_names_ = {map->page()};
+      (*page_ptr_)["items"_key] = map->page().empty() ? std::string{kDefaultPageLabel} : map->page();
+      (*page_ptr_)["value"_key] = int32_t{0};
+      update_checked(gs);
+    }
     return;
   }
   tileset_path_ = map->tileset_path();
@@ -421,13 +472,16 @@ void tile_palette_window::update_checked(context& gs) {
   // upper levels (spec/57_one_tilemap_model/DESIGN.md section 3.1).
   const bool volume = map && map->takes_structure(ts);
   const tile_surface surface = gs.editor_manager->current_tile_surface();
-  (*floor_ptr_)["visible"_key] = volume;
-  (*wall_ptr_)["visible"_key] = volume;
-  (*sides_ptr_)["visible"_key] = volume;
-  (*top_ptr_)["visible"_key] = volume;
-  (*ramp_ptr_)["visible"_key] = volume;
+  const bool blocks = volume && gs.editor_manager->blocks_mode();
+  const bool faces = volume && !blocks && ts;
+  update_blocks(gs, volume, blocks, ts != nullptr);
+  (*floor_ptr_)["visible"_key] = faces;
+  (*wall_ptr_)["visible"_key] = faces;
+  (*sides_ptr_)["visible"_key] = faces;
+  (*top_ptr_)["visible"_key] = faces;
+  (*ramp_ptr_)["visible"_key] = faces;
   (*ramp_ptr_)["checked"_key] = surface == tile_surface::ramp;
-  (*ramp_rise_ptr_)["visible"_key] = volume && surface == tile_surface::ramp;
+  (*ramp_rise_ptr_)["visible"_key] = faces && surface == tile_surface::ramp;
   (*ramp_rise_ptr_)["value"_key] =
       gs.editor_manager->tile_ramp_rise() ? static_cast<int32_t>(*gs.editor_manager->tile_ramp_rise()) + 1 : 0;
   (*floor_ptr_)["checked"_key] = surface == tile_surface::floor;
@@ -444,7 +498,94 @@ void tile_palette_window::update_checked(context& gs) {
     }
   (*variant_ptr_)["items"_key] = items;
   (*variant_ptr_)["value"_key] = value;
-  (*variant_ptr_)["visible"_key] = brush.kind == tile_brush::kind_t::stamp;
+  (*variant_ptr_)["visible"_key] = brush.kind == tile_brush::kind_t::stamp && !blocks && ts;
+}
+
+void tile_palette_window::update_blocks(context& gs, bool offered, bool on, bool tiles) {
+  const editor_manager& em = *gs.editor_manager;
+  const block_brush brush = em.current_block_brush();
+  const auto set = [&](block_widget which, key_t name, auto value) { (*block_widgets_.at(which))[name] = value; };
+  set(block_widget::mode_row, "visible"_key, offered);
+  set(block_widget::tiles_mode, "checked"_key, !on);
+  set(block_widget::blocks_mode, "checked"_key, on);
+  set(block_widget::block_rows, "visible"_key, on);
+  set(block_widget::guides, "visible"_key, offered && !on && tiles);
+  set(block_widget::guides, "value"_key, em.show_block_guides());
+  set(block_widget::guide, "visible"_key, offered && !on && tiles && em.show_block_guides());
+  for (const auto& widget : tile_only_)
+    (*widget)["visible"_key] = !on && tiles;
+  set(block_widget::flip, "checked"_key, brush.block.flipped);
+  set(block_widget::height, "value"_key, brush.height);
+  set(block_widget::on_surface, "value"_key, brush.on_surface);
+  set(block_widget::recolor, "value"_key, brush.recolor);
+  set(block_widget::show_tiles, "value"_key, em.show_block_tiles());
+  set(block_widget::collision, "value"_key, static_cast<int32_t>(brush.block.collision));
+}
+
+void tile_palette_window::on_block_event(context& gs, block_widget which, const dynamic& payload) {
+  editor_manager& em = *gs.editor_manager;
+  block_brush brush = em.current_block_brush();
+  const auto on = [&] { return payload.get_as<bool>("value"_key, false); };
+  switch (which) {
+  case block_widget::tiles_mode:
+  case block_widget::blocks_mode:
+    em.set_blocks_mode(which == block_widget::blocks_mode);
+    if (em.current_tile_tool() == tile_tool::none)
+      em.set_tile_tool(tile_tool::brush);
+    break;
+  case block_widget::turn_left:
+    turn_block_brush(em, -1);
+    break;
+  case block_widget::turn_right:
+    turn_block_brush(em, 1);
+    break;
+  case block_widget::flip:
+    brush.block.flipped = !brush.block.flipped;
+    em.set_block_brush(brush);
+    break;
+  case block_widget::height:
+    brush.height = payload.get_as<int32_t>("value"_key, 1);
+    em.set_block_brush(brush);
+    break;
+  case block_widget::on_surface:
+    brush.on_surface = on();
+    em.set_block_brush(brush);
+    break;
+  case block_widget::recolor:
+    brush.recolor = on();
+    em.set_block_brush(brush);
+    break;
+  case block_widget::show_tiles:
+    em.set_show_block_tiles(on());
+    break;
+  case block_widget::collision:
+    brush.block.collision = static_cast<block_collision>(std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 3));
+    em.set_block_brush(brush);
+    break;
+  case block_widget::guides:
+    em.set_show_block_guides(on());
+    break;
+  case block_widget::export_size:
+    export_scale_ = 1 << std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 3);
+    break;
+  case block_widget::export_run: {
+    const auto [map, ts] = selected_map(gs);
+    const int32_t tile = ts ? static_cast<int32_t>(ts->definition().grid.tile_size.x) : 32;
+    auto& note = *block_widgets_.at(block_widget::exported);
+    try {
+      const auto dir = (gs.project_dir.empty() ? gs.resource_dir : gs.project_dir) / "reference_tiles";
+      const auto files = export_block_guides(dir, tile * export_scale_);
+      note["text"_key] = std::to_string(files.size()) + " tiles in " + dir.generic_string();
+    } catch (const std::exception& e) {
+      note["text"_key] = std::string{e.what()};
+    }
+    note["visible"_key] = true;
+    break;
+  }
+  default:
+    break;
+  }
+  update_checked(gs);
 }
 
 // ── Pages ────────────────────────────────────────────────────────────────────
@@ -531,6 +672,11 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     on_page_event(gs, widget_id, payload);
     return;
   }
+  if (const auto it = block_ids_.find(widget_id);
+      it != block_ids_.end() && (event_name == "clicked"_key || event_name == "changed"_key)) {
+    on_block_event(gs, it->second, payload);
+    return;
+  }
   if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_ || widget_id == sides_id_ ||
                                           widget_id == top_id_ || widget_id == ramp_id_)) {
     em.set_tile_surface(widget_id == wall_id_ ? tile_surface::wall
@@ -553,6 +699,7 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       // Resized in place: recreating the buttons would flicker while dragging.
       preview_size_ = payload.get_as<int32_t>("value"_key, preview_size_);
       (*picker_ptr_)["cell"_key] = preview_size_ / 2;
+      (*block_widgets_.at(block_widget::palette))["cell"_key] = preview_size_;
       for (const auto& [id, b] : brush_buttons_)
         if (auto it = buttons_.find(id); it != buttons_.end())
           size_preview(*it->second, preview_size_);
@@ -598,6 +745,22 @@ void register_tile_palette_window() {
   (*picker)[dynamic::CLASS].addAttribute(attr<Description>("The Tiles panel's stamp sub-selection."));
   dynamic::addClass("wish"_key, std::move(picker), "Element"_key,
       dynamic::make_factory<wish::ui_element>("wish"_key, "TileStampPicker"_key));
+
+  auto palette = dynamic_ptr{"BlockPalette"_rkey, {}};
+  palette->addField("cell"_rkey, field{int32_t{64}, attr<DisplayName>("Cell Size"), attr<Category>("Layout")});
+  (*palette)[dynamic::CLASS].addAttribute(attr<DisplayName>("BlockPalette"));
+  (*palette)[dynamic::CLASS].addAttribute(
+      attr<Description>("The Tiles panel's block shapes and colors (spec/71_block_shapes)."));
+  dynamic::addClass("wish"_key, std::move(palette), "Element"_key,
+      dynamic::make_factory<wish::ui_element>("wish"_key, "BlockPalette"_key));
+
+  auto guide = dynamic_ptr{"BlockGuide"_rkey, {}};
+  guide->addField("size"_rkey, field{int32_t{160}, attr<DisplayName>("Size"), attr<Category>("Layout")});
+  (*guide)[dynamic::CLASS].addAttribute(attr<DisplayName>("BlockGuide"));
+  (*guide)[dynamic::CLASS].addAttribute(
+      attr<Description>("The Tiles panel's reference tile of the block side under the pointer."));
+  dynamic::addClass("wish"_key, std::move(guide), "Element"_key,
+      dynamic::make_factory<wish::ui_element>("wish"_key, "BlockGuide"_key));
 
   auto proto = dynamic_ptr{"TilePaletteWindow"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TilePaletteWindow"));

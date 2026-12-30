@@ -25,3 +25,8 @@ add_executable(genie_bench_cull_volumes bench_cull_volumes.cpp)
 target_include_directories(genie_bench_cull_volumes PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_bench_cull_volumes PRIVATE genie_engine genie_toolchains GTest::gtest)
 set_target_properties(genie_bench_cull_volumes PROPERTIES FOLDER tests)
+
+add_executable(genie_bench_blocks bench_blocks.cpp)
+target_include_directories(genie_bench_blocks PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_bench_blocks PRIVATE genie_engine genie_toolchains GTest::gtest)
+set_target_properties(genie_bench_blocks PROPERTIES FOLDER tests)

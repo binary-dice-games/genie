@@ -1372,7 +1372,10 @@ void draw_held_faces(
         const vec2 g = world.apply(local);
         return to_im(box_point_on_screen(view, {g.x, g.y, z}));
       };
-      for (const face_ref face : map.faces()) {
+      std::vector<face_ref> faces = map.faces();
+      for (const int32_t level : map.block_levels())
+        faces.push_back({tile_face::block, level});
+      for (const face_ref face : faces) {
         const float z = floor + static_cast<float>(face.level) * unit;
         for (const tile_coord chunk : map.chunk_coords(std::nullopt, face)) {
           const int32_t* ids = left > 0 && cull.alpha_over(chunk, face) != 1.0f ? map.chunk_tiles(chunk, face) : nullptr;
@@ -1384,7 +1387,12 @@ void draw_held_faces(
             --left;
             const rect r = grid.cell_bounds(cell);
             ImVec2 quad[4] = {at(r.min, z), at({r.max.x, r.min.y}, z), at(r.max, z), at({r.min.x, r.max.y}, z)};
-            if (!is_floor_like(face.face)) {
+            if (face.face == tile_face::block) { // its top
+              quad[0] = at(r.min, z + unit);
+              quad[1] = at({r.max.x, r.min.y}, z + unit);
+              quad[2] = at(r.max, z + unit);
+              quad[3] = at({r.min.x, r.max.y}, z + unit);
+            } else if (!is_floor_like(face.face)) {
               const auto [from, to] = tile_face_segment(r, face.face);
               quad[0] = at(from, z + unit);
               quad[1] = at(to, z + unit);

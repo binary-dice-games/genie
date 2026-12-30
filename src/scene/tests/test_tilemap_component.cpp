@@ -795,3 +795,113 @@ TEST_F(TilemapComponentTest, AMapsPagesAreNoDirections) {
   EXPECT_FALSE(tm->directional());
   EXPECT_TRUE(tm->page_sets().empty());
 }
+
+// ── Blocks (spec/71_block_shapes) ────────────────────────────────────────────
+
+using genie::block_ref;
+using genie::tile_face;
+
+TEST_F(TilemapComponentTest, BlocksAreKeptBesideTheTiles) {
+  auto tm = make();
+  EXPECT_EQ(tm->block_at({2, 3}, 0), block_ref{});
+  EXPECT_TRUE(tm->block_levels().empty());
+  tm->set_tiles({{2, 3}}, {7}, std::nullopt, {tile_face::south, 1});
+  const block_ref wedge{*genie::parse_block_shape("wedge"), 3, false, genie::block_collision::none, 12};
+  tm->set_blocks({{2, 3}, {40, 3}}, 1, wedge);
+  EXPECT_EQ(tm->block_at({2, 3}, 1), wedge);
+  EXPECT_EQ(tm->block_at({40, 3}, 1), wedge);
+  EXPECT_EQ(tm->block_levels(), std::vector<int32_t>{1});
+  EXPECT_TRUE(tm->has_structure());
+  // Reshaping keeps the paint, and blocks are no tiles.
+  EXPECT_EQ(tm->get_tile({2, 3}, std::nullopt, {tile_face::south, 1}), 7);
+  EXPECT_EQ(tm->faces(), (std::vector<genie::face_ref>{{tile_face::south, 1}}));
+  tm->set_blocks({{2, 3}, {40, 3}}, 1, {});
+  EXPECT_EQ(tm->block_at({2, 3}, 1), block_ref{});
+  EXPECT_TRUE(tm->block_levels().empty());
+  EXPECT_EQ(tm->get_tile({2, 3}, std::nullopt, {tile_face::south, 1}), 7);
+}
+
+TEST_F(TilemapComponentTest, PaintedSidesAreThinWalls) {
+  auto tm = make();
+  EXPECT_EQ(tm->thin_wall_sides({0, 0}, 0), 0);
+  tm->set_tiles({{0, 0}}, {5}, std::nullopt, {tile_face::south, 0});
+  EXPECT_EQ(tm->thin_wall_sides({0, 0}, 0), genie::block_side_bit(tile_face::south));
+  tm->set_blocks({{0, 0}}, 0, {genie::block_side_bit(tile_face::west)});
+  EXPECT_EQ(tm->thin_wall_sides({0, 0}, 0),
+      genie::block_side_bit(tile_face::south) | genie::block_side_bit(tile_face::west));
+  tm->set_blocks({{0, 0}}, 0, {16});
+  EXPECT_EQ(tm->thin_wall_sides({0, 0}, 0), 0);
+}
+
+TEST_F(TilemapComponentTest, ARampBlockGoesWithItsRamp) {
+  auto tm = make();
+  const block_ref ramp{genie::ramp_shape_id(), 1, false, {}, 4};
+  tm->set_blocks({{0, 0}, {1, 0}}, 0, ramp);
+  EXPECT_EQ(tm->ramp_at({0, 0}, 0), tile_face::ramp_east);
+  EXPECT_EQ(tm->get_tile({0, 0}, std::nullopt, {tile_face::ramp_east, 0}), genie::kSolidRampTile);
+  EXPECT_EQ(tm->ramp_run_at({1, 0}, 0)->length, 2);
+  EXPECT_EQ(tm->block_at({0, 0}, 0), ramp);
+  // Painting its slope keeps the block; turning it keeps the paint.
+  tm->set_tiles({{0, 0}}, {9}, std::nullopt, {tile_face::ramp_east, 0});
+  EXPECT_EQ(tm->block_at({0, 0}, 0), ramp);
+  tm->set_blocks({{0, 0}}, 0, {genie::ramp_shape_id(), 0, false, {}, 4});
+  EXPECT_EQ(tm->ramp_at({0, 0}, 0), tile_face::ramp_north);
+  EXPECT_EQ(tm->get_tile({0, 0}, std::nullopt, {tile_face::ramp_north, 0}), 9);
+  EXPECT_EQ(tm->block_at({0, 0}, 0).turns, 0);
+  // Another block, a floor, another ramp or erasing the slope removes it.
+  tm->set_blocks({{0, 0}}, 0, {16, 0, false, {}, 2});
+  EXPECT_EQ(tm->ramp_at({0, 0}, 0), tile_face::floor);
+  EXPECT_EQ(tm->block_at({0, 0}, 0).shape, 16);
+  tm->set_tiles({{1, 0}}, {3});
+  EXPECT_EQ(tm->block_at({1, 0}, 0), block_ref{});
+  EXPECT_EQ(tm->ramp_at({1, 0}, 0), tile_face::floor);
+  tm->set_blocks({{5, 0}}, 0, ramp);
+  tm->set_tiles({{5, 0}}, {0}, std::nullopt, {tile_face::ramp_east, 0});
+  EXPECT_EQ(tm->get_tile({5, 0}, std::nullopt, {tile_face::block, 0}), 0);
+  tm->set_blocks({{5, 0}}, 0, ramp);
+  tm->set_blocks({{5, 0}}, 0, {});
+  EXPECT_EQ(tm->ramp_at({5, 0}, 0), tile_face::floor);
+}
+
+TEST_F(TilemapComponentTest, BlockHeightsFollowTheShape) {
+  auto tm = make();
+  (*tm)["cell_size"_key] = std::vector<float>{32.0f, 32.0f};
+  EXPECT_FLOAT_EQ(tm->block_height_at({16, 16}, 0), 0.0f);
+  EXPECT_FLOAT_EQ(tm->block_height_at({16, 16}, 2), 64.0f);
+  tm->set_blocks({{0, 0}}, 0, {*genie::parse_block_shape("slab"), 0, false, {}, 1});
+  tm->set_blocks({{1, 0}}, 1, {*genie::parse_block_shape("wedge"), 1, false, {}, 1});
+  EXPECT_FLOAT_EQ(tm->block_height_at({16, 16}, 0), 16.0f);
+  EXPECT_NEAR(tm->block_height_at({32 + 24, 16}, 1), 32.0f + 24.0f, 1e-3f);
+  tm->set_blocks({{0, 1}, {1, 1}}, 0, {genie::ramp_shape_id(), 1, false, {}, 1});
+  EXPECT_NEAR(tm->block_height_at({32, 48}, 0), 16.0f, 1e-3f);
+}
+
+TEST_F(TilemapComponentTest, BlockPaletteFallsBackToTheDefault) {
+  auto tm = make();
+  EXPECT_EQ(tm->block_colors().size(), 16u);
+  tm->set_block_colors({{1.0f, 0.5f, 0.25f}, {0.0f, 0.0f, 1.0f}});
+  ASSERT_EQ(tm->block_colors().size(), 2u);
+  EXPECT_FLOAT_EQ(tm->block_colors()[0].g, 0.5f);
+}
+
+TEST_F(TilemapComponentTest, ScriptsSetAndReadBlocks) {
+  auto tm = make();
+  dynamic p;
+  p["cells"_key] = std::vector<int32_t>{0, 0, 1, 0};
+  p["shape"_key] = std::string{"stairs"};
+  p["color"_key] = 3;
+  p["turns"_key] = 2;
+  tm->call("set_blocks"_key, p);
+  dynamic q;
+  q["x"_key] = 1;
+  q["y"_key] = 0;
+  const dynamic r = tm->call("get_block"_key, q);
+  EXPECT_EQ(r.get_as<std::string>("shape"_key, ""), "stairs");
+  EXPECT_EQ(r.get_as<int32_t>("color"_key, 0), 3);
+  EXPECT_EQ(r.get_as<int32_t>("turns"_key, 0), 2);
+  p["shape"_key] = std::string{""};
+  tm->call("set_blocks"_key, p);
+  EXPECT_EQ(tm->call("get_block"_key, q).get_as<std::string>("shape"_key, "?"), "");
+  p["shape"_key] = std::string{"teapot"};
+  EXPECT_THROW(tm->call("set_blocks"_key, p), std::exception);
+}

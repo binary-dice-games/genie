@@ -14,11 +14,14 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace bdg::genie {
 
 class tilemap_component;
+struct block_ref;
+struct block_shape;
 struct face_ref;
 class tileset_asset;
 
@@ -83,6 +86,30 @@ std::vector<collision_polygon> tilemap_chunk_ramp_guards(
 std::vector<collision_polygon> tilemap_chunk_ramp_blocks(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
 
+/// @brief What a block of a map stands on in the floor plane.
+struct block_footprint {
+  collision_polygon polygon;
+  /// The shape in @p cell; for merged whole blocks, the cube.
+  const block_shape* shape = nullptr;
+  tile_coord cell;
+};
+
+/// @brief The footprints of the solid blocks of chunk @p chunk on @p level
+///        (spec/71_block_shapes DESIGN 6), whole ones merged into rectangles.
+///        Thin walls and Ramps are not among them: `tilemap_chunk_wall_collision()`
+///        and the ramp functions have those.
+/// @param tileset  As returned by `collision_tileset()`.
+std::vector<block_footprint> tilemap_chunk_block_collision(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
+
+/// @brief Whether the block in @p cell, no thin wall nor Ramp, is solid. False
+///        without one.
+bool tilemap_block_solid(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell, int32_t level);
+
+/// @brief @p tileset if it is loaded; an empty one for a map that names none
+///        but holds blocks, which collide by their shapes alone; else null.
+const tileset_asset* collision_tileset(const tilemap_component& map, const tileset_asset* tileset);
+
 /// @brief A run of side faces on one grid line of a chunk.
 struct wall_line_run {
   bool along_x = true; ///< An east-west line (north and south faces).
@@ -92,9 +119,13 @@ struct wall_line_run {
 };
 
 /// @brief The runs of side faces on @p level of chunk @p chunk whose tile
-///        satisfies @p solid; back-to-back faces make one run.
+///        satisfies @p solid; back-to-back faces make one run. Tiles on the
+///        slots of a block that is no thin wall make none.
+/// @param by_block  Decides for the walls of a cell with a thin wall entry
+///                  instead of the tile; nothing leaves it to the tile.
 std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_coord chunk,
-    const std::function<bool(int32_t tile_id)>& solid, int32_t level = 0);
+    const std::function<bool(int32_t tile_id)>& solid, int32_t level,
+    const std::function<std::optional<bool>(const block_ref&)>& by_block);
 
 /// @brief The chunks of the active page holding tiles that can collide: the
 ///        level-0 floor and wall chunks (top-down occluders, tile sprites).

@@ -193,7 +193,7 @@ bool sort_single_sprites(const layer& lyr, sort_mode mode, std::vector<mesh_cell
 } // namespace
 
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading, vec2 camera,
-    std::optional<float> side_eye) {
+    std::optional<float> side_eye, float perspective, bool side) {
   // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
   std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
@@ -339,8 +339,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     return;
   volume_rows rows;
   if (volume) {
-    rows = volume_rows_of(*volume, heading, camera);
-    rows.side_eye = side_eye;
+    rows = volume_rows_of(*volume, heading, camera, side_eye, {perspective, side});
   }
 
   // Under a map's floor (spec/54_tilemap_levels 3.3): its faces below level 0
@@ -384,6 +383,8 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
       if (auto* sprite = it.root->component_as<sprite_component>())
         v.half_width = 0.5f * drawn_width(*it.root, *sprite, heading) *
             it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
+      if (auto* sprite = it.root->component_as<sprite_component>(); sprite && rows.blocks)
+        v.height = sprite->height() * it.root->draw_transform().apply_vector({0.0f, 1.0f}).length();
     }
     const bool below = cellars && (it.cell.cell_index == kTilemapWallCell ? it.cell.level < 0 : v.z < -0.5f);
     (below ? by_order[order].below : by_order[order].above).push_back(i);

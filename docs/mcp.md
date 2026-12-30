@@ -199,7 +199,12 @@ Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
 transitions), a stamp group (a [block stamp](tilemaps.md#block-stamps) stands on
 `level`), one exact `tile` by id or name, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
-and the cells left without an exact transition tile.
+and the cells left without an exact transition tile. `paint_blocks` fills cells
+with a [block](tilemaps.md#blocks) (`shape`, `color`, `turns`, `flipped`, `sides` of a
+thin wall, `collision`) on `height` levels from `level`, or only changes colors
+(`recolor`) or removes blocks (`erase`); it needs no tileset. `list_block_shapes`
+(read only) names the shapes and the sides each shows, and `export_block_guides
+{size?}` writes their reference tiles into the project (not undoable).
 
 Worlds ([worlds.md](worlds.md)): `get_world` (a world's scenes with their
 bounds on the map, neighbours and overlaps, the scenes not placed yet and all

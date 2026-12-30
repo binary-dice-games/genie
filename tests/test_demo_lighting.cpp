@@ -12,6 +12,7 @@
  *    the statue with a sprite shader is tinted by it.
  *  - Isometric tilemap scene: an ordinary map drawn as diamonds that fill the
  *    screen, its house's two near sides with different light.
+ *  - Block shapes scene: sides shaded, shadows on an even ground.
  *  - Ambient occlusion scene: creases darken, open floor does not change.
  *  - Persistence scene: gems drawn, the global Purse script's HUD line.
  *  - UI draw-modes scene: nine-slice panels keep native borders, a frame's centre
@@ -156,6 +157,23 @@ TEST_P(DemoScreenshotTest, IsometricTilemapSceneShowsDiamondsAndBothWallSides) {
   EXPECT_GT(share(710, 250, 850, 330, dirt), 0.9);
   EXPECT_GT(share(753, 460, 803, 490, stone), 0.8) << "the side facing down-left";
   EXPECT_GT(share(1133, 421, 1183, 450, stone), 0.8) << "the side facing down-right";
+}
+
+// spec/71_block_shapes: an island of colored shapes without a tileset.
+TEST_P(DemoScreenshotTest, BlockShapesAreShadedCastShadowsAndLeaveTheGroundEven) {
+  auto r = render(GetParam(), "tilemap_blocks");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  const auto at = [&](int x, int y) { return r.img.mean(x - 2, y - 2, x + 3, y + 3); };
+  // The two near walls of the house and the two sides of a round tower.
+  EXPECT_GT(at(720, 540), 1.1 * at(810, 530));
+  EXPECT_GT(at(975, 380), 1.05 * at(1018, 380));
+  // The ground is one color wherever nothing stands in the sun: neither the
+  // blocks below it nor a limit on casters darken or spare parts of it.
+  const double ground = at(640, 560);
+  for (const auto& [x, y] : {std::pair{250, 420}, {460, 230}, {820, 340}, {960, 480}})
+    EXPECT_NEAR(at(x, y), ground, 2.0) << x << ", " << y;
+  EXPECT_LT(at(345, 250), 0.6 * ground) << "in a tree's shadow";
 }
 
 // spec/33_2d_shadows section 5.3: the wall-shadows demo's Upright wall

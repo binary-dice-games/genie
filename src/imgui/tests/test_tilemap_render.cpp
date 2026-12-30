@@ -1193,6 +1193,16 @@ TEST_F(TilemapRenderTest, ColliderOverlayShowsWallsAndUpperFloors) {
   expect_box(collider_bounds(1, {24, 24}), 76, 68, 92, 68);
 }
 
+TEST_F(TilemapRenderTest, ColliderOverlayShowsBlocksWithoutATileset) {
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("");
+    m["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+    m.set_blocks({{0, 0}}, 2, genie::block_ref{*genie::parse_block_shape("cube")});
+  });
+  render({24, 24});
+  expect_box(collider_bounds(0, {24, 24}), 76, 44, 92, 60); // two levels up
+}
+
 TEST_F(TilemapRenderTest, ColliderOverlayShowsTileSprites) {
   write_solid_assets();
   tile_sprite_ = true;

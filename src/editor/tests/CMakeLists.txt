@@ -20,6 +20,7 @@ genie_add_test(genie_editor_tests
   test_asset_drop.cpp
   test_prefab_commands.cpp
   test_prefab_ui.cpp
+  test_block_tools.cpp
   test_tile_palette_window.cpp
   test_command_text.cpp
   test_undo_history.cpp
@@ -41,4 +42,6 @@ genie_add_test(genie_editor_tests
   # the toolchains and then finds it defined twice.
   test_asset_files.cpp
 )
-target_compile_definitions(genie_editor_tests PRIVATE SKETCH_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")
+target_compile_definitions(genie_editor_tests PRIVATE SKETCH_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/resources/sketch"
+  GENIE_BLOCK_GUIDES_DIR="${CMAKE_SOURCE_DIR}/spec/71_block_shapes/reference_tiles")
+target_include_directories(genie_editor_tests PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)

@@ -168,7 +168,7 @@ void layer::insert_object_cells(object& obj) {
     std::set<std::pair<int, int>> chunks;
     // Of a direction set, every page's: a turned view needs no new entries.
     for (const std::string& page : map->shown_pages())
-      for (const face_ref& at : map->faces(page))
+      for (const face_ref& at : map->filled(page))
         for (tile_coord chunk : map->chunk_coords(page, at))
           chunks.insert({chunk.x, chunk.y});
     tilemap_entries& entries = tilemap_entries_[&obj];

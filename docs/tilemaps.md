@@ -11,8 +11,9 @@ them): `tilemap` (terrain painting and a village of house stamps),
 `tilemap_platformer` (ramps), `tilemap_volume` and `tilemap_volume_perspective`
 (the same level [from the side](#side-view-platformers)), `tilemap_isometric`
 (an ordinary map with walls and two levels in an isometric view),
-`tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)) and
-`tilemap_ambient_occlusion` (see [Ambient occlusion](#ambient-occlusion)).
+`tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)),
+`tilemap_ambient_occlusion` (see [Ambient occlusion](#ambient-occlusion)) and
+`tilemap_blocks` (an island built from [colored shapes](#blocks), no tileset).
 
 Maps made in Tiled itself can be [imported](importing.md).
 
@@ -340,6 +341,79 @@ Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
 `south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and
 `paint_tiles`; `world_to_edge(x, y)` returns the cell and its nearest side.
 
+### Blocks
+
+Every cell of a level can also hold a **block**: a shape from a palette in a solid,
+shaded color. Block out and play a scene with colors alone, without a tileset,
+then paint its tiles. Design:
+[spec/71_block_shapes](../spec/71_block_shapes/DESIGN.md).
+
+| Group | Shapes (`name` in scripts and MCP) |
+|---|---|
+| Full | Thin wall (`thin_wall`), Cube (`cube`), slabs (`slab_low`, `slab`, `slab_high`: 1/4, 1/2, 3/4) |
+| Slopes | Ramp (`ramp`), Wedge and its low and high halves (`wedge`, `wedge_low`, `wedge_high`), roof corners (`outer_corner`, `inner_corner`), `stairs`, `gable`, `pyramid` |
+| Walls | `diagonal`, `half`, `panel` |
+| Round | `cylinder`, `column`, `pole`, `rounded`, `quarter`, `cone`, `dome`, `barrel`, `rounded_edge` |
+| Flat | `card`, `sheet`: upright pictures without thickness |
+
+**Building.** In the Tiles panel, or with the cube button of the Scene toolbar,
+switch to **Blocks**. The map then shows in solid colors without lights (**Show
+tiles** brings them back). Pick a shape and a color and paint with the usual tools:
+
+- `[` and `]` turn the shape, **Flip** turns it upside down. Until you turn it, a
+  slope rises the way the view looks.
+- Click a block with its own shape again to turn it clockwise, a quarter turn per
+  click, as with ramps; drag on to lay a line facing the same way. Shift-click
+  places against it instead, to stack or extend shapes that turn. Shapes that look
+  the same turned, such as cubes and cylinders, stack with a plain click.
+- **On surface** places against the face under the pointer: click a block's top to
+  stack, its side to extend. Off, it paints the active level. **Height** places
+  several levels at once.
+- **Thin wall** adds the side of the cell the view faces, 1/16 of a cell thick.
+- **Recolor only**, Pick (Alt-click), Fill and Rectangle work on blocks. Erase takes
+  the block and its tiles.
+- Right-click a color to edit it: every block that uses it changes. A map has up to
+  63 (`block_colors`).
+
+**Painting.** A block shows the tiles of its cell's faces: the north, south, east and
+west walls of its level, and its top, the floor one level up. Each face of a
+shape is given one of them, the same in every view: the slope of a wedge takes
+the top's tile, a cylinder's round side the four walls'. In **Tiles** mode the
+faces that share the tile under the pointer light up, and painting sets it.
+Reshaping a block keeps its tiles, and painting keeps its shape. A wall painted
+where there is no block is a thin wall, as in maps made before blocks.
+Unpainted faces show the color; with color 0 they are not drawn.
+
+**Upright objects.** Barrels, trees, fountains and signs are pictures, not solids: use the
+flat shapes, whose tile's transparent parts are see-through, in the shadow too.
+A **Card** stands in the middle of its cell and always turns to the viewer, as an
+upright sprite does; for objects one cell wide, stacked for tall ones. A **Sheet**
+keeps its direction, so sheets side by side join into one wide picture (a fountain, a
+fence, a banner) that turns with the scene. Paint one side and it shows from all: a Card
+the same picture from every view, a Sheet its mirror image on the back. Paint the
+others too, with `paint_tiles` and its `face`, for art per direction. Set color 0, or paint
+them, to hide the colored rectangle.
+
+**Reference tiles.** To draw art for a shape, start from its reference tiles: the
+outlines of the shape's faces as they land on the tile, one image per side. Pixels
+outside the outline are never seen. **Export reference tiles** in Blocks mode
+writes them as PNGs, at the tileset's tile size or a multiple of it, into the
+project's `reference_tiles/<shape>/<side>.png`; use one as a layer in the paint
+program. **Show guides** in Tiles mode outlines the blocks in the scene and shows
+the reference tile of the side under the pointer over the tile in hand. All of
+them: [overview](../spec/71_block_shapes/reference_tiles/overview.png).
+
+**In the game.** Blocks are solid in their own shape, painted or not. The
+**Collision** setting changes that: *From its tiles* (solid if one of its tiles
+is), *None* for decoration. A [floor agent](#walls-ramps-and-levels) steps on tops up
+to 1/4 of a level above it, so it climbs stairs and low slabs, and walks ramps and
+wedges between levels; navigation does the same. A cone's or a column's shadow,
+its [blocked light](#blocking-light) and its lit side follow its form. Blocks cast
+shadows only if the map's `cast_shadows` is on.
+
+Limits: raised tops do not receive shadows, and a sprite wider than the room left
+beside a shape can be cut by it. Subdivided maps and tile sprites take no blocks.
+
 ### Block stamps
 
 In an isometric view an object shows three sides, so one flat
@@ -510,12 +584,15 @@ step = tiles.tile_property(cell[0], cell[1], 'footstep')
 tiles.paint_group([cell[0] + 1, cell[1]], WATER)          # auto transitions
 tiles.place_stamp(4, 7, HOUSE, -1)                        # -1: random variant
 tiles.place_stamp(4, 7, CRATE, level=1)                   # a block stamp on level 1
+tiles.set_blocks([3, 2, 4, 2], shape='stairs', color=9, turns=1)   # rising east
+top = tiles.block_height(p.x, p.y, 0)                     # of the block or ramp there
 ```
 
 Other methods: `get_tile`, `set_tiles`, `erase`, `fill`, `stamp_at`,
 `cell_to_world`, `bounds`. Painting at run time changes collision on the
-next physics step; navigation needs a re-bake. Over MCP, `paint_tiles`
-paints a rectangle or cell list in one undoable step
+next physics step; navigation needs a re-bake. `get_block(x, y, level)` returns a
+block's shape, color, turns and collision. Over MCP, `paint_tiles` and
+`paint_blocks` paint a rectangle or cell list in one undoable step
 ([mcp.md](mcp.md)).
 
 ## Tileset definition

@@ -311,6 +311,7 @@ void main() {
   vec4 facing = texture(facing_tex, v_uv);
   float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
+  float back_weight = 1.0; // how much a light from behind darkens it
   // Height = coarse (R) + remainder (B, in 1/255 steps), see geometry.frag.glsl.
   // g = 254/255: an upright card judged at its own occluder; b then holds the
   // column's offset from that x, in 2 unit steps, instead of fine height.
@@ -323,6 +324,15 @@ void main() {
   float facing_code = facing.g * inv_facing * 255.0;
   vec2 front = abs(facing_code - 253.0) < 0.5 ? vec2(0.70710678, 0.70710678)
       : abs(facing_code - 252.0) < 0.5 ? vec2(-0.70710678, 0.70710678) : vec2(0.0, 1.0);
+  // g = 64 + azimuth in 64 steps from down the screen toward its right, + 64
+  // for a slope: a face of a block (spec/71_block_shapes DESIGN 5.1).
+  if (facing_code > 63.5 && facing_code < 191.5) {
+    float code = floor(facing_code + 0.5) - 64.0;
+    float turn = mod(code, 64.0) / 64.0 * 6.28318530718;
+    front = vec2(sin(turn), cos(turn));
+    back_weight = code > 63.5 ? 0.5 : 1.0;
+    upright = 1.0;
+  }
   float base_y = world_xy.y + height;
   if ((persp_k != 0.0 || squash < 1.0) && upright > 0.5) {
     // An upright pixel stands on a ground base point; its screen offset above
@@ -417,7 +427,7 @@ void main() {
     vec2 travel = light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
     float travel_length = length(travel);
     if (travel_length > 0.0001)
-      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, dot(travel, front) / travel_length);
+      visibility *= 1.0 - upright * back_weight * smoothstep(0.0, 0.4, dot(travel, front) / travel_length);
     float ndotl = max(dot(normal, light_dir), 0.0);
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }

@@ -883,6 +883,12 @@ tile_brush editor_manager::current_tile_brush() const {
   return *tile_brush_.rlock();
 }
 
+void editor_manager::set_block_brush(block_brush brush) {
+  brush.height = std::clamp(brush.height, 1, 16);
+  brush.block.turns &= 3;
+  *block_brush_.wlock() = brush;
+}
+
 void editor_manager::set_tile_brush_size(int32_t size) {
   *tile_brush_size_.wlock() = std::clamp<int32_t>(size, 1, 9);
 }

@@ -24,6 +24,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/shown_image.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
@@ -250,11 +251,64 @@ struct tracked_tile_sprite {
   std::vector<b2ShapeId> shapes;
 };
 
+/// @brief A block of a tilemap in a floor-plane world, to tell how high its
+///        surface is (spec/71_block_shapes DESIGN 6.1).
+struct solid_block {
+  transform2d to_cells;               ///< World to the map's cells.
+  tile_coord cell;
+  const block_shape* shape = nullptr; ///< In the shape cache, which outlives every world.
+  float base = 0.0f;                  ///< World height of its level.
+
+  /// World height of the surface nearest to world point @p p.
+  float surface(vec2 p, float level_height) const {
+    if (!shape->walkable || (shape->covers & kCoversTop))
+      return base + shape->top * level_height;
+    const vec2 local = to_cells.apply(p) - vec2{static_cast<float>(cell.x), static_cast<float>(cell.y)};
+    const vec2 at{std::clamp(local.x, 0.001f, 0.999f), std::clamp(local.y, 0.001f, 0.999f)};
+    for (int i = 0; i <= 10; ++i) // toward the middle until over the shape
+      if (const auto h = shape->height_at(at + (vec2{0.5f, 0.5f} - at) * (static_cast<float>(i) * 0.1f)))
+        return base + *h * level_height;
+    return base + shape->top * level_height;
+  }
+};
+
+/// @brief What the pre-solve callback reads. Written between steps only; the
+///        solver's threads read it.
+struct contact_rules {
+  /// The shapes of one-way platforms (`b2StoreShapeId`).
+  std::unordered_set<uint64_t> one_way;
+  std::unordered_map<uint64_t, solid_block> blocks; ///< By `b2StoreShapeId`.
+  /// World height of the feet of each floor agent's body (`b2StoreBodyId`).
+  std::unordered_map<uint64_t, float> agents;
+  float level_height = 32.0f;
+};
+
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const std::unordered_set<uint64_t>& platforms);
+
+/// @brief Box2D pre-solve: one-way platforms, and blocks, which a floor agent
+///        walks onto when their surface is no more than a step up. @p context
+///        is a `contact_rules`.
+bool pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
+  const auto& rules = *static_cast<const contact_rules*>(context);
+  auto block = rules.blocks.find(b2StoreShapeId(a));
+  const bool first = block != rules.blocks.end();
+  if (!first)
+    block = rules.blocks.find(b2StoreShapeId(b));
+  if (block == rules.blocks.end())
+    return one_way_pre_solve(a, b, rules.one_way);
+  const b2BodyId body = b2Shape_GetBody(first ? b : a);
+  const auto feet = rules.agents.find(b2StoreBodyId(body));
+  if (feet == rules.agents.end())
+    return true;
+  const b2Vec2 at = b2Body_GetPosition(body);
+  return block->second.surface({at.x, at.y}, rules.level_height) >
+      feet->second + (kBlockStepLevels + 1e-3f) * rules.level_height;
+}
+
 /// @brief Box2D pre-solve of a one-way platform (spec/55_side_view DESIGN
 ///        3.4): only a body coming down onto it, or resting on it, touches it.
-///        World y is down. @p context is the set of platform shapes.
-bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
-  const auto& platforms = *static_cast<const std::unordered_set<uint64_t>*>(context);
+///        World y is down. @p platforms holds the platform shapes.
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const std::unordered_set<uint64_t>& platforms) {
   const bool first = platforms.count(b2StoreShapeId(a)) != 0;
   if (!first && !platforms.count(b2StoreShapeId(b)))
     return true;
@@ -283,9 +337,9 @@ struct world_state {
   /// The scene being stepped, whose grid places objects in slices (set for
   /// the step; may be null outside one).
   const scene* grid = nullptr;
-  /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
-  /// callback; shared so its address survives moves of the state.
-  std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
+  /// Read by the pre-solve callback; shared so its address survives moves of
+  /// the state.
+  std::shared_ptr<contact_rules> rules = std::make_shared<contact_rules>();
   float level_height = 32.0f; ///< The scene grid's cell size: world units per level.
   std::map<int32_t, slice_world> slices; ///< created on first use
   std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
@@ -382,7 +436,7 @@ b2WorldId world_of(world_state& state, int32_t slice) {
       def.userTaskContext = state.pool;
     }
     it->second.world = b2CreateWorld(&def);
-    b2World_SetPreSolveCallback(it->second.world, one_way_pre_solve, state.one_way.get());
+    b2World_SetPreSolveCallback(it->second.world, pre_solve, state.rules.get());
   }
   return it->second.world;
 }
@@ -834,13 +888,16 @@ uint64_t stamp_float(float f) {
   return u;
 }
 
-void destroy_chunk(tracked_tilemap& tm, const std::pair<int32_t, int32_t>& key) {
+void destroy_chunk(contact_rules& rules, tracked_tilemap& tm, const std::pair<int32_t, int32_t>& key) {
   auto it = tm.chunk_shapes.find(key);
   if (it == tm.chunk_shapes.end())
     return;
-  for (b2ShapeId shape : it->second)
+  for (b2ShapeId shape : it->second) {
+    rules.one_way.erase(b2StoreShapeId(shape));
+    rules.blocks.erase(b2StoreShapeId(shape));
     if (b2Shape_IsValid(shape))
       b2DestroyShape(shape, /*updateBodyMass=*/false);
+  }
   tm.chunk_shapes.erase(it);
 }
 
@@ -874,8 +931,9 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     map.bind_owner(obj);
     if (map.tile_sprite() || !map.collision_enabled())
       return; // a tile sprite collides on its object's body: sync_tile_sprites()
-    tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
-    if (!ts || ts->state() != "loaded"_key)
+    const tileset_asset* ts =
+        collision_tileset(map, assets ? map.resolved_tileset(*assets) : map.cached_tileset());
+    if (!ts)
       return;
     const key_t obj_id = obj.id();
     seen.insert(obj_id);
@@ -917,7 +975,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     if (slices) {
       // One rebuild of every row when anything changes.
       stamp = stamp_mix(stamp, stamp_float(height));
-      for (const face_ref& at : map.faces())
+      for (const face_ref& at : map.filled())
         for (tile_coord chunk : map.chunk_coords(std::nullopt, at)) {
           stamp = stamp_mix(stamp, static_cast<uint64_t>(map.chunk_revision(chunk, at)));
           stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(at.level * 16 +
@@ -939,7 +997,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     };
     if (tm.config_stamp != stamp) {
       while (!tm.chunk_shapes.empty())
-        destroy_chunk(tm, tm.chunk_shapes.begin()->first);
+        destroy_chunk(*state.rules, tm, tm.chunk_shapes.begin()->first);
       tm.chunk_revisions.clear();
       tm.config_stamp = stamp;
     }
@@ -970,7 +1028,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
         add_polygons(body, shape_def, plane, slice.one_way, shapes);
         shape_def.enablePreSolveEvents = false;
         for (size_t i = first; i < shapes.size(); ++i)
-          state.one_way->insert(b2StoreShapeId(shapes[i]));
+          state.rules->one_way.insert(b2StoreShapeId(shapes[i]));
       }
       return;
     }
@@ -981,7 +1039,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       auto rit = tm.chunk_revisions.find(key);
       if (rit != tm.chunk_revisions.end() && rit->second == rev)
         continue;
-      destroy_chunk(tm, key);
+      destroy_chunk(*state.rules, tm, key);
       tm.chunk_revisions[key] = rev;
       ++state.tilemap_chunk_builds;
       std::vector<b2ShapeId> shapes;
@@ -997,6 +1055,27 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
           ramp_levels.insert(at.level);
         else
           wall_levels.insert(at.level);
+      }
+      // Blocks, each with its height: floor agents step onto low ones
+      // (`pre_solve()`).
+      for (const int32_t level : map.block_levels()) {
+        wall_levels.insert(level); // thin walls with a color
+        for (const block_footprint& f : tilemap_chunk_block_collision(map, *ts, chunk, level)) {
+          const size_t first = shapes.size();
+          shape_def.enablePreSolveEvents = true;
+          add_polygons(body_in(base + level), shape_def, world, {f.polygon}, shapes);
+          shape_def.enablePreSolveEvents = false;
+          transform2d to_cells = inverse_transform(world);
+          to_cells.m00 /= cell.x;
+          to_cells.m01 /= cell.x;
+          to_cells.tx /= cell.x;
+          to_cells.m10 /= cell.y;
+          to_cells.m11 /= cell.y;
+          to_cells.ty /= cell.y;
+          for (size_t i = first; i < shapes.size(); ++i)
+            state.rules->blocks[b2StoreShapeId(shapes[i])] = {to_cells, f.cell, f.shape,
+                static_cast<float>(base + level) * state.level_height};
+        }
       }
       for (int32_t level : wall_levels)
         add_polygons(body_in(base + level), shape_def, world,
@@ -1018,7 +1097,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       if (!present.count(key))
         gone.push_back(key);
     for (const auto& key : gone) {
-      destroy_chunk(tm, key);
+      destroy_chunk(*state.rules, tm, key);
       tm.chunk_revisions.erase(key);
     }
   });
@@ -1418,8 +1497,9 @@ void follow_floors(scene& sc, world_state& state, float dt) {
     // the ground the agent already stands on.
     if (map.tile_sprite() || !map.has_structure())
       return;
-    tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
-    if (!ts || ts->state() != "loaded"_key)
+    const tileset_asset* ts =
+        collision_tileset(map, state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset());
+    if (!ts)
       return;
     const vec2 cell = map.grid(ts).cell_size();
     if (cell.x <= 0.0f || cell.y <= 0.0f)
@@ -1452,7 +1532,7 @@ void follow_floors(scene& sc, world_state& state, float dt) {
           for (const volume_map& vm : maps) {
             const floor_contact c = floor_contact_at(*vm.map, cell_point(vm), elevation - vm.base);
             const float at = c.elevation + vm.base;
-            if (!best || c.on > best->on || (c.on == best->on && c.on == floor_contact::kind::drop && at > target)) {
+            if (!best || c.on > best->on || (c.on == best->on && c.on != floor_contact::kind::ramp && at > target)) {
               best = c;
               target = at;
               best_base = vm.base;
@@ -1535,6 +1615,25 @@ void publish_level_events(scene& sc, world_state& state, event_manager* events) 
   state.level_changed.clear();
 }
 
+// Tells the pre-solve callback how high each floor agent stands.
+void sync_agent_feet(scene& sc, world_state& state) {
+  contact_rules& rules = *state.rules;
+  rules.agents.clear();
+  rules.level_height = state.level_height;
+  if (state.vertical || rules.blocks.empty())
+    return;
+  sc.for_each_component<floor_agent_component>(
+      "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
+        auto it = state.bodies.find(obj.id());
+        if (it == state.bodies.end())
+          return;
+        const float feet = height_of(obj);
+        rules.agents[b2StoreBodyId(it->second.body)] = feet;
+        if (b2Body_IsValid(it->second.companion))
+          rules.agents[b2StoreBodyId(it->second.companion)] = feet;
+      });
+}
+
 // One fixed Box2D step: resync live bodies from scene state, dispatch the
 // "before_physics" drain point (an already-anticipated channel in
 // spec/08_events/DESIGN.md) immediately before stepping, step, then sync
@@ -1552,6 +1651,7 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
   if (events)
     events->dispatch({"before_physics"_key});
   sync_companions(state);
+  sync_agent_feet(sc, state);
   for (const auto& [slice, sw] : state.slices)
     b2World_Step(sw.world, dt, kSubStepCount);
   merge_companions(state);

@@ -955,26 +955,28 @@ TEST(TilemapFaceViewTest, HiddenFacePlanesAreLeftOut) {
   using genie::face_bit;
   using genie::tile_face;
   genie::view_2d v;
+  const genie::face_set block = face_bit(tile_face::block); // seen from everywhere
   const genie::face_set floor = face_bit(tile_face::floor), south = face_bit(tile_face::south),
                         west = face_bit(tile_face::west), east = face_bit(tile_face::east);
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | genie::kRampFaces);
+  EXPECT_EQ(genie::face_view_of(v).faces, block | floor | south | genie::kRampFaces);
   v.pitch = genie::view_pitch::side;
-  EXPECT_EQ(genie::face_view_of(v).faces, south);
+  EXPECT_EQ(genie::face_view_of(v).faces, block | south);
   EXPECT_FALSE(genie::face_view_of(v).cull_sides);
   v.perspective = 0.3f;
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | east | west | genie::kRampFaces);
+  EXPECT_EQ(genie::face_view_of(v).faces, block | floor | south | east | west | genie::kRampFaces);
   EXPECT_TRUE(genie::face_view_of(v).cull_sides);
   v.perspective = 0.0f;
   v.heading = genie::view_heading::east;
-  EXPECT_EQ(genie::face_view_of(v).faces, west);
+  EXPECT_EQ(genie::face_view_of(v).faces, block | west);
   v.pitch = genie::view_pitch::top;
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | west | genie::kRampFaces);
+  EXPECT_EQ(genie::face_view_of(v).faces, block | floor | west | genie::kRampFaces);
 }
 
 TEST(TilemapFaceViewTest, AnIsometricViewShowsTwoSides) {
   using genie::face_bit;
   using genie::tile_face;
   using genie::view_heading;
+  const genie::face_set block = face_bit(tile_face::block);
   const genie::face_set ground = face_bit(tile_face::floor) | genie::kRampFaces;
   const genie::face_set north = face_bit(tile_face::north), south = face_bit(tile_face::south),
                         west = face_bit(tile_face::west), east = face_bit(tile_face::east);
@@ -984,7 +986,7 @@ TEST(TilemapFaceViewTest, AnIsometricViewShowsTwoSides) {
       {view_heading::east, west | south}, {view_heading::south, north | west}, {view_heading::west, east | north}};
   for (const auto& [direction, sides] : cases) {
     v.heading = genie::heading_for(direction, v.pitch);
-    EXPECT_EQ(genie::face_view_of(v).faces, ground | sides) << genie::view_heading_name(direction);
+    EXPECT_EQ(genie::face_view_of(v).faces, block | ground | sides) << genie::view_heading_name(direction);
     EXPECT_FALSE(genie::face_view_of(v).cull_sides);
   }
 }

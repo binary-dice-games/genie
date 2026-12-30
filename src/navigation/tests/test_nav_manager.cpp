@@ -9,6 +9,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -801,6 +802,35 @@ TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
     EXPECT_LT((*path)[i - 1].point.x, 120.0f);
     EXPECT_GT((*path)[i].point.x, 120.0f);
   }
+}
+
+TEST_F(NavManagerTest, PathsClimbStairsOntoBlocksAndGoAroundTheRest) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["cell_size"_key] = 20.0f;
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  const auto put = [&](const std::vector<genie::tile_coord>& cells, const char* shape, uint8_t turns = 0) {
+    map->set_blocks(cells, 0, {*genie::parse_block_shape(shape), turns, false, {}, 1});
+  };
+  std::vector<genie::tile_coord> hill;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 6; x <= 9; ++x)
+      hill.push_back({x, y});
+  put(hill, "cube");
+  put({{2, 0}, {2, 1}, {2, 2}, {2, 3}}, "cylinder");
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.agent_radius = 0.0f;
+  nav->bake(*sc, params);
+  EXPECT_FALSE(nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value());
+  const auto around = nav->find_path_3d(*sc, {{10.0f, 30.0f}, 0}, {{90.0f, 30.0f}, 0});
+  ASSERT_TRUE(around.has_value());
+  EXPECT_GT(around->size(), 2u) << "around the columns";
+  put({{5, 2}}, "stairs", genie::ramp_turns_of(genie::tile_face::ramp_east));
+  nav->bake(*sc, params);
+  const auto up = nav->find_path_3d(*sc, {{90.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1});
+  ASSERT_TRUE(up.has_value());
+  EXPECT_EQ(up->back().level, 1);
 }
 
 TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {

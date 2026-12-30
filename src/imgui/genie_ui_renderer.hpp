@@ -235,6 +235,15 @@ ImTextureID atlas_albedo_page_texture(bdg::wish::imgui_renderer& r, atlas_asset&
 void render_tile_stamp_picker(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
+/// @brief Draws a `BlockPalette` (the Tiles panel in Blocks mode): every block
+///        shape in the brush's color, and the selected map's color swatches. A
+///        click chooses; a right click on a swatch edits it (undoable).
+void render_block_palette(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/// @brief Draws a `BlockGuide` (the Tiles panel): the reference tile of the
+///        block slot last under the pointer, over the brush's tile.
+void render_block_guide(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
 } // namespace bdg::genie
 
 #endif // WISH_IMGUI_ENABLED

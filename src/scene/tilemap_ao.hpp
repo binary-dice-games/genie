@@ -34,7 +34,7 @@ inline constexpr ao_mask kAoUpLeft = 1 << 7;
 
 /// @brief The mask of the face @p at of @p cell (DESIGN 3.1), computed from
 ///        the tiles around it; 0 for an empty face and a raised floor tile.
-/// @param tileset  Must be loaded.
+/// @param tileset  Loaded, or null for a map that only has blocks.
 ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at = {});
 
 /// @brief One quad of darkening on a face (DESIGN 3.4). Drawn as the triangles
@@ -59,7 +59,7 @@ class tilemap_ao_cache {
  public:
   /// @brief Notes the state of @p map. Call before `mask()` in every frame,
   ///        and after any change; an unchanged map costs one comparison.
-  void sync(const tilemap_component& map, const tileset_asset& tileset);
+  void sync(const tilemap_component& map, const tileset_asset* tileset);
 
   /// @brief `tile_ao_mask()` of the map last given to `sync()`.
   ao_mask mask(tile_coord cell, face_ref at);
@@ -94,6 +94,6 @@ class tilemap_ao_cache {
  * @param enabled  The `render.ambient_occlusion` setting.
  * @param tileset  Must be loaded.
  */
-tilemap_ao_cache* prepare_tilemap_ao(const tilemap_component& map, const tileset_asset& tileset, bool enabled);
+tilemap_ao_cache* prepare_tilemap_ao(const tilemap_component& map, const tileset_asset* tileset, bool enabled);
 
 } // namespace bdg::genie

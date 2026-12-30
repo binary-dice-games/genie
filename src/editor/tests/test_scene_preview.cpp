@@ -9,6 +9,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <filesystem>
@@ -53,6 +54,24 @@ TEST(ScenePreview, ContentBoundsCoverVisibleWorldLayersOnly) {
   ASSERT_TRUE(both);
   EXPECT_FLOAT_EQ(both->min.x, one->min.x);
   EXPECT_FLOAT_EQ(both->max.x, one->max.x + 100.0f);
+}
+
+TEST(ScenePreview, ContentBoundsCoverAMapOfBlocksAlone) {
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto ground = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  auto obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  ground->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->set_blocks({{0, 0}, {3, 1}}, 0, genie::block_ref{*genie::parse_block_shape("cube")});
+  ground->mark_dirty(*obj);
+  const genie::vec2 cell = map->grid(nullptr).cell_size();
+  const auto r = genie::scene_content_bounds(*sc, genie::world_plane::floor);
+  ASSERT_TRUE(r);
+  EXPECT_NEAR(r->max.x - r->min.x, 4.0f * cell.x, 0.01f);
+  EXPECT_GE(r->max.y - r->min.y, 2.0f * cell.y);
 }
 
 TEST(ScenePreview, ContentBoundsTurnWithTheView) {

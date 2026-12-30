@@ -12,6 +12,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/block_shape.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -1341,6 +1342,49 @@ TEST_F(PhysicsManagerTest, AFloorAgentWalksUpARampIntoTheUpperLevelsWorldAndBack
   EXPECT_LE(position_x(*agent), 1.5f);
   EXPECT_FLOAT_EQ(pose_of(*agent).z(), 0.0f);
   EXPECT_EQ(levels, (std::vector<int32_t>{1, 0}));
+}
+
+TEST_F(PhysicsManagerTest, AFloorAgentWalksOntoLowBlocksAndIsStoppedByHighOnes) {
+  // Along x from 3: a quarter slab, a wedge rising east, a cube; at x 9 a cube
+  // on the ground (spec/71_block_shapes DESIGN 6.1). No tile and no tileset.
+  const auto run = [&](bool agent_walks, float y) {
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    (*sc)["cell_size"_key] = 1.0f;
+    auto map_obj = genie::object::create("Map");
+    auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+    const auto put = [&](std::vector<genie::tile_coord> cells, const char* shape, uint8_t turns = 0) {
+      map->set_blocks(cells, 0, {*genie::parse_block_shape(shape), turns, false, {}, 1});
+    };
+    put({{3, 2}, {3, 6}}, "slab_low");
+    put({{4, 2}}, "wedge", genie::ramp_turns_of(genie::tile_face::ramp_east));
+    put({{5, 2}, {6, 2}, {9, 6}}, "cube");
+    map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+    lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+    auto walker = make_object_with_pose("Walker", 1.5f, y);
+    auto rb = add_rigidbody(*walker, "Dynamic"_key);
+    (*rb)["gravity_scale"_key] = 0.0f;
+    (*rb)["friction"_key] = 0.0f;
+    (*rb)["width"_key] = 0.4f;
+    (*rb)["height"_key] = 0.4f;
+    if (agent_walks)
+      add_floor_agent(*walker);
+    lyr->add_object("Walker"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(walker)});
+    physics->debug_step(*sc, kFixedDt);
+    rb->set_linear_velocity(2.0f, 0.0f);
+    for (int i = 0; i < 300 && position_x(*walker) < 6.5f + (y > 4.0f ? 5.0f : 0.0f); ++i)
+      physics->debug_step(*sc, kFixedDt);
+    return std::pair{position_x(*walker), pose_of(*walker).z()};
+  };
+  const auto [up, height] = run(true, 2.5f);
+  EXPECT_GE(up, 6.5f);
+  EXPECT_FLOAT_EQ(height, 1.0f) << "on the cube";
+  const auto [blocked, low] = run(true, 6.5f);
+  EXPECT_LT(blocked, 9.0f) << "a whole cube is no step";
+  EXPECT_GT(blocked, 8.0f) << "but it walked over the slab";
+  EXPECT_FLOAT_EQ(low, 0.0f);
+  EXPECT_LT(run(false, 6.5f).first, 3.0f) << "a body without a floor agent meets every block";
 }
 
 TEST_F(PhysicsManagerTest, AFloorAgentOnARampCollidesWithBothLevels) {

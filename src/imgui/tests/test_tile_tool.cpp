@@ -18,6 +18,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/editor/block_tools.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -1386,6 +1387,358 @@ TEST_F(TileToolTest, TileEdgesAreDrawnWithTheirTiles) {
   // Only the selected map's.
   em.clear_selection();
   EXPECT_EQ(draw(), 0);
+}
+
+// ── Blocks mode (spec/71_block_shapes/DESIGN.md section 7) ───────────────────
+
+namespace {
+
+genie::block_brush blocks_of(const char* shape, uint8_t color = 3) {
+  genie::block_brush brush;
+  brush.block.shape = *genie::parse_block_shape(shape);
+  brush.block.color = color;
+  return brush;
+}
+
+} // namespace
+
+TEST_F(TileToolTest, BlocksPlaceStackAndUndoAsOneStrokeEach) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  em.set_tile_tool(genie::tile_tool::brush);
+  em.set_block_brush(blocks_of("cube"));
+  stroke({{0, 0}, {1, 0}, {2, 0}});
+  for (int32_t x = 0; x < 3; ++x) {
+    EXPECT_EQ(map().block_at({x, 0}, 0).shape, *genie::parse_block_shape("cube")) << x;
+    EXPECT_EQ(map().block_at({x, 0}, 0).color, 3);
+    EXPECT_TRUE(map().block_at({x, 0}, 1).thin()) << "a stroke keeps to its level";
+  }
+  // From above the top of (0, 0) shows one cell up the screen: on it goes the
+  // next; its south side, over the cell itself, takes one in front.
+  stroke({{0, -1}});
+  EXPECT_FALSE(map().block_at({0, 0}, 1).thin());
+  EXPECT_TRUE(map().block_at({0, -1}, 0).thin());
+  stroke({{2, 0}});
+  EXPECT_FALSE(map().block_at({2, 1}, 0).thin());
+  // Off the surface, the active level counts.
+  genie::block_brush flat = blocks_of("slab");
+  flat.on_surface = false;
+  flat.height = 3;
+  em.set_block_brush(flat);
+  stroke({{1, 0}});
+  for (int32_t level = 0; level < 3; ++level)
+    EXPECT_EQ(map().block_at({1, 0}, level).shape, flat.block.shape) << level;
+
+  for (int i = 0; i < 4; ++i)
+    ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_TRUE(map().block_levels().empty());
+  EXPECT_FALSE(em.can_undo());
+  for (int i = 0; i < 4; ++i)
+    ASSERT_TRUE(em.redo(*ctx_));
+  EXPECT_EQ(map().block_at({1, 0}, 2).shape, flat.block.shape);
+  EXPECT_FALSE(map().block_at({2, 1}, 0).thin());
+}
+
+TEST_F(TileToolTest, ReshapingKeepsTilesAndErasingTakesThem) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  const genie::face_ref south{genie::tile_face::south, 0}, top{genie::tile_face::floor, 1};
+  map().set_tiles({{0, 0}}, {1}, std::nullopt, south);
+  map().set_tiles({{0, 0}}, {2}, std::nullopt, top);
+  em.set_blocks_mode(true);
+  genie::block_brush brush = blocks_of("wedge");
+  brush.on_surface = false;
+  em.set_block_brush(brush);
+  em.set_tile_tool(genie::tile_tool::brush);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, south), 1);
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, top), 2);
+  EXPECT_EQ(map().block_at({0, 0}, 0).turns, 0) << "it rises the way the view looks";
+  genie::turn_block_brush(em, 1);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().block_at({0, 0}, 0).turns, 1);
+  em.set_tile_tool(genie::tile_tool::erase);
+  stroke({{0, 0}});
+  EXPECT_FALSE(genie::has_block(map(), {0, 0}, 0));
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, south), 0);
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, top), 0);
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(map().block_at({0, 0}, 0).turns, 1);
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, top), 2);
+}
+
+TEST_F(TileToolTest, RampsBecomeBlocksAndBackWithUndo) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  const genie::face_ref east{genie::tile_face::ramp_east, 0}, south{genie::tile_face::ramp_south, 0};
+  map().set_tiles({{0, 0}}, {1}, std::nullopt, east);
+  em.set_blocks_mode(true);
+  genie::block_brush brush = blocks_of("ramp");
+  brush.on_surface = false;
+  em.set_block_brush(brush);
+  em.set_tile_tool(genie::tile_tool::brush);
+  stroke({{0, 0}}); // the same shape: a quarter turn clockwise
+  EXPECT_EQ(map().ramp_at({0, 0}, 0), genie::tile_face::ramp_south);
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, south), 1) << "its tile turned with it";
+  brush.block.shape = *genie::parse_block_shape("cube");
+  em.set_block_brush(brush);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().ramp_at({0, 0}, 0), genie::tile_face::floor);
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(map().block_at({0, 0}, 0).shape, genie::ramp_shape_id());
+  EXPECT_EQ(map().block_at({0, 0}, 0).color, 3);
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(map().ramp_at({0, 0}, 0), genie::tile_face::ramp_east);
+  EXPECT_TRUE(map().block_levels().empty());
+  ASSERT_TRUE(em.redo(*ctx_));
+  EXPECT_EQ(map().block_at({0, 0}, 0).shape, genie::ramp_shape_id());
+}
+
+TEST_F(TileToolTest, PaintingTheSameShapeAgainTurnsItClockwise) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  em.set_tile_tool(genie::tile_tool::brush);
+  em.set_block_brush(blocks_of("wedge")); // on the surface: the block under the pointer
+  for (const int turns : {0, 1, 2, 3, 0}) {
+    stroke({{0, 0}});
+    EXPECT_EQ(map().block_at({0, 0}, 0).turns, turns);
+  }
+  EXPECT_EQ(map().block_levels(), std::vector<int32_t>{0}) << "nothing was stacked on it";
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(map().block_at({0, 0}, 0).turns, 3) << "one undo step per click";
+
+  // Dragging on from a turned block lays the others the same way.
+  stroke({{0, 0}});
+  stroke({{0, 0}, {1, 0}, {2, 0}});
+  for (int32_t x = 0; x < 3; ++x)
+    EXPECT_EQ(map().block_at({x, 0}, 0).turns, 1) << x;
+
+  // A tall brush turns its whole column.
+  genie::block_brush tall = blocks_of("stairs");
+  tall.on_surface = false;
+  tall.height = 3;
+  em.set_block_brush(tall);
+  stroke({{0, 2}});
+  stroke({{0, 2}});
+  for (int32_t level = 0; level < 3; ++level)
+    EXPECT_EQ(map().block_at({0, 2}, level).turns, 1) << level;
+  EXPECT_TRUE(map().block_at({0, 2}, 3).thin());
+
+  // With Shift the brush places as it stands; another shape replaces.
+  stroke({{0, 2}}, /*alt=*/false, /*shift=*/true);
+  EXPECT_EQ(map().block_at({0, 2}, 0).turns, 0);
+  genie::block_brush other = blocks_of("wedge");
+  other.on_surface = false;
+  em.set_block_brush(other);
+  stroke({{0, 2}});
+  EXPECT_EQ(map().block_at({0, 2}, 0).shape, other.block.shape);
+  EXPECT_EQ(map().block_at({0, 2}, 0).turns, 0);
+}
+
+TEST_F(TileToolTest, TheThinWallBrushAddsSides) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  em.set_tile_tool(genie::tile_tool::brush);
+  genie::block_brush brush = blocks_of("thin_wall");
+  brush.on_surface = false;
+  em.set_block_brush(brush);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().thin_wall_sides({0, 0}, 0), genie::block_side_bit(genie::tile_face::south));
+  em.set_view_direction(genie::view_heading::east);
+  const ImVec2 at(item_min_.x + 105.0f, item_min_.y + 95.0f); // (0, 0) looking east
+  frame(at);
+  frame(at, true);
+  frame(at);
+  EXPECT_EQ(map().thin_wall_sides({0, 0}, 0),
+      genie::block_side_bit(genie::tile_face::south) | genie::block_side_bit(genie::tile_face::west));
+}
+
+TEST_F(TileToolTest, RecolorPickFillAndRectangleOfBlocks) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  genie::block_brush brush = blocks_of("slab", 2);
+  brush.on_surface = false;
+  brush.block.flipped = true;
+  em.set_block_brush(brush);
+  em.set_tile_tool(genie::tile_tool::rect);
+  stroke({{-2, -2}, {1, 1}});
+  EXPECT_EQ(map().block_at({-2, 1}, 0).color, 2);
+  EXPECT_EQ(map().block_at({1, -2}, 0).color, 2);
+  EXPECT_TRUE(map().block_at({2, 1}, 0).thin());
+  ASSERT_TRUE(em.undo(*ctx_)) << "one step";
+  EXPECT_TRUE(map().block_levels().empty());
+  ASSERT_TRUE(em.redo(*ctx_));
+
+  brush.block = {*genie::parse_block_shape("cube"), 0, false, {}, 7};
+  brush.recolor = true;
+  em.set_block_brush(brush);
+  em.set_tile_tool(genie::tile_tool::brush);
+  stroke({{0, 0}, {4, 0}});
+  EXPECT_EQ(map().block_at({0, 0}, 0).color, 7);
+  EXPECT_EQ(map().block_at({0, 0}, 0).shape, *genie::parse_block_shape("slab"));
+  EXPECT_TRUE(map().block_at({3, 0}, 0).thin()) << "nothing there to color";
+
+  em.set_tile_tool(genie::tile_tool::pick);
+  stroke({{-1, 0}});
+  EXPECT_EQ(em.current_block_brush().block.color, 2);
+  EXPECT_TRUE(em.current_block_brush().block.flipped);
+
+  brush.recolor = false;
+  em.set_block_brush(brush);
+  em.set_tile_tool(genie::tile_tool::fill);
+  stroke({{-1, 0}});
+  EXPECT_EQ(map().block_at({-2, -2}, 0).shape, *genie::parse_block_shape("cube"));
+  EXPECT_EQ(map().block_at({0, 0}, 0).shape, *genie::parse_block_shape("slab")) << "another color";
+}
+
+TEST_F(TileToolTest, BlocksModeDrawsSolidColorsWithoutATileset) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  map().set_tiles({{0, 0}}, {1});
+  map().set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  const auto quads = [&] {
+    renderer_.draws.clear();
+    renderer_.pass_descs.clear();
+    frame(ImVec2(-1.0f, -1.0f));
+    return test::geometry_quads(renderer_, 200.0f, 200.0f);
+  };
+  EXPECT_EQ(quads().size(), 2u);
+  em.set_blocks_mode(true);
+  const auto solid = quads();
+  ASSERT_GE(solid.size(), 2u);
+  for (const auto& q : solid)
+    EXPECT_EQ(q.v0.emissive, 1.0f) << "no lights";
+  em.set_show_block_tiles(true);
+  EXPECT_EQ(quads().size(), 2u);
+
+  // Without a tileset there is nothing to paint, but all to build.
+  map().set_tileset("");
+  em.set_show_block_tiles(false);
+  em.set_tile_tool(genie::tile_tool::brush);
+  em.set_block_brush(blocks_of("cone"));
+  stroke({{3, 3}});
+  EXPECT_FALSE(map().block_at({3, 3}, 0).thin());
+  EXPECT_GT(quads().size(), 2u);
+}
+
+TEST_F(TileToolTest, TilesArePaintedOnTheSlotUnderThePointer) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  map().set_blocks({{0, 0}, {1, 0}, {2, 0}}, 0, {*genie::parse_block_shape("cube"), 0, false, {}, 1});
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{0, 0}, {1, 0}});
+  const genie::face_ref south{genie::tile_face::south, 0}, top{genie::tile_face::floor, 1};
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, south), 1);
+  EXPECT_EQ(map().get_tile({1, 0}, std::nullopt, south), 1);
+  EXPECT_EQ(map().get_tile({2, 0}, std::nullopt, south), 0);
+  EXPECT_EQ(painted(), 0) << "not the ground behind the block";
+  ASSERT_TRUE(em.current_block_slot_hover());
+  EXPECT_EQ(em.current_block_slot_hover()->side, genie::tile_face::south);
+  stroke({{2, -1}}); // its top shows a cell up the screen
+  EXPECT_EQ(map().get_tile({2, 0}, std::nullopt, top), 1);
+  EXPECT_EQ(map().block_at({2, 0}, 0).color, 1) << "the shape stays";
+
+  use(genie::tile_tool::brush, {genie::tile_brush::kind_t::tile, 2, -1});
+  em.set_tile_tool(genie::tile_tool::fill);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().get_tile({1, 0}, std::nullopt, south), 2);
+  EXPECT_EQ(map().get_tile({2, 0}, std::nullopt, south), 0);
+  em.set_tile_tool(genie::tile_tool::erase);
+  stroke({{0, 0}});
+  EXPECT_EQ(map().get_tile({0, 0}, std::nullopt, south), 0);
+  for (int i = 0; i < 4; ++i)
+    ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(map().get_tile({1, 0}, std::nullopt, south), 0);
+  EXPECT_FALSE(em.can_undo());
+
+  // Beside the blocks the chosen surface counts, as always.
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{5, 5}});
+  EXPECT_EQ(map().get_tile({5, 5}), 1);
+}
+
+TEST_F(TileToolTest, TheBlockPaletteIsOneItemAndChoosesShapesAndColors) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  em.set_block_brush(blocks_of("cube", 1));
+  auto node = std::dynamic_pointer_cast<wish::ui_element>(
+      dynamic::instantiate<wish::ui_element>("wish"_key, "BlockPalette"_key));
+  ASSERT_TRUE(node);
+  (*node)["cell"_key] = int32_t{40};
+  ImVec2 from, size;
+  const auto draw = [&](ImVec2 mouse, bool left) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.MousePos = mouse;
+    io.MouseDown[ImGuiMouseButton_Left] = left;
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize({440.0f, 600.0f});
+    ImGui::Begin("P");
+    from = ImGui::GetCursorScreenPos();
+    genie::render_block_palette(renderer_, *node, *ctx_);
+    size = ImGui::GetItemRectSize();
+    ImGui::End();
+    ImGui::EndFrame();
+  };
+  draw({-1.0f, -1.0f}, false);
+  draw({-1.0f, -1.0f}, false);
+  EXPECT_GT(size.y, 3.0f * 40.0f) << "the layout around it measures all its rows";
+  const float step = 40.0f + ImGui::GetStyle().ItemSpacing.x;
+  const auto click = [&](ImVec2 at) {
+    draw(at, false);
+    draw(at, true);
+    draw(at, false);
+  };
+  click({from.x + 2.0f * step + 20.0f, from.y + 20.0f}); // thin wall, cube, slab 1/4
+  EXPECT_EQ(em.current_block_brush().block.shape, *genie::parse_block_shape("slab_low"));
+  EXPECT_EQ(em.current_tile_tool(), genie::tile_tool::brush);
+  const float swatch = ImGui::GetFrameHeight() * 1.2f;
+  click({from.x + swatch + ImGui::GetStyle().ItemSpacing.x + 5.0f, from.y + size.y - swatch * 0.5f});
+  EXPECT_GT(em.current_block_brush().block.color, 1) << "a swatch of the last row";
+}
+
+TEST_F(TileToolTest, BlocksArePaintedFromTheSideAndIsometrically) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_blocks_mode(true);
+  em.set_tile_tool(genie::tile_tool::brush);
+  em.set_block_brush(blocks_of("cube"));
+  em.set_view_pitch(genie::view_pitch::side);
+  em.set_tile_slice(genie::tile_axis::row, 2);
+  stroke({{0, -1}, {0, -3}}); // up the screen: levels
+  for (int32_t level = 0; level < 3; ++level)
+    EXPECT_FALSE(map().block_at({0, 2}, level).thin()) << level;
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_TRUE(map().block_levels().empty());
+
+  em.set_view_pitch(genie::view_pitch::isometric);
+  const ImVec2 at(item_min_.x + 100.0f, item_min_.y + 104.0f);
+  for (int i = 0; i < 2; ++i) {
+    frame(at);
+    frame(at, true);
+    frame(at);
+  }
+  // The second one lands on or beside the first, never in it.
+  size_t blocks = 0;
+  for (const int32_t level : map().block_levels())
+    for (int32_t y = -4; y < 4; ++y)
+      for (int32_t x = -4; x < 4; ++x)
+        blocks += !map().block_at({x, y}, level).thin();
+  EXPECT_EQ(blocks, 2u);
 }
 
 TEST_F(TileToolTest, GridGizmoArmsMeetAtTheOriginInEveryHeading) {

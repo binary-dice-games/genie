@@ -64,8 +64,8 @@ void append_if_in_reach(const std::vector<occlusion::edge>& edges, const rect& s
 } // namespace
 
 void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
-  tileset_asset* ts = map.occludes() ? map.cached_tileset() : nullptr;
-  if (!ts || ts->state() != "loaded"_key) {
+  const tileset_asset* ts = map.occludes() ? collision_tileset(map, map.cached_tileset()) : nullptr;
+  if (!ts) {
     if (entry.instance)
       revision_ = next_revision();
     entry = {};
@@ -250,8 +250,8 @@ int frame_occluders::gather_slice(layer& lyr, int32_t row, float level_height, v
   // Occluder shapes stand on their object's floor point, drawn upward.
   int next = synced(lyr).gather_slice_shapes(row, level_height, offset, bounds, out, first_polygon_id);
   lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-    const tileset_asset* ts = map.cached_tileset();
-    if (!map.occludes() || !ts || ts->state() != "loaded"_key || !ts->has_occluders())
+    const tileset_asset* ts = collision_tileset(map, map.cached_tileset());
+    if (!map.occludes() || !ts || (!ts->has_occluders() && map.block_levels().empty()))
       return;
     const transform2d world = map.world_transform(ts);
     const transform2d plane{
@@ -292,8 +292,8 @@ bool layer_has_occluders(layer& lyr) {
   });
   if (!found) {
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
-      const tileset_asset* ts = map.cached_tileset();
-      found = found || (map.occludes() && ts && ts->state() == "loaded"_key && ts->has_occluders());
+      const tileset_asset* ts = collision_tileset(map, map.cached_tileset());
+      found = found || (map.occludes() && ts && (ts->has_occluders() || !map.block_levels().empty()));
     });
   }
   return found;

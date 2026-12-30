@@ -6,6 +6,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/scene/block_order.hpp"
 #include "src/scene/cull_volumes.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sort_order.hpp"
@@ -93,6 +94,13 @@ std::vector<tile_coord> distinct_chunks(const std::vector<tile_coord>& chunks) {
   return out;
 }
 
+/// @brief Whether the floor above a cell is drawn on the block @p id fills it
+///        with (`block_shape::takes_top_tile()`).
+bool on_block(int32_t id) {
+  const block_ref b = unpack_block(id);
+  return !b.thin() && b.shape != ramp_shape_id() && shape_of(b).takes_top_tile();
+}
+
 /// @brief Whether every ground point of world rect @p r is in front of
 ///        @p near_row as seen looking @p heading (`view_2d::near_row`): then
 ///        none of the cells inside it is drawn.
@@ -113,6 +121,8 @@ int32_t tilemap_rise_levels(const tilemap_component& map) {
   int32_t levels = 0;
   for (const face_ref& f : map.faces())
     levels = std::max(levels, f.face == tile_face::floor ? std::abs(f.level) : std::abs(f.level) + 1);
+  for (const int32_t level : map.block_levels())
+    levels = std::max(levels, std::abs(level) + 1);
   return levels;
 }
 
@@ -280,6 +290,8 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     const int32_t* ids = map.chunk_tiles(chunk, {}, page);
     if (!ids)
       continue;
+    // The top slot of blocks one level down.
+    const int32_t* under = ground ? map.chunk_tiles(chunk, {tile_face::block, -1}, page) : nullptr;
     const rect bounds = grid.chunk_bounds(chunk);
     if (wholly_in_front(world.transform_rect(bounds), view.heading, near_row))
       continue;
@@ -292,7 +304,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     const bool test = !(reach.min.x >= visible_world.min.x && reach.min.y >= visible_world.min.y &&
         reach.max.x <= visible_world.max.x && reach.max.y <= visible_world.max.y);
     for (int32_t i = 0; i < kTileChunkCells; ++i) {
-      if (!ids[i])
+      if (!ids[i] || (under && on_block(under[i])))
         continue;
       const tile_coord cell{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
       if (!chunk_alpha && view.cull->alpha(cell, {}) <= 0.0f)
@@ -456,18 +468,43 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
   view.heading = heading_;
   const float z = (map_.owner() ? placed_height(*map_.owner()) : 0.0f) +
       static_cast<float>(at.level) * grid_.cell_size().y * world_.m11;
+  // What the cell is filled with only matters among blocks.
+  const bool blocks = !map_.block_levels().empty();
+  if (at.face == tile_face::block) {
+    const block_ref b = map_.block_at(cell, at.level);
+    volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, false, z};
+    item.cell = cell;
+    item.shape = &shape_seen(shape_of(b), heading_);
+    if (const auto run = map_.ramp_run_at(cell, at.level); run && b.shape == ramp_shape_id()) {
+      item.low = run->low() - static_cast<float>(at.level);
+      item.high = run->high() - static_cast<float>(at.level);
+    }
+    return item;
+  }
   if (is_floor_like(at.face)) {
     volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true, z};
     if (is_ramp(at.face)) {
       const float high = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level}).high();
       item.rise = (high - static_cast<float>(at.level)) * grid_.cell_size().y * world_.m11;
+      if (blocks) {
+        item.shape = &shape_of({ramp_shape_id(), ramp_turns_of(at.face)});
+        item.high = high - static_cast<float>(at.level);
+        item.low = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level}).low() -
+            static_cast<float>(at.level);
+      }
     }
+    item.cell = cell;
     return item;
   }
   const vec2 a = world_.apply(from), b = world_.apply(to);
   // Which way it runs along the grid, seen from the quarter view.
   const vec2 run = view.quarter_turn(b - a);
-  return {true, std::abs(run.y) > std::abs(run.x), view.turn_vector((a + b) * 0.5f), at.level, false, z};
+  volume_item item{true, std::abs(run.y) > std::abs(run.x), view.turn_vector((a + b) * 0.5f), at.level, false, z};
+  item.cell = cell;
+  if (blocks)
+    item.shape = &thin_wall_panel(
+        static_cast<uint8_t>(map_.thin_wall_sides(cell, at.level) | block_side_bit(at.face)), at.face);
+  return item;
 }
 
 // ── Wall faces ───────────────────────────────────────────────────────────────
@@ -546,6 +583,86 @@ std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_a
   return make_wall(map, wall_frame_of(map, ts), images(value & kTileIdMask), cell, at);
 }
 
+/// @brief What the blocks of one call are built from: `images` is null for a
+///        map with no tileset, whose blocks only have colors.
+struct block_frame {
+  const tilemap_component& map;
+  const wall_frame& frame;
+  tile_images* images;
+
+  int32_t image(tile_coord cell, face_ref at) const {
+    const int32_t id = images ? map.get_tile(cell, std::nullopt, at) & kTileIdMask : 0;
+    return id ? (*images)(id).image : -1;
+  }
+
+  wall_draw place(tile_coord cell, face_ref at, const block_shape& shape, uint8_t color) const {
+    wall_draw w;
+    w.cell = cell;
+    w.at = at;
+    w.shape = &shape;
+    w.color = color;
+    const rect bounds = frame.grid.cell_bounds(cell);
+    w.origin = frame.world.apply(bounds.min);
+    w.size = frame.world.apply(bounds.max) - w.origin;
+    w.unit = frame.grid.cell_size().y * frame.world.m11;
+    w.bottom = (static_cast<float>(at.level) + shape.bottom) * w.unit;
+    w.top = (static_cast<float>(at.level) + shape.top) * w.unit;
+    w.left = w.origin + vec2{0.0f, w.size.y};
+    w.right = w.origin + w.size;
+    return w;
+  }
+
+  /// Whether a colored block fills side @p side (`covers` bits) of its cell.
+  bool covers(tile_coord cell, int32_t level, uint8_t side) const {
+    const block_ref b = map.block_at(cell, level);
+    return b.color && !b.thin() && b.shape != ramp_shape_id() && (shape_of(b).covers & side);
+  }
+
+  wall_draw block(tile_coord cell, int32_t level, const block_ref& b) const {
+    wall_draw w = place(cell, {tile_face::block, level}, shape_of(b), b.color);
+    for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east}) {
+      w.slots[static_cast<size_t>(side)] = image(cell, {side, level});
+      const tile_coord step = ramp_rise_step(ramp_toward(side));
+      if (covers({cell.x + step.x, cell.y + step.y}, level, block_side_bit(opposite_side(side))))
+        w.hidden |= block_side_bit(side);
+    }
+    if (covers({cell.x, cell.y}, level + 1, kCoversBottom))
+      w.hidden |= kCoversTop;
+    if (covers({cell.x, cell.y}, level - 1, kCoversTop))
+      w.hidden |= kCoversBottom;
+    if (b.shape == ramp_shape_id()) {
+      const ramp_run run = map.ramp_run_at(cell, level).value_or(ramp_run{ramp_face_of(b.turns), level});
+      w.low = run.low() - static_cast<float>(level);
+      w.high = run.high() - static_cast<float>(level);
+      w.top = w.bottom + w.high * w.unit;
+      w.slots[0] = image(cell, {ramp_face_of(b.turns), level});
+      return w;
+    }
+    if (w.shape->takes_top_tile())
+      w.slots[0] = image(cell, {tile_face::floor, level + 1});
+    else if ((w.shape->covers & kCoversTop) && image(cell, {tile_face::floor, level + 1}) >= 0)
+      w.hidden |= kCoversTop; // that floor is drawn there, as over any cell
+    return w;
+  }
+
+  /// The thin wall on @p side of a cell with walls on @p sides.
+  wall_draw panel(tile_coord cell, face_ref at, uint8_t sides, uint8_t color) const {
+    wall_draw w = place(cell, at, thin_wall_panel(sides, at.face), color);
+    w.slots[static_cast<size_t>(at.face)] = image(cell, at);
+    if (!color)
+      return w;
+    // Ends against a wall in line with it do not show.
+    for (tile_face end : {tile_face::south, tile_face::west, tile_face::north, tile_face::east}) {
+      const tile_coord step = ramp_rise_step(ramp_toward(end));
+      const tile_coord next{cell.x + step.x, cell.y + step.y};
+      if (end != at.face && end != opposite_side(at.face) && map.block_at(next, at.level).color &&
+          (map.thin_wall_sides(next, at.level) & block_side_bit(at.face)))
+        w.hidden |= block_side_bit(end);
+    }
+    return w;
+  }
+};
+
 /// @brief The view's side faces: on the eye's left, then its right.
 std::pair<tile_face, tile_face> side_faces(view_heading heading) {
   constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
@@ -556,6 +673,14 @@ std::pair<tile_face, tile_face> side_faces(view_heading heading) {
 /// @brief Whether built face @p w is turned away from the eye (a side face
 ///        under perspective) or reaches in front of `near_row`.
 bool face_hidden(const wall_draw& w, const face_view& view, const view_2d& turned, float eye_x) {
+  if (w.shape) {
+    if (!view.near_row)
+      return false;
+    float near_edge = -std::numeric_limits<float>::max();
+    for (const vec2 p : w.shape->foot)
+      near_edge = std::max(near_edge, turned.turn_vector(w.origin + vec2{p.x * w.size.x, p.y * w.size.y}).y);
+    return near_edge > *view.near_row + 0.5f;
+  }
   if (view.cull_sides) {
     const auto [left, right] = side_faces(view.heading);
     if (w.at.face == left || w.at.face == right) {
@@ -587,7 +712,8 @@ face_view face_view_of(const view_2d& view) {
   out.heading = view.heading;
   out.eye = view.camera;
   out.near_row = view.near_row;
-  out.faces = face_bit(kFront[h]);
+  out.undersides = view.pitch == view_pitch::side && view.perspective != 0.0f;
+  out.faces = static_cast<face_set>(face_bit(kFront[h]) | face_bit(tile_face::block));
   if (view.pitch != view_pitch::side || view.perspective != 0.0f)
     out.faces |= face_bit(tile_face::floor) | kRampFaces;
   if (is_diagonal(view.heading)) {
@@ -604,25 +730,68 @@ face_view face_view_of(const view_2d& view) {
   return out;
 }
 
+uint8_t cell_sides_seen(const face_view& view, const wall_draw& w) {
+  uint8_t seen = 0;
+  for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    if (view.faces & face_bit(side))
+      seen |= block_side_bit(side);
+  // Perspective from the side also looks up at what is above the eye.
+  if (view.faces & face_bit(tile_face::floor))
+    seen |= view.undersides ? kCoversTop | kCoversBottom : kCoversTop;
+  if (view.cull_sides) {
+    view_2d turned;
+    turned.heading = view.heading;
+    const float eye = turned.turn_vector(view.eye).x;
+    const float a = turned.turn_vector(w.origin).x, b = turned.turn_vector(w.origin + w.size).x;
+    const auto [left, right] = side_faces(view.heading);
+    if (std::max(a, b) <= eye)
+      seen = static_cast<uint8_t>(seen & ~block_side_bit(left));
+    if (std::min(a, b) >= eye)
+      seen = static_cast<uint8_t>(seen & ~block_side_bit(right));
+  }
+  return seen;
+}
+
+namespace {
+
+/// @brief Whether a tile on @p face is drawn by block @p id: that of its own
+///        level, or for a floor that of the level below.
+bool slot_of_block(tile_face face, int32_t id) {
+  const block_ref b = unpack_block(id);
+  if (face == tile_face::floor)
+    return on_block(id);
+  if (is_ramp(face))
+    return b.shape == ramp_shape_id() && ramp_face_of(b.turns) == face;
+  return !b.thin() || b.color != 0;
+}
+
+} // namespace
+
 std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::vector<tile_coord>& chunks,
     double time_seconds, const face_view& view) {
   std::vector<wall_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!map.has_structure() || !loaded(ts) || !loaded(atlas) || !volume_drawable(map))
+  const std::vector<int32_t> block_levels = map.block_levels();
+  const bool tiles = loaded(ts) && loaded(atlas);
+  if (!map.has_structure() || !(tiles || !block_levels.empty() || view.solid) || !volume_drawable(map))
     return out;
+  const bool solids = !block_levels.empty() || view.solid;
   // Only the surfaces the view can show are visited: the others' chunk keys
   // are never looked up (spec/55_side_view/DESIGN.md 3.2). The ground floor
   // is drawn with the tiles (`visible_tiles()`).
   std::vector<face_ref> shown;
   for (const face_ref& at : map.faces())
-    if ((view.faces & face_bit(at.face)) && !(at.face == tile_face::floor && at.level == 0))
+    if (tiles && (view.faces & face_bit(at.face)) && !(at.face == tile_face::floor && at.level == 0))
       shown.push_back(at);
-  if (shown.empty())
+  if (shown.empty() && !solids)
     return out;
   const double time = map.tile_time(time_seconds);
-  const wall_frame frame = wall_frame_of(map, *ts);
-  tile_images images(*ts, *atlas, time, map.loop());
+  const wall_frame frame = tiles ? wall_frame_of(map, *ts) : wall_frame{map.grid(nullptr), map.draw_transform(), {}};
+  std::optional<tile_images> images;
+  if (tiles)
+    images.emplace(*ts, *atlas, time, map.loop());
+  const block_frame blocks{map, frame, images ? &*images : nullptr};
   const auto [left, right] = side_faces(view.heading);
   view_2d turned;
   turned.heading = view.heading;
@@ -654,8 +823,13 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
       const std::optional<float> chunk_alpha = view.cull ? view.cull->alpha_over(c.chunk, at) : 1.0f;
       if (chunk_alpha && *chunk_alpha <= 0.0f)
         continue;
+      // Tiles on the slots of blocks are drawn with them.
+      const int32_t* filled = !solids ? nullptr
+          : map.chunk_tiles(c.chunk, {tile_face::block, at.face == tile_face::floor ? at.level - 1 : at.level});
+      if (view.solid && !is_floor_like(at.face))
+        continue;
       for (int32_t i = 0; i < kTileChunkCells; ++i) {
-        if (!ids[i])
+        if (!ids[i] || (filled && filled[i] && slot_of_block(at.face, filled[i])))
           continue;
         const tile_coord cell{
             c.chunk.x * kTileChunkSize + i % kTileChunkSize, c.chunk.y * kTileChunkSize + i / kTileChunkSize};
@@ -668,12 +842,139 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
           if (at.face == left ? x <= eye_x : x >= eye_x)
             continue;
         }
-        auto w = make_wall(map, frame, images(ids[i] & kTileIdMask), cell, at);
+        auto w = make_wall(map, frame, (*images)(ids[i] & kTileIdMask), cell, at);
         if (w && !face_hidden(*w, view, turned, eye_x))
           out.push_back(*w);
       }
     }
   }
+  if (!solids)
+    return out;
+
+  // Blocks and thin walls with a thickness, whichever way they face: a block
+  // is one item.
+  std::set<int32_t> levels(block_levels.begin(), block_levels.end());
+  if (view.solid)
+    for (const face_ref& at : map.faces())
+      if (!is_floor_like(at.face))
+        levels.insert(at.level);
+  const auto add = [&](const wall_draw& w) {
+    if (!(view.cull && view.cull->alpha(w.cell, w.at) <= 0.0f) && !face_hidden(w, view, turned, eye_x))
+      out.push_back(w);
+  };
+  for (const int32_t level : levels)
+    for (const chunk_entry& c : visit) {
+      const int32_t* ids = map.chunk_tiles(c.chunk, {tile_face::block, level});
+      if (!ids && !view.solid)
+        continue;
+      for (int32_t i = 0; i < kTileChunkCells; ++i) {
+        if (!(ids && ids[i]) && !view.solid)
+          continue;
+        const tile_coord cell{
+            c.chunk.x * kTileChunkSize + i % kTileChunkSize, c.chunk.y * kTileChunkSize + i / kTileChunkSize};
+        const block_ref b = ids && ids[i] ? map.block_at(cell, level) : block_ref{};
+        if (!b.thin()) {
+          add(blocks.block(cell, level, b));
+          continue;
+        }
+        if (!b.color && !view.solid)
+          continue; // its tiles are drawn as walls
+        if (const uint8_t sides = map.thin_wall_sides(cell, level))
+          for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+            if (sides & block_side_bit(side))
+              add(blocks.panel(cell, {side, level}, sides, b.color));
+      }
+    }
+  return out;
+}
+
+std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all, uint8_t seen) {
+  std::vector<block_quad> out;
+  if (!w.shape)
+    return out;
+  const block_shape& shape = shape_seen(*w.shape, heading);
+  const float base = static_cast<float>(w.at.level) * w.unit;
+  const auto add = [&](const std::vector<block_face>& faces) {
+    for (const block_face& f : faces) {
+      if (!(f.toward & seen) || (!all && (f.on & w.hidden)))
+        continue;
+      block_quad q;
+      q.side = f.side;
+      q.image = f.side ? w.slots[static_cast<size_t>(*f.side)] : -1;
+      q.uv = f.uv;
+      if (q.image < 0 && shape.flat) {
+        // Painted once, a Card shows it from everywhere, and a Sheet through
+        // to its back.
+        for (const tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+          if (q.image < 0 && w.slots[static_cast<size_t>(side)] >= 0 &&
+              (shape.faces_view || side == opposite_side(*f.side))) {
+            q.image = w.slots[static_cast<size_t>(side)];
+            q.side = side;
+            if (!shape.faces_view)
+              for (vec2& uv : q.uv)
+                uv.x = 1.0f - uv.x;
+          }
+      }
+      if (q.image < 0 && !w.color)
+        continue;
+      for (size_t i = 0; i < 4; ++i) {
+        q.ground[i] = w.origin + vec2{f.p[i].x * w.size.x, f.p[i].y * w.size.y};
+        q.heights[i] = base + f.p[i].z * w.unit;
+      }
+      q.normal = f.normal;
+      out.push_back(q);
+    }
+  };
+  if (w.shape->id == ramp_shape_id()) {
+    // Its turn: the way its faces rise.
+    const auto& faces = w.shape->parts[0];
+    const auto slope = std::find_if(faces.begin(), faces.end(), [](const block_face& f) { return f.normal.z > 0.1f; });
+    const vec3 n = slope->normal; // leans away from the rise
+    const uint8_t turns = n.y > 0.1f ? 0 : n.x < -0.1f ? 1 : n.y < -0.1f ? 2 : 3;
+    add(ramp_faces(turns, w.low, w.high));
+    return out;
+  }
+  const auto& parts = shape.parts;
+  if (parts.size() == 1) {
+    add(parts[0]);
+    return out;
+  }
+  // The pieces of a concave shape, far to near.
+  view_2d turned;
+  turned.heading = heading;
+  std::vector<std::pair<float, size_t>> order;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    std::set<std::pair<long, long>> seen;
+    vec2 sum;
+    for (const block_face& f : parts[i])
+      for (const vec3& p : f.p)
+        if (seen.emplace(std::lround(p.x * 1e4f), std::lround(p.y * 1e4f)).second)
+          sum = sum + p.xy();
+    const vec2 middle = sum / static_cast<float>(seen.size());
+    order.emplace_back(turned.turn_vector({middle.x * w.size.x, middle.y * w.size.y}).y, i);
+  }
+  std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first - 1e-3f; });
+  for (const auto& [near, i] : order)
+    add(parts[i]);
+  return out;
+}
+
+std::vector<wall_draw> block_preview(
+    const tilemap_component& map, tile_coord cell, int32_t level, const block_ref& block) {
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  const bool tiles = loaded(ts) && loaded(atlas);
+  const wall_frame frame = tiles ? wall_frame_of(map, *ts) : wall_frame{map.grid(nullptr), map.draw_transform(), {}};
+  const block_frame blocks{map, frame, nullptr};
+  std::vector<wall_draw> out;
+  if (!block.thin()) {
+    out.push_back(blocks.place(cell, {tile_face::block, level}, shape_of(block), block.color));
+    return out;
+  }
+  for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    if (block.shape & block_side_bit(side))
+      out.push_back(blocks.place(
+          cell, {side, level}, thin_wall_panel(static_cast<uint8_t>(block.shape), side), block.color));
   return out;
 }
 
@@ -690,7 +991,7 @@ std::vector<wall_draw> filter_walls(const std::vector<wall_draw>& all, const std
   const float eye_x = turned.turn_vector(view.eye).x;
   std::vector<wall_draw> out;
   for (const wall_draw& w : all)
-    if ((view.faces & face_bit(w.at.face)) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x) &&
+    if ((w.shape || (view.faces & face_bit(w.at.face))) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x) &&
         !(view.cull && view.cull->alpha(w.cell, w.at) <= 0.0f))
       out.push_back(w);
   return out;
@@ -700,18 +1001,40 @@ std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, fa
   return walls_at(map, {{cell, at}}, time_seconds);
 }
 
-std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds) {
+std::vector<wall_draw> walls_at(
+    const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds, bool solid) {
   std::vector<wall_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!map.has_structure() || !loaded(ts) || !loaded(atlas))
+  const bool tiles = loaded(ts) && loaded(atlas);
+  const bool solids = solid || !map.block_levels().empty();
+  if (!map.has_structure() || !(tiles || solids))
     return out;
-  tile_images images(*ts, *atlas, map.tile_time(time_seconds), map.loop());
-  const wall_frame frame = wall_frame_of(map, *ts);
+  std::optional<tile_images> images;
+  if (tiles)
+    images.emplace(*ts, *atlas, map.tile_time(time_seconds), map.loop());
+  const wall_frame frame = tiles ? wall_frame_of(map, *ts) : wall_frame{map.grid(nullptr), map.draw_transform(), {}};
+  const block_frame blocks{map, frame, images ? &*images : nullptr};
   out.reserve(faces.size());
-  for (const wall_ref& f : faces)
-    if (auto w = make_wall(map, frame, images(map.get_tile(f.cell, std::nullopt, f.at) & kTileIdMask), f.cell, f.at))
-      out.push_back(*w);
+  for (const wall_ref& f : faces) {
+    if (solids && !is_floor_like(f.at.face)) {
+      const block_ref b = map.block_at(f.cell, f.at.level);
+      if (f.at.face == tile_face::block) {
+        if (!b.thin())
+          out.push_back(blocks.block(f.cell, f.at.level, b));
+        continue;
+      }
+      if (b.thin() && (b.color || solid)) {
+        if (const uint8_t sides = map.thin_wall_sides(f.cell, f.at.level); sides & block_side_bit(f.at.face))
+          out.push_back(blocks.panel(f.cell, f.at, sides, b.color));
+        continue;
+      }
+    }
+    if (tiles)
+      if (auto w = make_wall(
+              map, frame, (*images)(map.get_tile(f.cell, std::nullopt, f.at) & kTileIdMask), f.cell, f.at))
+        out.push_back(*w);
+  }
   return out;
 }
 
@@ -724,26 +1047,35 @@ std::vector<wall_draw> wall_preview(const tilemap_component& map, tile_coord cel
   return w ? std::vector<wall_draw>{*w} : std::vector<wall_draw>{};
 }
 
-volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera) {
+volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera,
+    std::optional<float> side_eye, block_sight sight) {
   view_2d view;
   view.heading = heading;
   const transform2d world = map.world_transform();
   const vec2 size = map.grid(map.cached_tileset()).cell_size();
+  std::optional<block_grid> blocks;
+  if (!map.block_levels().empty())
+    blocks = block_grid{world.apply({0.0f, 0.0f}), world.apply_vector(size), size.y * std::abs(world.m11), heading,
+        camera, side_eye, sight};
   if (is_diagonal(heading)) {
     const vec2 cell = view.quarter_turn(world.apply_vector(size));
     volume_rows rows;
     rows.lattice = volume_lattice{view.turn_vector(world.apply({0.0f, 0.0f})), {std::abs(cell.x), std::abs(cell.y)},
         size.y * std::abs(world.m11)};
+    rows.side_eye = side_eye;
+    rows.blocks = blocks;
     return rows;
   }
   volume_rows rows{view.turn_vector(world.apply({0.0f, 0.0f})).y,
       std::abs(view.turn_vector(world.apply_vector(size)).y), view.turn_vector(camera).x};
   rows.level_height = size.y * std::abs(world.m11);
+  rows.side_eye = side_eye;
+  rows.blocks = blocks;
   return rows;
 }
 
 size_t order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera,
-    std::optional<float> side_eye) {
+    std::optional<float> side_eye, block_sight sight) {
   const tilemap_places places(map, heading);
   std::vector<volume_item> items;
   items.reserve(walls.size());
@@ -751,8 +1083,7 @@ size_t order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, 
     items.push_back(places.wall_item(w.cell, w.at));
   std::vector<wall_draw> ordered;
   ordered.reserve(walls.size());
-  volume_rows rows = volume_rows_of(map, heading, camera);
-  rows.side_eye = side_eye;
+  const volume_rows rows = volume_rows_of(map, heading, camera, side_eye, sight);
   for (size_t i : volume_draw_order(items, rows))
     ordered.push_back(walls[i]);
   walls = std::move(ordered);
@@ -914,6 +1245,8 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
 } // namespace
 
 std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, const volume_rows& rows) {
+  if (rows.blocks)
+    return block_draw_order(items, *rows.blocks);
   if (rows.lattice)
     return lattice_draw_order(items, *rows.lattice);
   const float h = rows.height > 0.0f ? rows.height : 1.0f;
