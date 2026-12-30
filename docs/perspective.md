@@ -113,15 +113,19 @@ each view sees, in every heading and pitch, also when two views show one scene.
 
 1. **Name the images by where they face on the screen**: `tree-down`,
    `tree-right`, `tree-up`, `tree-left`, and for eight directions also
-   `down-right`, `up-right`, `up-left`, `down-left`. Animations likewise:
-   `knight_walk-right_03.png`. All directions of an animation need the same
-   frame numbers.
+   `down-right`, `up-right`, `up-left`, `down-left`. Sixteen add the ones
+   between: `down-by-right` (between `down` and `down-right`), `right-by-down`,
+   `right-by-up`, `up-by-right`, `up-by-left`, `left-by-up`, `left-by-down`,
+   `down-by-left`. Animations likewise: `knight_color_walk-right_03.png`. All
+   directions of an animation need the same frame numbers. Files named another
+   way need a [name pattern](animation.md#names-of-the-source-files).
 2. **Use the name they share**: `"image": "props.atlas#tree"`,
    `"animation": "walk"`. In the Assets panel such a set is one entry; drag it
    onto the sprite. Naming one image (`tree-down`) shows that one in every view.
-3. **Turn the object, not the image**: `pose.facing` (`South` by default, eight
-   directions) is where it looks in the world. `pose.face(x, y)` takes the
-   direction of movement. Children turn with their parent. A selected
+3. **Turn the object, not the image**: `pose.facing` (`South` by default,
+   sixteen compass points down to `SouthSouthEast`) is where it looks in the
+   world. `pose.face(x, y)` takes the direction of movement, in as many steps as
+   the art has: sixteen, or else eight. Children turn with their parent. A selected
    directional object shows its facing as an arrow in the Scene view.
 
 ```python

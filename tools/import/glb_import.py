@@ -48,9 +48,11 @@ MAX_CANVAS = 2048  # pixels; larger ones are most likely a wrong --height
 # genie's own drawing of each view (spec/61_isometric_view/DESIGN.md).
 VIEWS = {"isometric": (0.5, 1.0), "top": (1.0, 1.0), "overhead": (1.0, 0.0), "side": (0.0, 1.0)}
 
-# Where the model faces on the screen, 45 degrees apart; a model faces the
-# viewer unturned.
-DIRECTIONS = ["down", "down-right", "right", "up-right", "up", "up-left", "left", "down-left"]
+# Where the model faces on the screen, 22.5 degrees apart; a model faces the
+# viewer unturned. The names are src/math/direction_set.hpp's.
+DIRECTIONS = ["down", "down-by-right", "down-right", "right-by-down", "right", "right-by-up", "up-right",
+              "up-by-right", "up", "up-by-left", "up-left", "left-by-up", "left", "left-by-down", "down-left",
+              "down-by-left"]
 
 FAINT_SHADOW = 0.04  # darkness left out, or the sky's share would fill the canvas
 SUBTEXELS = 4  # samples per texel side when projecting onto a block
@@ -118,8 +120,8 @@ class Projection:
 def directions_of(view, count):
     """The names of @p count directions, the first one being the front. The
     isometric view's four are the axes of its cells."""
-    if count == 8:
-        return list(DIRECTIONS)
+    if count >= 8:
+        return DIRECTIONS[::len(DIRECTIONS) // count]
     if view == "isometric":
         return ["down-left", "down-right", "up-right", "up-left"][:count]
     return ["down", "right", "up", "left"][:count]
@@ -128,7 +130,7 @@ def directions_of(view, count):
 def yaw_of(direction):
     """Turn about the vertical axis, in radians, that makes a model face
     @p direction."""
-    return math.radians(45.0 * DIRECTIONS.index(direction))
+    return math.radians(360.0 / len(DIRECTIONS) * DIRECTIONS.index(direction))
 
 
 def turned(points, yaw):
@@ -1018,7 +1020,7 @@ def main(argv=None):
     parser.add_argument("--output", choices=("both", "sprite", "tileset"), default="both")
     parser.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["isometric"],
                         help="the genie views to render for (default: isometric)")
-    parser.add_argument("--directions", type=int, choices=(1, 4, 8),
+    parser.add_argument("--directions", type=int, choices=(1, 4, 8, 16),
                         help="ways the model faces (default: 4 if animated, else 1)")
     parser.add_argument("--tile-size", type=int, default=32, help="pixels per map cell (default: 32)")
     parser.add_argument("--cell-size", type=float, default=32.0,

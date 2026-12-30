@@ -563,13 +563,14 @@ TEST(AtlasAssetHandles, NamingADirectionSetGivesASlotPerDirection) {
   ASSERT_TRUE(tree);
   ASSERT_GE(tree.set, 0);
   EXPECT_EQ(atlas->image_of(tree, 0, 0)->name, "tree-down");
-  EXPECT_EQ(atlas->image_of(tree, 0, 6)->name, "tree-right");
-  EXPECT_EQ(atlas->direction_set(tree.set).mirrored, 1u << 5 | 1u << 6);
+  EXPECT_EQ(atlas->image_of(tree, 0, 12)->name, "tree-right");
+  EXPECT_EQ(atlas->direction_set(tree.set).mirrored, 1u << 9 | 1u << 10 | 1u << 11 | 1u << 12 | 1u << 13);
+  EXPECT_EQ(atlas->direction_set(tree.set).directions, 8);
 
   const auto walk = atlas->find_animation("hero_walk");
   ASSERT_GE(walk.set, 0);
   EXPECT_EQ(walk.sequence.count, 2);
-  EXPECT_EQ(atlas->image_of(walk, 1, 4)->name, "hero_walk-up_02");
+  EXPECT_EQ(atlas->image_of(walk, 1, 8)->name, "hero_walk-up_02");
   EXPECT_EQ(atlas->image_of(walk, 1)->name, "hero_walk-down_02");
 
   // A member is a single image or animation, whatever the slot.

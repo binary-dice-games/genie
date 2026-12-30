@@ -272,6 +272,10 @@ class tilemap_component : public component {
    */
   bool directional() const;
 
+  /// @brief How finely the object should turn to show every page of the set
+  ///        (`directions_shown()`): 8 or 16, or 0 unless `directional()`.
+  int directions_shown() const;
+
   /// @brief The page used where none is named: `page()`, or of a direction
   ///        set the one for the object's facing that the simulation uses,
   ///        whatever any view shows.
@@ -671,7 +675,8 @@ class tilemap_component : public component {
     bison::dynamic_ptr pages; ///< The list they were found in (kept alive).
     bool valid = false;
     bool set = false;
-    std::array<std::string, 8> by_slot;
+    int directions = 0; ///< `directions_shown()` of the set.
+    std::array<std::string, kDirectionSlots> by_slot;
   };
   const page_directions& directions() const;
   page_state* ensure_index(const std::string& page) const;

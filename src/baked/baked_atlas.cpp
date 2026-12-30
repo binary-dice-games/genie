@@ -25,13 +25,15 @@ namespace {
 
 constexpr format kAtlasFormat{{'G', 'A', 'T', 'L'}, kAtlasFormatVersion, "atlas"};
 
-/// Numbers stored per direction set: the flags, then eight first images.
-constexpr size_t kSetInts = 13;
+/// Numbers stored per direction set: six of its fields, then the first image
+/// of each slot.
+constexpr size_t kSetFields = 6;
+constexpr size_t kSetInts = kSetFields + kDirectionSlots;
 
 /// The members of a set being built, by their slot: an image range each.
 struct set_members {
-  std::array<atlas_sequence_record, 8> ranges{};
-  uint8_t slots = 0;
+  std::array<atlas_sequence_record, kDirectionSlots> ranges{};
+  uint16_t slots = 0;
   bool mirror = false;
   bool declared = false;
 };
@@ -58,7 +60,7 @@ void set_flags(const atlas_data& data, atlas_set_record& set) {
     };
     const auto mirrored = [&](size_t slot) { return (set.mirrored >> slot & 1) != 0; };
     const auto pivot_x = [&](size_t slot) { return mirrored(slot) ? 1.0f - shown(slot).pivot_x : shown(slot).pivot_x; };
-    for (size_t slot = 1; slot < 8; ++slot) {
+    for (size_t slot = 1; slot < kDirectionSlots; ++slot) {
       if (shown(slot).w != shown(0).w || shown(slot).h != shown(0).h || shown(slot).pivot_y != shown(0).pivot_y ||
           pivot_x(slot) != pivot_x(0))
         set.same_box = false;
@@ -72,29 +74,36 @@ void set_flags(const atlas_data& data, atlas_set_record& set) {
 /// Groups the direction-named images and animations of @p data into sets.
 void build_sets(atlas_data& data, const std::vector<atlas_direction_rule>& rules, std::vector<std::string>* warnings) {
   set_map sets;
-  std::map<std::string, bool> declared; // name -> has a member
+  std::map<std::string, bool> declared; // name -> has a member, or needs none
   for (const atlas_direction_rule& rule : rules)
-    declared[rule.image] = false;
+    declared[rule.image] = !rule.required;
 
   const auto add = [&](const std::string& name, bool animated, int32_t first, int32_t count) {
-    // A declared set takes its members first, whatever else the name reads as.
-    for (int slot = 7; slot >= 0; --slot) {
-      const std::string ending = "-" + std::string{kDirectionNames[static_cast<size_t>(slot)]};
+    // A declared set takes its members first, whatever else the name reads as;
+    // of several, the one that leaves the longest direction.
+    auto rule = declared.end();
+    size_t rule_slot = 0;
+    for (size_t slot = 0; slot < kDirectionNames.size(); ++slot) {
+      const std::string ending = "-" + std::string{kDirectionNames[slot]};
       if (!name.ends_with(ending))
         continue;
-      const auto rule = declared.find(name.substr(0, name.size() - ending.size()));
-      if (rule == declared.end())
-        continue;
+      const auto found = declared.find(name.substr(0, name.size() - ending.size()));
+      if (found != declared.end() && (rule == declared.end() || found->first.size() < rule->first.size())) {
+        rule = found;
+        rule_slot = slot;
+      }
+    }
+    if (rule != declared.end()) {
       rule->second = true;
       set_members& set = sets[{rule->first, animated}];
       set.declared = true;
-      set.slots = static_cast<uint8_t>(set.slots | 1u << slot);
-      set.ranges[static_cast<size_t>(slot)] = {name, first, count};
+      set.slots = static_cast<uint16_t>(set.slots | 1u << rule_slot);
+      set.ranges[rule_slot] = {name, first, count};
       return;
     }
     if (const auto split = split_direction(name)) {
       set_members& set = sets[{std::string{split->first}, animated}];
-      set.slots = static_cast<uint8_t>(set.slots | 1u << split->second);
+      set.slots = static_cast<uint16_t>(set.slots | 1u << split->second);
       set.ranges[static_cast<size_t>(split->second)] = {name, first, count};
     }
   };
@@ -152,11 +161,12 @@ void build_sets(atlas_data& data, const std::vector<atlas_direction_rule>& rules
     set.animated = animated;
     set.count = reference->count;
     const auto sources = fill_direction_slots(members.slots, members.mirror);
-    for (size_t slot = 0; slot < 8; ++slot) {
+    for (size_t slot = 0; slot < kDirectionSlots; ++slot) {
       set.first[slot] = members.ranges[static_cast<size_t>(sources[slot].slot)].first;
       if (sources[slot].mirrored)
-        set.mirrored = static_cast<uint8_t>(set.mirrored | 1u << slot);
+        set.mirrored = static_cast<uint16_t>(set.mirrored | 1u << slot);
     }
+    set.directions = directions_shown(members.slots);
     set_flags(data, set);
     data.sets.push_back(std::move(set));
   }
@@ -263,7 +273,7 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
   std::vector<int32_t> sets; // kSetInts per set
   for (const atlas_set_record& s : data.sets) {
     names.push_back(s.name);
-    sets.insert(sets.end(), {s.animated, s.count, s.mirrored, s.same_box, s.same_collider});
+    sets.insert(sets.end(), {s.animated, s.count, s.mirrored, s.same_box, s.same_collider, s.directions});
     sets.insert(sets.end(), s.first.begin(), s.first.end());
   }
   (*root)[key_t{"set_names"}] = make_string_list(names);
@@ -365,8 +375,9 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
       malformed("direction sets");
     for (size_t i = 0; i < set_names.size(); ++i) {
       const int32_t* v = &sets[i * kSetInts];
-      atlas_set_record set{set_names[i], v[0] != 0, v[1], {}, static_cast<uint8_t>(v[2]), v[3] != 0, v[4] != 0};
-      std::copy(v + 5, v + kSetInts, set.first.begin());
+      atlas_set_record set{
+          set_names[i], v[0] != 0, v[1], {}, static_cast<uint16_t>(v[2]), v[5], v[3] != 0, v[4] != 0};
+      std::copy(v + kSetFields, v + kSetInts, set.first.begin());
       for (const int32_t first : set.first)
         if (first < 0 || set.count <= 0 || first > count - set.count)
           malformed("direction set range");

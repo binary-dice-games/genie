@@ -199,7 +199,7 @@ one animation clock.
 |---|---|
 | `--output both\|sprite\|tileset` | What to write (default both). |
 | `--view isometric\|top\|side\|overhead` | The genie view to render for, one or more (default `isometric`); several get a set each, `<name>-<view>`. `top` looks down at 45 degrees, `overhead` straight down. |
-| `--directions 1\|4\|8` | Ways the model faces (default 4 if animated, else 1). In the isometric view 1 and 4 are the diagonals its cells run along. |
+| `--directions 1\|4\|8\|16` | Ways the model faces (default 4 if animated, else 1). In the isometric view 1 and 4 are the diagonals its cells run along. |
 | `--height`, `--cells-per-meter` | The model's height in cells, or a scale (default 1 cell per metre). |
 | `--tile-size`, `--cell-size` | Pixels per cell (32, 64, ...) and world units per cell (the scene's Cell Size). 64 on a 32 unit cell doubles the detail. |
 | `--fps`, `--animations` | Frames per second (default 12); only these clips. |

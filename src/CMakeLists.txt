@@ -302,6 +302,8 @@ add_library(genie_toolchains STATIC
   animation/animation_data.cpp
   toolchains/builtin_toolchains.hpp
   toolchains/builtin_toolchains.cpp
+  toolchains/atlas_naming.hpp
+  toolchains/atlas_naming.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/tileset_toolchain.hpp

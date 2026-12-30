@@ -61,6 +61,51 @@ An Animated Sprite's `animation` may name a set, `walk` for `walk-down`,
 Turning keeps the frame and sends no `animation_start`; events carry the set's
 name. See [perspective.md](perspective.md#directional-sprites).
 
+### Names of the source files
+
+By default the images of an atlas are called
+`<name>_<channel>[_<animation>-<direction>_<frame>].png`, as
+`knight_color_walk-right_03.png` or `tree-down_color.png`; the channel is `color`
+or `normal`. Files named another way need no renaming: say how in the atlas's
+`.meta`, for `knight_walk_SE_03.png` and `tree_SE.png`:
+
+```json
+{
+  "toolchain": "texture_atlas",
+  "sources": [{"role": "images", "path": "knight"}],
+  "name_pattern": ["{name}_{animation}_{direction}_{frame}[_{channel}]", "{name}[_{direction}]"],
+  "direction_names": ["S", "SE", "E", "NE", "N", "NW", "W", "SW"]
+}
+```
+
+- `name_pattern`: one pattern or a list; the first that fits the whole file name
+  (without its extension) is used. A part in `[...]` may be missing.
+
+  | Part | Stands for | If missing |
+  |---|---|---|
+  | `{name}` | the image's name | the atlas's output name |
+  | `{animation}` | the animation | a still image, or `default` with a `{frame}` |
+  | `{direction}` | one of `direction_names` | no direction |
+  | `{frame}` | the frame number | not animated |
+  | `{channel}` | `color`, `albedo` or `normal` | `color` |
+
+- `direction_names`: the 4, 8 or 16 names of the directions in the files. Start
+  with the one that faces **down** on the screen and go on over right, up and
+  left. Write `""` for a direction without a name: four diagonals are
+  `["", "SE", "", "NE", "", "NW", "", "SW"]`. Without this field they are
+  [the engine's names](perspective.md#directional-sprites). It also works without
+  a pattern (`knight_color_walk-SE_03.png`).
+
+Case does not count. Each part takes as little as it can, so with the pattern
+above `dark_knight_walk_SE_03` is `dark` playing `knight_walk`: use names or a
+separator that keep them apart, or leave `{name}` out.
+
+Everywhere else (scenes, scripts, `pivots`, `colliders`) the images keep the
+engine's names: these are `knight_walk-down-right_03` and `tree-down-right`, and
+the sets `walk` and `tree`. Fields added to the `.meta` of an imported atlas
+stay when it is imported again, so Aseprite tags called `walk_SE` or `walk-SE`
+(both written as `walk-SE`) need only `direction_names`.
+
 ## Editor
 
 1. Outside the editor, add an `.animation` source and its `.meta`

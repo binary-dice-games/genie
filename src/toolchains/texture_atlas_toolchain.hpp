@@ -28,7 +28,8 @@ enum class atlas_channel { Albedo, Normal, Depth };
 
 /// @brief One source filename, decoded per the naming convention
 ///        `<base_name>_<channel>[_<anim_name>_<frame>]` (e.g. `chair_color`,
-///        `chair_normal`, `enemy_color_attack_01`).
+///        `chair_normal`, `enemy_color_attack_01`) or a pattern of the
+///        `.meta` (`atlas_naming`).
 struct parsed_atlas_image_name {
   std::string base_name;
   atlas_channel channel = atlas_channel::Albedo;
@@ -37,6 +38,10 @@ struct parsed_atlas_image_name {
   /// -1 for a non-animated image (no trailing all-digit token after the
   /// channel token, or nothing follows the channel token at all).
   int frame = -1;
+  /// The direction set a pattern's `{direction}` makes this a member of
+  /// (`<base>` or `<base>_<animation>`), empty otherwise. The names above
+  /// already end in the direction.
+  std::string direction_set;
 };
 
 /**
@@ -76,8 +81,9 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *
  * Registered as `"texture_atlas"`. Expects an `"images"` source role naming
  * a directory (not a file -- see `asset_processor.cpp`'s directory-source
- * handling) of loose PNGs following `parse_atlas_image_name()`'s
- * convention, and reads the largest page allowed off the `.meta` document:
+ * handling) of loose PNGs named by `parse_atlas_image_name()`'s convention,
+ * or by the `.meta`'s `"name_pattern"` and `"direction_names"`
+ * (`atlas_naming`), and reads the largest page allowed off the `.meta`:
  * optional `"page_width"` and `"page_height"` (`int32_t`), each defaulting to
  * `"page_size"` (default 4096). The images are packed at that size, then the
  * pages shrink to the smallest area, each side a power of two or its maximum,
@@ -136,7 +142,8 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * under the name they share. An optional `"directions"` array of
  * `{"image": <set name>, "mirror": <bool>}` names a set that would be read
  * another way (a clip called `go-up`) or lets missing directions show their
- * left-right opposite mirrored. `process()` fails on a malformed or duplicate
+ * left-right opposite mirrored. A `{direction}` in `"name_pattern"` names its
+ * sets by itself. `process()` fails on a malformed or duplicate
  * entry or one matching no image.
  *
  * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
@@ -165,9 +172,9 @@ class texture_atlas_toolchain : public toolchain {
 
   /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
   /// 3: rectangular pages. 5: lookup tables, 6: direction sets
-  /// (spec/64_directional_sprites).
+  /// (spec/64_directional_sprites), 7: 16 directions.
   uint32_t output_version() const override {
-    return 6;
+    return 7;
   }
 
   bool process(

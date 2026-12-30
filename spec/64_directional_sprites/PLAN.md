@@ -151,6 +151,25 @@ the member expected and its opposite in the eight views, on both backends.
 Directional against plain sprites: image sync 16.0 against 17.9 ms, view 56.7
 against 55.2 ms; animated, 113.4 against 111.3 ms in all.
 
+## Step 9: sixteen directions and file name patterns
+
+**Goal:** sets of 4, 8 or 16 directions work the same, and an atlas's `.meta`
+says how its source files are named (sections 2.1 to 2.4).
+
+**Deliverables:** sixteen facings and slots in `src/math`, the baked atlas
+(format 5, `output_version()` 7), sprites and tile sprites; `face()` as fine as
+the art; `src/toolchains/atlas_naming`, used by the atlas and tileset
+toolchains; `glb_import.py --directions 16`; docs.
+
+**Tests:** slots, filling and nearest facings in sixteenths; every view of a
+sixteen-direction sprite; art of 4 and 8 directions unchanged; name patterns.
+
+**Status: done.** Atlas format 5, `output_version()` 7. The isometric case of
+`Facing.SlotIsWhereTheFacingPointsOnScreen` undid a squash that
+`turn_vector()` does not apply; rounding to eighths had hidden it. The importer's
+tests that need Blender were skipped here, so `--directions 16` is tested for its
+names and angles only.
+
 ## Completion Criteria
 
 - One scene with a sprite, an animated sprite and a tile sprite shows the right
