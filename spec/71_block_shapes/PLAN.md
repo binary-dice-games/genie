@@ -39,7 +39,7 @@ item per block in both orders, the object rules of DESIGN 4.2, form shading,
 picking of a block's face, cull volumes and slices.
 
 **Tests:** the prototype's random order scenes in C++, 0 wrong pixels between
-blocks; objects on, beside and behind each kind of shape; screenshots of a
+blocks, in Side and 3D and all four headings too; objects on, beside and behind each kind of shape; screenshots of a
 catalogue scene in four views on both backends; a benchmark of 500 blocks
 against the same map of cubes.
 
@@ -70,7 +70,8 @@ up of 1/4 level, Stairs and Wedges between levels, rasterized footprints.
 **Tests:** a body slides around a column and along a diagonal; a platformer body
 climbs a Wedge and is stopped by a flipped one; an agent climbs stairs, stands on
 a slab and is not blocked by it, while a body beside it is; paths go around
-columns and up stairs; color-only blocks are solid; thin walls are unchanged.
+columns and up stairs; painting a tile on a solid block keeps it solid; thin
+walls are unchanged.
 
 ## Step 6 -- Lights, shadows, occlusion (M) -- not started
 
