@@ -36,9 +36,9 @@ ordered. No 3D renderer, 3D physics, bison change or wish change is needed.
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Do tiles match in every view? | Yes. The uv belongs to the point of the surface, so each view shows the same texel there. | 288 faces that lie on a cell side: 0 differ from the cube's. Neighbouring curved faces: no jump, except the cropped column (3.3). |
-| Is painter's order still right between blocks? | Yes, exactly. Shapes stay in their cell's box, and boxes have an exact order. | 300 random scenes per view of 18 shapes, against a depth buffer: 0 of 3.65 M pixels wrong in Isometric, 0 of 4.64 M in Top. |
-| Between objects and blocks? | Yes, unless the flat card of an object cuts into a block. | Cards clear of every block: 0 of 975 (Isometric) and 2 of 1023 (Top) visibly wrong. Cards that cut into one: 20 of 225 and 50 of 177. |
+| Do tiles match in every view? | Yes. The uv belongs to the point of the surface, so each view shows the same texel there. | 404 faces that lie on a cell side: 0 differ from the cube's. No jump between faces that show one tile, and none where two tiles meet, except on thin and narrowing shapes (3.3). |
+| Is painter's order still right between blocks? | Yes, exactly. Shapes stay in their cell's box, and boxes have an exact order. | 300 random scenes per view of 25 shapes, against a depth buffer: 0 of 3.71 M pixels wrong in Isometric, 0 of 4.70 M in Top. |
+| Between objects and blocks? | Yes, unless the flat card of an object cuts into a block. | Cards clear of every block: 0 of 948 (Isometric) and 2 of 1001 (Top) visibly wrong. Cards that cut into one: 38 of 252 and 67 of 199. |
 | Does it draw fast enough? | Yes. | A cube costs what it costs now (2-3 quads). Wedges 2-3, column 11, cylinder 15, stairs 12, dome 40. At the ~350 ns per quad measured in `spec/66_performance_and_cleanup_review/`, 500 visible blocks of 8 quads would take about 1.4 ms of CPU; cached block meshes (4.3) lower it. |
 | Physics? | Yes, per level. | A footprint is a circle or convex polygons of up to 8 points, which Box2D takes as they are. Height inside a level needs one new rule (6.1). |
 | Lighting and shadows? | Yes, by extending what walls do. | No new G-buffer target and no larger vertex (5.1). Not measured in the engine yet. |
@@ -143,13 +143,20 @@ view moves the corners, and the texture follows.
    its tile, so bricks keep about their size instead of being squeezed. The
    price is a jump of half a tile or more between quarters; a tile whose middle
    repeats hides it.
-4. **Slopes** take the top tile, its top edge uphill, spread over the slope as
+4. **Taper** for shapes that narrow upward (Cone, Dome): the width of the tile
+   shown follows the radius, so each quarter of a cone is one triangle of its
+   tile, as a side of a pyramid is. Art keeps its size instead of being pinched
+   at the tip. The tiles meet exactly at the base and less so toward the tip.
+5. **Slopes** take the top tile, its top edge uphill, spread over the slope as
    ramps do now. It turns with the shape. Level tops stay aligned with the map,
    so terrain continues over them.
-5. Turning a block moves the shape, not the paint: the south slot still shows on
+6. Turning a block moves the shape, not the paint: the south slot still shows on
    whatever faces south. The shape's data maps `side` through the turn.
 
-A shape with no `top` face (Cone, Dome) leaves the floor above it as a flat
+No pixel of a tile shows in two places of a shape, so what is painted for one face
+never appears on another. That also makes reference tiles possible (7.1).
+
+A shape with no `top` face (Pyramid, Cone, Dome) leaves the floor above it as a flat
 floor; for the others the top slot is that floor, drawn on the shape.
 
 ![Brick and roof tiles projected onto shapes](images/scene_isometric.png)
@@ -329,6 +336,35 @@ face with the same `side`, and painting sets that slot. The Floor / Wall / Sides
 Thin wall. The Ramp button moves to
 Blocks mode.
 
+### 7.1 Reference tiles
+
+For every shape there is a **reference tile** per slot that shows, so an artist
+knows where each pixel lands: a transparent tile with only the edges of the
+shape's faces drawn on it. A slot that the shape never shows has none. Anything
+outside the outline is not seen.
+
+![Every shape's reference tiles](reference_tiles/overview.png)
+
+- They are **drawn from the shape's faces and their uvs**, the same data that is
+  rendered, so they cannot disagree with the shape. Nobody paints them by hand.
+  Quads of one flat surface have no line between them.
+- They are named by the shape's sides before it is turned. A Ramp uses the
+  Wedge's.
+- **Show guides** in Tiles mode lays them over the blocks in the scene and over the
+  tile in the palette, for the block's turn and flip, so the lines on the tile
+  can be compared with the lines on the shape.
+- **Export reference tiles** in the shape palette writes them as PNGs at the
+  tileset's tile size (or a multiple, for painting in high resolution), to use
+  as a layer in a paint program. MCP has the same as `export_block_guides`.
+
+`reference_tiles/` holds a set at 256 pixels, `<shape>/<side>.png`, and a sheet
+per shape that shows its tiles beside the shape wearing them, e.g.:
+
+![Reference tiles of the stairs](reference_tiles/stairs.png)
+
+The prototype writes them at any size:
+`python3 prototypes/block_shapes.py guides OUT_DIR 32`.
+
 ## 8. API contract
 
 ```cpp
@@ -351,12 +387,17 @@ block_ref block_at(tile_coord cell, int32_t level) const;
 void set_blocks(const std::vector<tile_coord>& cells, int32_t level, const block_ref& block);
 float block_height_at(vec2 world, int32_t level) const;   // height of the surface, world units
 std::vector<color4> block_colors() const;
+
+/// The edges of the faces that show slot `side`, in tile space (0..1), without the
+/// lines inside a flat surface. Empty if the shape never shows it.
+std::vector<std::array<vec2, 2>> block_guide_lines(const block_ref& block, tile_face side);
 ```
 
 - `set_blocks()` on a map that cannot take structure (57) warns and does nothing.
 - A shape id is never reused or given another form.
 - Scripts: `tilemap.get_block()`, `set_blocks()`, `block_height()`, with shape
-  names (`"wedge"`; `"thin_wall"` takes its sides). MCP: `paint_blocks` and `list_block_shapes`.
+  names (`"wedge"`; `"thin_wall"` takes its sides). MCP: `paint_blocks`,
+  `list_block_shapes` and `export_block_guides`.
 
 ## 9. Limits
 
@@ -402,7 +443,9 @@ cull volumes, floor agent), `src/render` (quads, vertex kinds), `src/imgui`
 
 - Shapes: every face has a valid side and outward normal and stays in the cell;
   faces on a cell side have the cube's uv; `covers`, footprint and `height_at()`
-  agree with the faces.
+  agree with the faces; no tile pixel is used twice.
+- Reference tiles: their lines are the outlines of the rendered faces, for every
+  shape, turn and flip; an exported tile has the asked size.
 - Order: the prototype's random scenes against a depth buffer become a unit test.
 - Storage: pack and unpack, undo, pages, save and load; an old map with ramps
   draws the same pixels after conversion.

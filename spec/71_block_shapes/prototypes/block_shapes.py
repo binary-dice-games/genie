@@ -5,6 +5,10 @@ drawn as quads in painter's order (no depth buffer) with genie's projections.
 
   python3 block_shapes.py check            uv joins, quad counts, draw order
   python3 block_shapes.py render OUT_DIR   pictures of the shapes in three views
+  python3 block_shapes.py guides OUT_DIR [SIZE]
+      reference tiles for artists, SIZE pixels wide (default 256): SHAPE/SIDE.png
+      with the edges of the shape's faces, and SHAPE.png, a sheet of its tiles and
+      the shape wearing them
 
 Needs numpy and Pillow. Cell coordinates: x east, y south, z up, 0..1. Every face
 of a shape names the cell side whose tile it shows (`side`), as in DESIGN 3.3.
@@ -15,7 +19,7 @@ import random
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TERRAIN = os.path.join(HERE, "../../../projects/demo/assets/textures/terrain")
@@ -105,19 +109,21 @@ def ring(center, r, t0, t1, n):
 
 
 def lathe(profile, segments, center=(0.5, 0.5), t0=0.0, t1=2 * math.pi, crop=1.0):
-    """Curved side: `profile` lists (radius, z) from the bottom up."""
+    """Curved side: `profile` lists (radius, z) from the bottom up. Where the shape gets
+    narrower it shows less of the tile's width, so the art keeps its size and each
+    quarter of a cone is one triangle of its tile, as a side of a pyramid is."""
+    widest = max(r for r, _ in profile)
     faces = []
     quarter = math.pi / 2
     for i in range(segments):
         a, b = t0 + (t1 - t0) * i / segments, t0 + (t1 - t0) * (i + 1) / segments
         side, um = arc_u((a + b) / 2 / quarter)
         du = (b - a) / quarter / 2
-        ua, ub = (0.5 + (u - 0.5) * crop for u in (um - du, um + du))
+        across = lambda u, r: 0.5 + (u - 0.5) * crop * r / widest
         at = lambda t, r, z: (center[0] + r * math.sin(t), center[1] + r * math.cos(t), z)
         for (r0, z0), (r1, z1) in zip(profile, profile[1:]):
-            uv = [(ua, 1 - z1), (ub, 1 - z1), (ub, 1 - z0), (ua, 1 - z0)]
-            if r1 < 1e-6:
-                uv[0] = uv[1] = ((ua + ub) / 2, 1 - z1)
+            uv = [(across(um - du, r1), 1 - z1), (across(um + du, r1), 1 - z1),
+                  (across(um + du, r0), 1 - z0), (across(um - du, r0), 1 - z0)]
             faces.append(Face(side, [at(a, r1, z1), at(b, r1, z1), at(b, r0, z0), at(a, r0, z0)], uv))
     return faces
 
@@ -152,6 +158,57 @@ def barrel(segments=8):
     for x, side in ((1, "east"), (0, "west")):
         faces += fan(side, [(x, y, z) for y, z in end])
     return Shape([faces], SQUARE, 0.5, lambda x, y: math.sqrt(max(0, 0.25 - (y - 0.5) ** 2)))
+
+
+def extruded(profile):
+    """A convex outline in (y, z), listed from the south over the top to the north,
+    drawn out from west to east. Steep faces show a side, the others the top."""
+    faces = []
+    for (ya, za), (yb, zb) in zip(profile, profile[1:]):
+        steep = abs(yb - ya) < abs(zb - za)
+        side = ("south" if ya > 0.5 else "north") if steep else "top"
+        faces.append(Face(side, [(0, yb, zb), (1, yb, zb), (1, ya, za), (0, ya, za)]))
+    for x, side in ((1, "east"), (0, "west")):
+        faces += fan(side, [(x, y, z) for y, z in profile])
+    return faces
+
+
+def rounded_edge(segments=4):
+    """A cube whose upper south edge is rounded, radius half a cell."""
+    arc = [(0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a)) for a in np.linspace(0, math.pi / 2, segments + 1)]
+    return Shape([extruded([(1, 0)] + arc + [(0, 1), (0, 0)])], SQUARE, 1,
+                 lambda x, y: 1 if y < .5 else .5 + math.sqrt(max(0, .25 - (y - .5) ** 2)))
+
+
+def gable():
+    """A roof whose ridge runs east-west."""
+    faces = [Face("top", [(0, .5, 1), (1, .5, 1), (1, 1, 0), (0, 1, 0)]),
+             Face("top", [(1, .5, 1), (0, .5, 1), (0, 0, 0), (1, 0, 0)]),
+             Face("east", [(1, .5, 1), (1, .5, 1), (1, 0, 0), (1, 1, 0)]),
+             Face("west", [(0, .5, 1), (0, .5, 1), (0, 1, 0), (0, 0, 0)])]
+    return Shape([faces], SQUARE, 1, lambda x, y: 1 - abs(2 * y - 1))
+
+
+def triangle(side, a, b, c):
+    return Face(side, [a, a, b, c])
+
+
+def outer_corner():
+    """The corner of a hip roof: high at the north-west, down to the south and east."""
+    top = (0, 0, 1)
+    faces = [triangle("top", top, (1, 1, 0), (0, 1, 0)), triangle("top", top, (1, 0, 0), (1, 1, 0)),
+             triangle("north", top, (0, 0, 0), (1, 0, 0)), triangle("west", top, (0, 1, 0), (0, 0, 0))]
+    return Shape([faces], SQUARE, 1, lambda x, y: min(1 - x, 1 - y))
+
+
+def inner_corner():
+    """The valley where two slopes meet: low only at the south-east corner."""
+    a, low = (0, 0, 1), (1, 1, 0)
+    east = [triangle("top", a, (1, 0, 1), low), triangle("east", (1, 0, 1), (1, 0, 0), low),
+            Face("north", [(1, 0, 1), a, (0, 0, 0), (1, 0, 0)])]
+    south = [triangle("top", a, low, (0, 1, 1)), triangle("south", (0, 1, 1), low, (0, 1, 0)),
+             Face("west", [a, (0, 1, 1), (0, 1, 0), (0, 0, 0)])]
+    return Shape([east, south], SQUARE, 1, lambda x, y: max(1 - x, 1 - y))
 
 
 def rounded():
@@ -189,8 +246,15 @@ def pyramid():
 def stairs(steps=4):
     parts = []
     for i in range(steps):
-        y1 = 1 - i / steps
-        parts.append(box(0, y1 - 1 / steps, 1, y1, (i + 1) / steps))
+        y1, z0, z1 = 1 - i / steps, i / steps, (i + 1) / steps
+        y0 = y1 - 1 / steps
+        step = [Face("top", [(0, y0, z1), (1, y0, z1), (1, y1, z1), (0, y1, z1)]),
+                Face("south", [(0, y1, z1), (1, y1, z1), (1, y1, z0), (0, y1, z0)]),
+                Face("east", [(1, y1, z1), (1, y0, z1), (1, y0, 0), (1, y1, 0)]),
+                Face("west", [(0, y0, z1), (0, y1, z1), (0, y1, 0), (0, y0, 0)])]
+        if i == steps - 1:
+            step.append(Face("north", [(1, y0, 1), (0, y0, 1), (0, y0, 0), (1, y0, 0)]))
+        parts.append(step)
     return Shape(parts, SQUARE, 1, lambda x, y: min(1.0, (math.floor((1 - y) * steps + 1e-9) + 1) / steps))
 
 
@@ -225,13 +289,19 @@ def circle(r, n=16):
 
 CATALOGUE = {
     "cube": lambda: Shape([prism(SQUARE)], SQUARE, 1),
+    "slab_low": lambda: Shape([prism(SQUARE, 0.25)], SQUARE, 0.25),
     "slab": lambda: Shape([prism(SQUARE, 0.5)], SQUARE, 0.5),
+    "slab_high": lambda: Shape([prism(SQUARE, 0.75)], SQUARE, 0.75),
+    "half": lambda: Shape([box(0, 0.5, 1, 1, 1)], [(0, .5), (1, .5), (1, 1), (0, 1)], 1),
     "panel": lambda: Shape([box(0, 0.75, 1, 1, 1)], [(0, .75), (1, .75), (1, 1), (0, 1)], 1),
     "diagonal": lambda: Shape([prism([(0, 0), (1, 0), (0, 1)])], [(0, 0), (1, 0), (0, 1)], 1),
     "wedge": wedge,
     "wedge_low": lambda: wedge(0, 0.5),
     "wedge_high": lambda: wedge(0.5, 1),
+    "outer_corner": outer_corner,
+    "inner_corner": inner_corner,
     "stairs": stairs,
+    "gable": gable,
     "pyramid": pyramid,
     "rounded": rounded,
     "quarter": quarter_round,
@@ -244,6 +314,7 @@ CATALOGUE = {
                                   (0, math.pi / 6, math.pi / 3, math.pi / 2)], 16)], circle(0.5), 0.5,
                           lambda x, y: math.sqrt(max(0, .25 - (x - .5) ** 2 - (y - .5) ** 2))),
     "barrel": barrel,
+    "rounded_edge": rounded_edge,
 }
 SHAPES = {name: make() for name, make in CATALOGUE.items()}
 
@@ -316,8 +387,8 @@ def item_key(view, cell, shape):
 
 def ordered_parts(view, shape):
     """Convex pieces of one shape, far to near, bottom up."""
-    lo = lambda part: np.min([q for f in part for q in f.p], axis=0)
-    return sorted(shape.parts, key=lambda p: (round(view.near(lo(p)), 6), lo(p)[2]))
+    middle = lambda part: np.mean(list({(round(q[0], 6), round(q[1], 6)) for f in part for q in f.p}), axis=0)
+    return sorted(shape.parts, key=lambda p: round(view.near(middle(p)), 6))
 
 
 def screen_quad(view, f, cell):
@@ -401,25 +472,30 @@ def check_uv():
                 bad += not plane[f.side](f.p[0]) or any(max(abs(a - b) for a, b in zip(uv, planar_uv(f.side, p))) > 1e-6
                                                         for uv, p in zip(f.uv, f.p))
     print(f"uv: {checked} faces on a side of the cell checked, {bad} differ from the cube's")
-    # Vertical edges between neighbouring side faces.
-    jumps = {}
+    # Where side faces meet: inside one tile, and where two tiles meet.
+    twice = [name for name in SHAPES for side, used in tile_use(name, 128).items() if (used > 1).sum() > 128]
+    print(f"uv: tiles with a pixel that shows in two places: {twice or 'none'}")
+    bad += len(twice)
+    inside_tile, seams = {}, {}
     for name in ("cube", "rounded", "quarter", "cylinder", "column", "cone", "dome"):
-        worst = 0.0
         at = {}
         for f in SHAPES[name].faces():
-            if f.side == "top":
-                continue
-            for p, uv in zip(f.p, f.uv):
-                if name in ("cone", "dome") and p[2] > SHAPES[name].height - 1e-6:
-                    continue
-                at.setdefault(tuple(round(c, 5) for c in p), []).append((SIDES[::-1].index(f.side) + uv[0], uv[1]))
+            if f.side != "top":
+                for p, uv in zip(f.p, f.uv):
+                    at.setdefault(tuple(round(c, 5) for c in p), []).append((SIDES[::-1].index(f.side), *uv))
+        same = seam = 0.0
         for uvs in at.values():
             for a in uvs:
                 for b in uvs:
-                    d = abs(a[0] - b[0]) % 4
-                    worst = max(worst, min(d, 4 - d), abs(a[1] - b[1]))
-        jumps[name] = round(worst, 3)
-    print("uv: largest jump between neighbouring side faces, in tiles:", jumps)
+                    if a[0] == b[0]:
+                        same = max(same, abs(a[1] - b[1]), abs(a[2] - b[2]))
+                    else:
+                        d = abs(a[0] + a[1] - b[0] - b[1]) % 4
+                        seam = max(seam, min(d, 4 - d) if uvs[0][2] > .999 or name not in ("cone", "dome") else 0)
+        inside_tile[name], seams[name] = round(same, 3), round(seam, 3)
+    print("uv: largest jump between faces inside one tile:", inside_tile)
+    print("uv: largest jump where two tiles meet (cone and dome: at the base):", seams)
+    bad += max(inside_tile.values()) > 1e-6
     return bad
 
 
@@ -709,18 +785,19 @@ def form_shade(view, f):
     return 0.42 + 0.62 * max(0.0, float(np.dot((qx, qy, f.n[2]), (-0.42, 0.30, 0.857))))
 
 
+def textured_quad(img, pts, uv, tex, shade):
+    uv = np.array(uv)
+    for ys, xs, w in raster(pts, img.shape[:2]):
+        inv = w / np.array([[q[2]] for q in pts])  # clip w: perspective-correct
+        at = (uv.T @ inv) / inv.sum(axis=0)
+        tx = np.clip((at * len(tex)).astype(int), 0, len(tex) - 1)
+        img[ys, xs] = np.minimum(255, tex[tx[1], tx[0]] * shade)
+
+
 def draw(view, blocks, tiles, ground=None):
     """A block is (cell, shape) with tiles, or (cell, shape, color) in one solid colour."""
     img = np.zeros((view.size[1], view.size[0], 3)) + (0x68, 0x6d, 0x99)
-
-    def quad(pts, uv, tex, shade):
-        uv = np.array(uv)
-        for ys, xs, w in raster(pts, img.shape[:2]):
-            inv = w / np.array([[q[2]] for q in pts])  # clip w: perspective-correct
-            at = (uv.T @ inv) / inv.sum(axis=0)
-            tx = np.clip((at * 32).astype(int), 0, 31)
-            img[ys, xs] = np.minimum(255, tex[tx[1], tx[0]] * shade)
-
+    quad = lambda *args: textured_quad(img, *args)
     for cell in ground or ():
         p = [(cell[0] + a, cell[1] + b, 0) for a, b in SQUARE]
         quad([view.project(q) for q in p], SQUARE, tiles["ground"], 1.0)
@@ -747,10 +824,10 @@ def render(out):
            "ground": tile("tile-grass_color.png")}
     test = {"side": checker(), "top": checker(), "ground": tile("tile-dirt_color.png")}
     blocks = [((i % 6 * 2, i // 6 * 2, 0), s) for i, s in enumerate(SHAPES.values())]
-    ground = [(x, y) for y in range(-1, 6) for x in range(-1, 12)]
-    views = {"isometric": View("isometric", (900, 470), 48, (5.5, 2.5)),
-             "top": View("top", (900, 470), 64, (5.5, 2.2)),
-             "3d": View("top", (900, 470), 58, (5.5, 2.2), 0.35)}
+    ground = [(x, y) for y in range(-1, 8) for x in range(-1, 12)]
+    views = {"isometric": View("isometric", (900, 560), 48, (5.5, 3.5)),
+             "top": View("top", (900, 560), 64, (5.5, 3.2)),
+             "3d": View("top", (900, 560), 58, (5.5, 3.2), 0.35)}
     for name, view in views.items():
         draw(view, blocks, test, ground).save(os.path.join(out, f"catalogue_{name}.png"))
     S, T = SHAPES, turned
@@ -799,9 +876,146 @@ def render(out):
     draw(view, walls, art, ground).save(os.path.join(out, "thin_walls.png"))
 
 
+# ── Reference tiles (DESIGN 7.1) ─────────────────────────────────────────────
+
+HUES = {"top": (240, 205, 90), "south": (236, 138, 92), "east": (104, 168, 226), "north": (178, 140, 220),
+        "west": (120, 192, 124)}
+LINE = (214, 20, 90)
+GUIDES = ["thin_wall"] + list(SHAPES)
+
+
+def guide_faces(name):
+    if name == "thin_wall":
+        return [f for panel in thin_wall(SIDES) for f in panel.faces()]
+    return SHAPES[name].faces()
+
+
+def tile_use(name, size):
+    """Per slot the shape shows: how many places each pixel of its tile lands on."""
+    used = {}
+    for f in guide_faces(name):
+        if not f.side:
+            continue
+        count = used.setdefault(f.side, np.zeros((size, size), int))
+        mask = np.zeros((size, size), bool)
+        for ys, xs, _ in raster([(u * size, v * size, 1) for u, v in f.uv], mask.shape):
+            mask[ys, xs] = True
+        count += mask
+    return used
+
+
+def font(size):
+    return ImageFont.load_default(size=size)
+
+
+def guide_edges(name, side, size):
+    """Where to draw: the outline of every flat surface, as the tile of `side` sees it.
+    Quads of one surface have no line between them."""
+    surface = np.zeros((size, size), int)
+    ids = {}
+    for f in guide_faces(name):
+        if f.side == side:
+            plane = tuple(np.round((*f.n, np.dot(f.n, f.p[0])), 4) + 0.0)
+            tag = ids.setdefault(plane, len(ids) + 1)
+            for ys, xs, _ in raster([(u * size, v * size, 1) for u, v in f.uv], surface.shape):
+                surface[ys, xs] = tag
+    width = max(1, size // 128)
+    padded = np.pad(surface, width)
+    at = lambda dy, dx: padded[width + dy:width + dy + size, width + dx:width + dx + size]
+    outside = [at(dy, dx) == 0 for dy, dx in ((-width, 0), (width, 0), (0, -width), (0, width))]
+    between = [(at(dy, dx) != surface) & (at(dy, dx) > 0) for dy, dx in ((width, 0), (0, width))]
+    return (surface > 0) & np.any(outside + between, axis=0)
+
+
+def guide_tile(name, side, size):
+    """The reference tile: the edges of the shape's faces and nothing else."""
+    px = np.zeros((size, size, 4), np.uint8)
+    px[guide_edges(name, side, size)] = (*LINE, 255)
+    return Image.fromarray(px, "RGBA")
+
+
+def tinted(name, side, size):
+    """The same edges over a tint for the side: for the sheet and the pictures only."""
+    px = np.full((size, size, 3), HUES[side], np.uint8)
+    px[guide_edges(name, side, size)] = LINE
+    return px.astype(float)
+
+
+def worn(name, view, tiles, back=False):
+    """The shape wearing its reference tiles, seen from the south-east or the north-west."""
+    panels = thin_wall(SIDES) if name == "thin_wall" else [SHAPES[name]]
+    img = np.full((view.size[1], view.size[0], 3), 250.0)
+    if back:  # walk around it: the geometry turns, the paint goes along
+        flip = lambda p: (1 - p[0], 1 - p[1]) + tuple(p[2:])
+        panels = [Shape([[Face(f.side, [flip(q) for q in f.p], f.uv) for f in part] for part in s.parts],
+                        [flip(q) for q in s.foot], s.height) for s in panels]
+    blank = np.full((2, 2, 3), 190.0)
+    for s in sorted(panels, key=lambda s: item_key(view, (0, 0, 0), s)):
+        for f, pts in visible_faces(view, s, (0, 0, 0)):
+            textured_quad(img, pts, f.uv, tiles[f.side] if f.side else blank, 0.35 + 0.65 * form_shade(view, f))
+    return Image.fromarray(img.astype(np.uint8)).resize((view.size[0] // 2, view.size[1] // 2), Image.LANCZOS)
+
+
+def overview(path):
+    """Every reference tile on one page."""
+    cell, gap, label, rows = 88, 14, 120, (len(GUIDES) + 1) // 2
+    width = label + 5 * (cell + gap) + 30
+    page = Image.new("RGB", (2 * width, 50 + rows * (cell + gap)), (250, 250, 250))
+    d = ImageDraw.Draw(page)
+    for i, name in enumerate(GUIDES):
+        x0, y = i // rows * width + 16, 40 + i % rows * (cell + gap)
+        d.text((x0, y + cell / 2), name.replace("_", " "), fill=(30, 30, 40), font=font(15), anchor="lm")
+        used = tile_use(name, cell)
+        for k, side in enumerate(("top", "south", "east", "north", "west")):
+            x = x0 + label + k * (cell + gap)
+            if i % rows == 0:
+                d.text((x + cell / 2, 22), side, fill=(30, 30, 40), font=font(15), anchor="mm")
+            d.rectangle((x - 1, y - 1, x + cell, y + cell), outline=(214, 214, 220))
+            if side in used:
+                img = guide_tile(name, side, cell)
+                page.paste(img, (x, y), img)
+    page.save(path, optimize=True)
+
+
+def guides(out, size=256):
+    os.makedirs(out, exist_ok=True)
+    overview(os.path.join(out, "overview.png"))
+    for name in GUIDES:
+        os.makedirs(os.path.join(out, name), exist_ok=True)
+        used = tile_use(name, size)
+        for side in used:
+            guide_tile(name, side, size).quantize(8).save(os.path.join(out, name, side + ".png"), optimize=True)
+        cell, gap, head = 160, 40, 70
+        sheet = Image.new("RGB", (gap + 5 * (cell + gap), head + cell + 350), (250, 250, 250))
+        d = ImageDraw.Draw(sheet)
+        ink, soft = (30, 30, 40), (120, 120, 130)
+        d.text((gap, 12), name.replace("_", " "), fill=ink, font=font(24))
+        for i, side in enumerate(("top", "south", "east", "north", "west")):
+            x, y = gap + i * (cell + gap), head
+            d.text((x + cell / 2, y - 12), side if side in used else side + ": not shown", fill=ink if side in used else soft,
+                   font=font(15), anchor="mm")
+            d.rectangle((x - 1, y - 1, x + cell, y + cell), outline=(200, 200, 206))
+            if side in used:
+                px = np.full((cell, cell, 3), 250.0)
+                shown = tile_use(name, cell)[side] > 0
+                px[shown] = tinted(name, side, cell)[shown]
+                sheet.paste(Image.fromarray(px.astype(np.uint8)), (x, y))
+        big = {side: tinted(name, side, 512) for side in used}
+        for i, (label, kind, zoom, back) in enumerate((("isometric, from the south-east", "isometric", 260, False),
+                                                       ("isometric, from the north-west", "isometric", 260, True),
+                                                       ("top view", "top", 230, False))):
+            pic = worn(name, View(kind, (600, 560), zoom, (-.207, -.207) if kind == "isometric" else (.5, 0)), big, back)
+            x, y = gap + i * 330, head + cell + 30
+            sheet.paste(pic, (x, y + 34))
+            d.text((x + 150, y + 12), label, fill=ink, font=font(14), anchor="mm")
+        sheet.quantize(256, dither=0).save(os.path.join(out, name + ".png"), optimize=True)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "render":
         render(sys.argv[2])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == "guides":
+        guides(sys.argv[2], *map(int, sys.argv[3:]))
     elif len(sys.argv) == 2 and sys.argv[1] == "check":
         failed = check_uv()
         check_quads()

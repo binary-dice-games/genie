@@ -11,8 +11,8 @@ useful first release: shapes in solid colors and tiles, in every view.
 **Deliverables:** `src/scene/block_shape.{hpp,cpp}`: `block_shape`, its faces
 with `side` and uv, turn and flip, footprint, silhouette, `height_at()`,
 `covers`, `pack_block()` / `unpack_block()`, names and ids. Port of the
-prototype's shapes, Thin wall with its 16 side sets, plus those it lacks (corner wedges, Gable, Half, Rounded
-edge, the other slabs, Ramp).
+prototype's shapes, Thin wall with its 16 side sets, and Ramp;
+`block_guide_lines()`.
 
 **Tests:** the shape and packing tests of DESIGN section 12, over every shape,
 turn and flip.
@@ -54,11 +54,12 @@ parts of that block as separate items.
 **Deliverables:** the mode switch, shape palette with thumbnails, swatches,
 solid-color view, turn, flip, Height, On surface, Recolor, pick, erase, preview,
 slot highlight and painting by face in Tiles mode; undo as one entry per stroke;
-Ramp button moved.
+Ramp button moved; Show guides and Export reference tiles (DESIGN 7.1).
 
 **Tests:** each tool through the editor's tool functions; painting in Tiles mode
 without shapes gives the same map as before; screenshots of both modes;
-reshaping keeps tiles and repainting keeps shapes; the Thin wall brush adds sides.
+reshaping keeps tiles and repainting keeps shapes; the Thin wall brush
+adds sides; exported reference tiles match the prototype's.
 
 ## Step 5 -- Collision, floor agent, navigation (L) -- not started
 
@@ -93,7 +94,8 @@ existing lighting, shadow and occlusion images do not change.
 **Goal:** blocks are usable and explained everywhere.
 
 **Deliverables:** script methods and stubs, `paint_blocks` and
-`list_block_shapes`, `docs/tilemaps.md`, `docs/mcp.md`, `docs/scripting.md`, a
+`list_block_shapes`, `export_block_guides`, `docs/tilemaps.md` (with the reference
+tiles, for artists), `docs/mcp.md`, `docs/scripting.md`, a
 README line, a demo scene like the pictures of DESIGN section 1 with a playable
 character.
 
