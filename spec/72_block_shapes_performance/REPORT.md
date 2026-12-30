@@ -3,9 +3,11 @@
 How fast the render path of `spec/71_block_shapes/` is, where the time goes and
 what to change. Written so that an agent can implement it finding by finding.
 
-**Status: analysis only, nothing implemented.** Measured at commit `9133b7b`;
-line numbers are from there. The "after" numbers come from the patches in
-`prototypes/`, which apply cleanly to that commit.
+**Status: implemented, except what a game has not needed yet (section 8).**
+Sections 1 to 7 are the analysis as it was written, before the change: "now" in
+them means commit `9133b7b`, line numbers are from there, and the "after"
+numbers come from the patches in `prototypes/`, which apply cleanly to that
+commit. Each finding says what became of it.
 
 Priorities: **P1** a normal scene misses 60 fps, **P2** worth doing, **P3** only
 if a game needs it. Effort: **S** under a day, **M** a few days, for a person who
@@ -49,21 +51,21 @@ that; section 6 says what would come next and that it should be measured again.
   each; `tilemap_blocks` gave the same alone, and on `sdl3_gpu` (lavapipe) its
   shadows take 39.6 ms now and 2.0 after. The slowest scenes gave only 1 to 5 frames, so read them as orders of
   magnitude.
-- **Per phase:** `tools/bench_block_path.cpp`: 25 x 20 = 500 blocks with cells of
+- **Per phase:** `tests/bench/bench_blocks.cpp`: 25 x 20 = 500 blocks with cells of
   16 units and painted tiles, in a renderer that only counts. Medians; repeated
   runs differ by about 10 to 25%.
 - **Same picture:** section 7.
 
-Run the benchmark by copying it over the existing one (do not commit that):
+The benchmark is `tests/bench/bench_blocks.cpp` now:
 
 ```sh
-cp spec/72_block_shapes_performance/tools/bench_block_path.cpp tests/bench/bench_blocks.cpp
 cmake -S . -B build -DGENIE_BUILD_BENCHMARKS=ON && cmake --build build --target genie_bench_blocks
 SDL_AUDIODRIVER=dummy build/tests/bench/genie_bench_blocks phases=1 shape=cylinder,mix light=sun frames=5
 ```
 
-Before SHD-1, use `frames=2` and small sizes: one frame can take 5 s. With patch
-01, the environment variable `BLOCK_PROTO` turns its parts on (bits: 1 = SHD-1,
+To time an older commit, copy that file into it and use `frames=2` and small
+sizes: one frame can take 5 s. With patch 01,
+the environment variable `BLOCK_PROTO` turns its parts on (bits: 1 = SHD-1,
 8 = SHD-2, 4 = SHD-3; all by default; 0 = the original behavior).
 
 **Not measured:** a real GPU, the stress scenes on `sdl3_gpu`, Windows, the cost of drawing the
@@ -131,7 +133,7 @@ and 5 times after.
 All in `src/imgui/shadow_pass.cpp` unless said otherwise. SHD-1 to SHD-3 are in
 `prototypes/01_shadow_receivers.patch`.
 
-### SHD-1 (P1, S): receivers in any direction must use the caster grid
+### SHD-1 (P1, S): receivers in any direction must use the caster grid -- done
 
 **Where:** `caster_grid::build()` line 438 puts every caster with
 `axis.y != 0` into `always_`; line 840 loops over all active casters when the
@@ -151,7 +153,7 @@ before calling back.
 the scenes compared, though up to 30% of the stamps disappear (they never
 touched the receiver).
 
-### SHD-2 (P1, S): reject faces of solids before projecting them
+### SHD-2 (P1, S): reject faces of solids before projecting them -- done
 
 **Where:** `emit_caster` line 589. The early test of LGT-2 is only for cards
 (`receiver && !c.solid`); a solid face goes through the full strip loop, and
@@ -165,7 +167,7 @@ receiver. Leave a face that is partly behind the receiver to the strips.
 
 **Gain:** a further 1.8 to 2 times. **Risk:** low; same pictures as SHD-1 (section 7).
 
-### SHD-3 (P1, S): one strip where the projection is affine
+### SHD-3 (P1, S): one strip where the projection is affine -- done
 
 **Where:** line 631, `shadow::strip_count()` (`shadow_projection.hpp:84`): a sun
 on a receiver always gets 10 strips, a lamp 4 to 16.
@@ -186,7 +188,7 @@ sprites. **Risk:** low. Edges round differently: up to 143 single pixels of
 921,600 changed, by at most 30 of 255. Tests that count stamps are not affected
 (`stamps` counts casters), tests that count vertices would be.
 
-### SHD-4 (P2, M): fewer faces per block. Not prototyped
+### SHD-4 (P2, M): fewer faces per block. Not prototyped -- open
 
 After SHD-3 the time is proportional to the stamps, and 500 cylinders still make
 353,000. Two multipliers are left:
@@ -208,7 +210,7 @@ does not follow the curved foot, so a shadow would spill or stop short. Merge
 only neighbouring facets, or draw the stamp over the facets' own quads. Agree the
 look with the user first.
 
-### SHD-5 (P2, S): with a sun, the limit keeps the wrong faces
+### SHD-5 (P2, S): with a sun, the limit keeps the wrong faces -- done
 
 **Where:** line 539. Above 4,096 lit faces (`kFacesPerCaster` x
 `render.shadow_max_casters`) the casters are sorted by distance to
@@ -225,7 +227,7 @@ faces, or a block at the edge casts half a shadow.
 **Tests:** a map over the limit with the Sun object far away; the blocks in the
 middle of the view keep their shadows, and moving the object changes nothing.
 
-### SHD-6 (P2, M): thousands of draw calls
+### SHD-6 (P2, M): thousands of draw calls -- done, another way
 
 **Where:** `kGroupCells`, line 576, and the overlap test at line 810. Erases and
 stamps alternate between two pipelines, and a group ends when a cell overlaps
@@ -253,7 +255,7 @@ of the mix's stamps and 10% of the cylinders'. Not worth it.
 GEO-1 to GEO-4 are in `prototypes/02_block_geometry.patch` and were only measured
 together (section 3.1).
 
-### GEO-1 (P2, S): look tiles up once per chunk, not once per cell
+### GEO-1 (P2, S): look tiles up once per chunk, not once per cell -- done
 
 **Where:** `src/scene/tilemap_draw.cpp`: `block_frame` (line 585 on) reads five
 slots and six neighbours per block, `visible_walls()` (770) reads the block again
@@ -271,7 +273,7 @@ neighbours: only cell references are kept.
 **Risk:** the reader must not outlive an edit of the map; keep it local to one
 call.
 
-### GEO-2 (P2, S): `block_quads()` should neither allocate nor sort
+### GEO-2 (P2, S): `block_quads()` should neither allocate nor sort -- done
 
 **Where:** `tilemap_draw.cpp:891`. It returns a new vector per block, and for
 shapes with several parts builds a `std::set` per part (947) to find the part's
@@ -305,7 +307,7 @@ and heading, with square cells and with cells twice as wide and twice as high.
 orders are simpler, but little faster than that. (The patch uses a `thread_local`
 map, to stay small, and room for 16 parts; do not copy either.)
 
-### GEO-3 (P2, S): the draw order of blocks alone is already known
+### GEO-3 (P2, S): the draw order of blocks alone is already known -- done, not the follow-up
 
 **Where:** `src/scene/block_order.cpp`, `block_draw_order()`. Solids are sorted,
 and every tie between two solids follows that order. With no object among the
@@ -340,7 +342,7 @@ chunks' revisions, and skip what is not in view.
 - **Tests:** the walked or kept order equals the sorted one over random maps, for
   each heading, with several levels and thin walls, before and after an edit.
 
-### GEO-4 (P2, S): resolve textures and facing codes once per map
+### GEO-4 (P2, S): resolve textures and facing codes once per map -- done
 
 **Where:** `src/render/tile_quads.cpp:494` and `:498` resolve the atlas page for
 every textured quad; `:507` runs `hypot` and `atan2` for every lit quad, though a
@@ -349,7 +351,7 @@ shape has a few dozen normals.
 **Change:** keep both in the `block_painter`, which lives for one call. Better for
 the codes: store them in `block_face` per heading.
 
-### GEO-5 (P2, M): build the walls of a frame once
+### GEO-5 (P2, M): build the walls of a frame once -- not needed
 
 `visible_walls()` or `walls_at()` runs up to three times per map and frame: to
 list the cells (`tilemap_draw.cpp:217`), to draw them
@@ -358,7 +360,7 @@ chunks). Keep the resolved walls of the first pass and look them up by cell and
 face. Do GEO-1 first and measure: it makes the repeated passes cheap, and this may
 no longer pay. Not prototyped.
 
-### GEO-6 (P3, M): cache the faces of a chunk
+### GEO-6 (P3, M): cache the faces of a chunk -- open
 
 Spec 71's DESIGN 4.3 already plans this. Key: the chunk's and its neighbours'
 `chunk_revision()`, the tileset's revision, heading and which sides show. Keep
@@ -367,26 +369,26 @@ helps where quads dominate (domes: 4.4 of 4.9 ms after the prototype). Animated
 tiles, cut-away volumes, the slice and the editor's solid view must bypass it.
 Not prototyped.
 
-### GEO-7 (P3, S): coarser round shapes when small
+### GEO-7 (P3, S): coarser round shapes when small -- open
 
 DESIGN 4.3 also promises "a coarser version when a cell is under 24 pixels"; it
 was not built. A dome has 48 side facets, a cylinder 16. Half the segments halves
 their quads, and their stamps (SHD-4). Choose by the layer's zoom, not per block,
 so that neighbours match, and check that nothing visibly jumps at the threshold.
 
-### BEN-1 (P1, S): the benchmark misses the expensive case
+### BEN-1 (P1, S): the benchmark misses the expensive case -- done
 
 `tests/bench/bench_blocks.cpp` has no lights, makes a new renderer every frame,
 and its mock renderer decodes every vertex inside the timed part: domes take
 9.8 ms with it and 6.0 without.
 
-**Change:** replace it with `tools/bench_block_path.cpp` (or take over its light,
-view, size and phase options), and add a test that needs no clock: a map of
+**Change:** replace it with one that has light, view, size and phase options, and
+add a test that needs no clock: a map of
 cylinders under a sun, twice as large, must not make more than about twice as many
 stamps. `shadow_pass_result::stamps` has the number. For the pairs that are
 tested and rejected, add a counter beside it.
 
-### DOC-1 (P3, S): the design and the code differ
+### DOC-1 (P3, S): the design and the code differ -- done
 
 Update `spec/71_block_shapes/DESIGN.md` with whatever is decided: section 4.3 (no
 coarser shapes, no cache), section 5.3 (each facet receives, not one card), the
@@ -428,3 +430,60 @@ The prototypes were checked like this. Repeat it for each package:
   off in the cylinders under a lamp. With SHD-3: identical in 7 of 14 scenes, the
   rest within what SHD-3 states. Do not compare the demo scenes this way: they
   have actors that move with the clock.
+
+## 8. What was implemented
+
+The app on the scenes of section 1, measured the same way (the machine is shared:
+repeated runs differ by up to a third):
+
+| Scene | Before | After | Of it shadows | Draw calls after |
+|---|---|---|---|---|
+| `tilemap_blocks` (shipped demo) | 42.1 ms | 3.3 ms | 39.5 -> 1.9 | 82 (162 before) |
+| 600 mixed blocks, no light that casts | 2.6 ms | 1.4 ms | none | 2 |
+| 600 mixed blocks, sun | 1,216 ms | 15 ms | 1,213 -> 12 | 546 |
+| 600 mixed blocks, lamp | 1,127 ms | 48 ms | 1,123 -> 46 | 642 |
+| 600 stairs, sun | 4,034 ms | 35 ms | 4,029 -> 31 | 718 |
+| 600 cylinders, sun | 5,716 ms | 35 ms | 5,710 -> 31 | 400 |
+
+`tilemap_blocks` on `sdl3_gpu` (lavapipe): shadows 39.6 -> 2.3 ms. In the benchmark
+500 cylinders under a sun need 591 draw calls instead of 4,873, 500 mixed
+blocks 487 instead of 1,127. A real GPU was still not measured.
+
+**Different from the findings above:**
+
+- **SHD-6** does not group by block. Each cell gets a level, one above the highest
+  level of the earlier cells it meets, and the pass draws level by level: all
+  erases, then all stamps (`draw_levels` in `src/imgui/shadow_pass.cpp`). It
+  needs to know nothing about blocks. **Cells that only touch count as meeting**: a
+  stamp includes the pixels on its receiver's edge, and leaving that out put
+  some 500 wrong pixels into two of the stress scenes. The quads are collected 8,192
+  at a time; more saves draws but is slower, as they leave the CPU caches.
+- **SHD-5** sorts instead of using `nth_element`, so that ties stay in order. The
+  faces left out are now those far from the middle of the view.
+- **GEO-2** stores 24 orders for each shape with several parts: 8 headings for square, wide and high cells.
+- **GEO-4** keeps the codes of the last normals in `block_painter`, not in
+  `block_face`.
+
+**Same picture:** the geometry hashes of 7 shapes in 4 views equal those of
+`9133b7b`. Of 19 stress scenes on `sdl3_gl`, 10 are identical and 7 differ within
+what SHD-3 states (up to 219 pixels, by at most 30 of 255). Stairs and cylinders
+under a sun differ in 1,667 and 1,087 pixels: they are over the caster limit, and
+SHD-5 brings back shadows that were missing. With
+`render.shadow_max_casters` raised above the need, both are identical too.
+
+**Not done:**
+
+- **SHD-4:** dense fields of stairs or round shapes, and of mixed blocks under a lamp,
+  still miss 60 fps here (30 to 50 ms). A hull
+  per convex part would about halve their stamps, but also needs the faces of today
+  as a fallback where a shadow fades or a part is behind the receiver. The merging of
+  receivers changes the look and needs the user's agreement, as does GEO-7.
+- **GEO-5:** after GEO-1 finding and sorting the walls of 500 mixed blocks takes
+  0.3 ms, so building them once would save little.
+- **GEO-6** and the follow-up of **GEO-3**: for games with very large maps or many domes.
+
+**Tests:** `src/imgui/tests/test_shadow_pass.cpp` counts pairs, strips and draws
+without a clock, and checks the limit and the order of cells that meet;
+`src/scene/tests/test_block_shape.cpp` and `test_block_draw.cpp` compare the stored
+order of parts, the short way of the draw order and `tile_reader` with the plain
+ways.

@@ -149,7 +149,11 @@ surface, not a flat decal**. It joins the floor shadow because both use the
 same rays.
 
 A caster quad is cut into a few **strips** along `z` (4-16) and projected
-strip corner by strip corner, which follows the soft length cap below.
+strip corner by strip corner, which follows the soft length cap below. One
+strip is exact, and used, where the projection moves points by an amount linear
+in their height and opacity is the same along it: always on a receiver, on the
+ground up to `M/2`, unless the shadow fades there or a part of the caster is
+behind the receiver.
 
 **Length cap and fade.** Ground shadow travel from the base is limited to the
 light's `"shadow_max_length"` M by a soft cap: identity up to `M/2`, then a
@@ -187,9 +191,12 @@ standing at the foot of a tree's shadow is shadowed exactly at the texels whose
 ray to the light crosses the tree card; a wall behind it carries the shadow
 at the wall's own height; floor behind the wall gets none.
 
-The order only matters between cells that overlap on screen, so the pass
-collects cells whose cards do not overlap and draws all their erases, then all
-their receiver stamps (spec/66 LGT-2): a few draws instead of two per cell.
+The order only matters between cells that overlap on screen. The pass gives each
+cell a level, one above the highest level of the earlier cells it overlaps, and
+draws level by level: all erases, then all receiver stamps
+(`spec/66_performance_and_cleanup_review/` LGT-2,
+`spec/72_block_shapes_performance/` SHD-6). The number of draws follows the
+longest chain of overlapping cells, not their count.
 Within the stamps the order is free (`max` blending). One draw holds up to 16
 textures (`render.batch_textures`): each quad names the slots of its caster and
 receiver, as sprites do (`src/imgui/shaders/texture_slots.glsl`).
@@ -428,10 +435,11 @@ and the pair count by `render.shadow_max_casters`.
 
 Most pairs cast nothing, so they are rejected before the caster is projected
 strip by strip. A grid per light holds, for each caster, the ground its
-shadow can cross a card's feet line on; a receiver looks only at the casters
-of the cells along its own line. For each of those, the direction and the four
-corners of the card shadow decide: behind the card, faded out, or outside the
-card. These tests are exact, so the mask is the same as without them.
+shadow can cross a card's feet line on, whichever way the caster faces; a
+receiver looks only at the casters of the cells its own line, which can also run
+in any direction, passes. For each of those, the direction and the four
+corners of the card (or block face) shadow decide: behind the card, faded out,
+or outside the card. These tests are exact, so the mask is the same as without them.
 
 ### 6.4 Mask per channel, half resolution
 
@@ -476,7 +484,10 @@ property stays future work (section 9).
   are processed: a bounding test of `B +/- (width, H, max length)` against the
   light's reach (`shadow_range` or the view rect) and the visible rect, using
   the layer quad tree; at most `render.shadow_max_casters` (default 256) per
-  light, nearest first, with one warning on overflow.
+  light, with one warning on overflow. A lamp keeps the nearest ones, a sun
+  those nearest the middle of the view (where its object stands means nothing).
+  Faces of blocks have their own limit, 16 times as high, and a block is kept
+  whole or not at all.
 - No self-shadowing: a caster never shadows its own card (3.3b skips `C == R`).
 - Shadow output is deterministic: lights and casters are processed in a
   fixed order (score then object id; draw order).
