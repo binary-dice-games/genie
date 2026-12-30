@@ -271,16 +271,39 @@ neighbours: only cell references are kept.
 **Risk:** the reader must not outlive an edit of the map; keep it local to one
 call.
 
-### GEO-2 (P2, S): `block_quads()` should not allocate
+### GEO-2 (P2, S): `block_quads()` should neither allocate nor sort
 
 **Where:** `tilemap_draw.cpp:891`. It returns a new vector per block, and for
 shapes with several parts builds a `std::set` per part (947) to find the part's
-middle: 51,689 allocations per frame for 500 stairs.
+middle, then sorts the parts by depth: 51,689 allocations per frame for 500 stairs.
 
-**Change:** an overload that fills a caller's vector, used by
-`block_painter::append()` and `add_map_casters()`. Store each part's middle in
-`block_shape` when the catalogue is built. (The patch uses a `thread_local` map
-instead, to stay small, and room for 16 parts; do not copy either.)
+Only stairs and the inner corner have several parts. The visible faces of one
+convex part never cover each other, so every other shape needs no order at all.
+
+**Change:**
+
+- An overload that fills a caller's vector, used by `block_painter::append()` and
+  `add_map_casters()`.
+- Store the order of the parts in `block_shape` when the catalogue is built: one
+  list per `view_heading`, so 8 (4 straight, and the 4 diagonals that Isometric
+  uses). The sort of today uses the heading alone, so Top, Side and 3D share a
+  list. `block_quads()` then only walks the list.
+- Work the lists out with the sort of today, ties included (`stable_sort`, 1e-3).
+
+**Cells that are not square:** the depth of a part uses the cell's width and
+height, and the lists would assume a square. This matters only for the inner
+corner in the two diagonals where its parts are equally deep: there the longer
+side of the cell decides. Stairs, straight headings and the other two diagonals
+never depend on it. Handle that case (a second list, or the sort of today when
+width and height differ).
+
+**Tests:** the stored order equals the order of today for every shape, turn, flip
+and heading, with square cells and with cells twice as wide and twice as high.
+`sink=hash` (section 7) must not change; add `shape=stairs,inner_corner` to the run.
+
+**Gain:** the prototype keeps the parts' middles and still sorts them. Stored
+orders are simpler, but little faster than that. (The patch uses a `thread_local`
+map, to stay small, and room for 16 parts; do not copy either.)
 
 ### GEO-3 (P2, S): the draw order of blocks alone is already known
 
@@ -298,6 +321,24 @@ long way over random maps.
 
 **Note:** 500 blocks with one object still take the long way; the app's scenes in
 section 1 have one.
+
+**Optional follow-up (P3, M): do not sort blocks in Isometric.** Not prototyped.
+In a diagonal heading the key of a solid is its diagonal row of cells, its level,
+floor before block, and its near edge. None of these depends on the camera, so
+the order is fixed for a map and a heading. Either walk the cells in that order in
+`expand_tilemap_cells()`, or keep the sorted list per map and heading, keyed by the
+chunks' revisions, and skip what is not in view.
+
+- Top, Side and 3D cannot keep a list: inside a row the key is the distance to the
+  camera's column, and from the side also to the eye's height. Their rows are
+  fixed, though, so they can be walked row by row, from both ends to the camera.
+- Sprites move, so they are still placed among the blocks every frame. That part of
+  `block_draw_order()` stays, and takes the fixed order as its input.
+- **Gain:** small. After the prototypes the whole sort phase takes 0.3 ms for 500
+  mixed blocks and 2.9 ms for 5,000, and only part of it is this sort. Do it only if
+  a profile of a large map shows it.
+- **Tests:** the walked or kept order equals the sorted one over random maps, for
+  each heading, with several levels and thin walls, before and after an edit.
 
 ### GEO-4 (P2, S): resolve textures and facing codes once per map
 
@@ -360,7 +401,7 @@ the figures in `PLAN.md` step 3.
 | 2 | SHD-5 | its test passes |
 | 3 | GEO-1 to GEO-4 | 500 mixed blocks take about 1.2 ms in the benchmark |
 | 4 | Measure again, on a real GPU too, then SHD-6, SHD-4, GEO-5 | decided from numbers |
-| 5 | GEO-6, GEO-7 if a game needs them; DOC-1 | |
+| 5 | GEO-6, GEO-7 and the follow-up of GEO-3 if a game needs them; DOC-1 | |
 
 Packages 1 to 3 are independent of each other. Take the patches as a guide, not
 as final code: remove `BLOCK_PROTO`, and fold the retry loop of SHD-3 into a small
