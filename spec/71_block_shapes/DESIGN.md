@@ -439,6 +439,15 @@ std::vector<std::array<vec2, 2>> block_guide_lines(const block_ref& block, tile_
   names (`"wedge"`; `"thin_wall"` takes its `sides`, a string such as `"south west"`,
   as methods have no lists of strings). MCP: `paint_blocks`,
   `list_block_shapes` and `export_block_guides`.
+- **MCP, detailing a block-out:** the user lays out blocks and an agent paints them.
+  `get_tilemap` (overview) and `get_tilemap_cells` (blocks with the tile of each slot)
+  read a map; `paint_block_faces` paints slots of existing blocks picked by area,
+  level, shape and color, since the color is how a user marks what a block is meant to
+  be. Equal cells are returned as rectangles: a level has thousands, and the answer
+  can be passed back as a `rect`. A slot nobody can see (`block_slots()`, the rule
+  drawing uses) is reported as `covered` and not painted. A separate tool from
+  `paint_tiles`, which paints cells whether or not they hold a block and so makes
+  thin walls.
 
 ## 9. Limits
 

@@ -36,7 +36,8 @@ guard). The server speaks the Streamable HTTP transport with JSON responses
 
 Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
-`get_undo_history`, `get_log`, `list_input_actions`.
+`get_undo_history`, `get_log`, `list_input_actions`, `get_tilemap`,
+`get_tilemap_cells`.
 
 Screenshots: `get_screenshot` returns a PNG of what the editor shows, so an
 agent can check its own work. `target` is `editor` (default: the whole window
@@ -113,7 +114,7 @@ the `info` object of `genie.project` and the guide file it names (`GUIDE.md`
 if none), which `get_project_context` returns to later conversations.
 
 `get_asset` loads the asset if nothing uses it yet; for a tileset it also
-lists the `groups` (id, name, terrain or stamp) and the `tiles` (id, name,
+lists the `groups` (id, name, terrain or stamp, a stamp's size) and the `tiles` (id, name,
 group) that `paint_tiles` takes. A tile's name is the image it shows.
 
 `get_object` returns `panel_open` for an object with a `UiPanelComponent`:
@@ -205,6 +206,27 @@ thin wall, `collision`) on `height` levels from `level`, or only changes colors
 (`recolor`) or removes blocks (`erase`); it needs no tileset. `list_block_shapes`
 (read only) names the shapes and the sides each shows, and `export_block_guides
 {size?}` writes their reference tiles into the project (not undoable).
+
+**Detailing a block-out.** Build a level from plain blocks, then ask the agent to
+paint it ("make the red blocks brick houses with doors and windows, the green ones
+grass"). It has four tools for that:
+
+| Tool | Use |
+|------|-----|
+| `get_tilemap {object, page?}` | Overview: per level the bounds, blocks by shape, painted and still unpainted faces; the block colors with hex, name and number of blocks |
+| `get_tilemap_cells {object, rect?, cells?, level?, height?, shape?, color?, unpainted?, limit?, offset?}` | The blocks and the tile on each side they show. Equal neighbours are one entry with a `rect`; `covered` names the sides hidden by other blocks |
+| `paint_block_faces {object, faces?, group \| tile \| erase, rect?, cells?, level?, height?, shape?, color?, unpainted?, covered?}` | Paints the sides (`top`, `sides`, `north`, `south`, `east`, `west`) of the blocks picked, without touching the blocks or painting hidden sides. A terrain `group` gets transitions on each flat surface |
+| `paint_tiles {face, level, ...}` | Single details: a door, a window, a stamp |
+
+For example, all walls of the blocks of color 3, then a row of windows on one of them:
+
+```json
+{"object": 12, "color": 3, "faces": ["sides"], "tile": "brick"}
+{"object": 12, "face": "south", "level": 1, "tile": "window", "cells": [[4, 9], [6, 9]]}
+```
+
+Say what the colors stand for, in the request or in the map's
+[Agent Info](agent_metadata.md), and use one color per material.
 
 Worlds ([worlds.md](worlds.md)): `get_world` (a world's scenes with their
 bounds on the map, neighbours and overlaps, the scenes not placed yet and all

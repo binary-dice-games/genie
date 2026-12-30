@@ -467,9 +467,15 @@ json get_asset(tool_context& tc, const json& a) {
   // A tileset's groups and tiles are nested data: list what paint_tiles needs.
   if (auto* tileset = dynamic_cast<tileset_asset*>(as.get())) {
     json groups = json::array();
-    for (const auto& g : tileset->definition().groups)
-      groups.push_back(
-          {{"id", g.id}, {"name", g.name}, {"kind", g.kind == tile_group_kind::Terrain ? "terrain" : "stamp"}});
+    for (const auto& g : tileset->definition().groups) {
+      const bool terrain = g.kind == tile_group_kind::Terrain;
+      json group = {{"id", g.id}, {"name", g.name}, {"kind", terrain ? "terrain" : "stamp"}};
+      if (!terrain)
+        group["size"] = g.size;
+      if (g.block_depth)
+        group["block_depth"] = g.block_depth;
+      groups.push_back(std::move(group));
+    }
     out["groups"] = std::move(groups);
     json tiles = json::array();
     for (const auto& t : tileset->definition().tiles) {

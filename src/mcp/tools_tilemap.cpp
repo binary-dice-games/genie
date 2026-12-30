@@ -1,8 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_tilemap.cpp
 /// @brief MCP tools `paint_tiles` (spec/30_tilemaps/DESIGN.md section 5.5),
-///        `paint_blocks`, `list_block_shapes` and `export_block_guides`
-///        (spec/71_block_shapes/DESIGN.md section 8).
+///        and the block tools `get_tilemap`, `get_tilemap_cells`,
+///        `paint_blocks`, `paint_block_faces`, `list_block_shapes` and
+///        `export_block_guides` (spec/71_block_shapes/DESIGN.md section 8).
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
@@ -16,12 +17,18 @@
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/sketch/sketch_palette.hpp"
 
 #include <algorithm>
+#include <array>
+#include <functional>
 #include <map>
-#include <tuple>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie::mcp {
@@ -90,16 +97,20 @@ int32_t tile_id(const tileset_asset& ts, const json& tile) {
   return ids.front();
 }
 
+/// @brief The view from which wall face @p face is seen.
+view_heading heading_facing(tile_face face) {
+  return face == tile_face::north ? view_heading::south
+      : face == tile_face::east   ? view_heading::west
+      : face == tile_face::west   ? view_heading::east
+                                  : view_heading::north;
+}
+
 /// @brief `paint_tiles` on a wall face: the exact 'tile', a terrain 'group''s
 ///        full tile, a stamp 'group' rising from 'level', a block stamp on
 ///        'level' whatever the face, or 'erase'; one undo step.
 json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, tilemap_component& map,
     const tileset_asset& ts, const std::vector<tile_coord>& cells, face_ref at, const std::string& page) {
-  // The view from which the face is seen.
-  const view_heading heading = at.face == tile_face::north ? view_heading::south
-      : at.face == tile_face::east                         ? view_heading::west
-      : at.face == tile_face::west                         ? view_heading::east
-                                                           : view_heading::north;
+  const view_heading heading = heading_facing(at.face);
   const bool erase = a.value("erase", false);
   const tile_group* group = !erase && a.contains("group") ? ts.group(a["group"].get<int32_t>()) : nullptr;
   std::vector<wall_write> writes;
@@ -213,37 +224,68 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   return {{"id", ref.object_id.id}, {"changed", changed}, {"unresolved", json::array()}};
 }
 
-json paint_tiles(tool_context& tc, const json& a) {
+/// @brief The tilemap a call names, and the page of it.
+struct map_target {
+  object_ref ref;
+  tilemap_component* map = nullptr;
+  std::string page;
+};
+
+map_target require_map(tool_context& tc, const json& a) {
   auto sc = resolve_scene(tc, a);
   if (!a.contains("object"))
     throw tool_error("invalid_argument", "'object' is required");
-  auto ref = parse_object_ref(tc, a["object"], sc);
-  object& obj = require_object(tc, ref);
-  auto* map = obj.component_as<tilemap_component>();
-  if (!map)
+  map_target out{parse_object_ref(tc, a["object"], sc), nullptr, {}};
+  out.map = require_object(tc, out.ref).component_as<tilemap_component>();
+  if (!out.map)
     throw tool_error("invalid_argument", "the object has no TilemapComponent");
-  if (!tc.ctx.asset_manager || map->tileset_path().empty())
-    throw tool_error("wrong_state", "the tilemap has no tileset");
-  auto ts = std::dynamic_pointer_cast<tileset_asset>(
-      tc.ctx.asset_manager->load_sync(map->tileset_path(), "TilesetAsset"_key));
-  if (!ts || ts->state() != "loaded"_key)
-    throw tool_error("not_found", "tileset '" + map->tileset_path() + "' could not be loaded");
-  map->resolved_tileset(*tc.ctx.asset_manager);
+  if (tc.ctx.asset_manager)
+    out.map->resolved_tileset(*tc.ctx.asset_manager);
+  out.page = a.value("page", out.map->active_page());
+  if (!out.map->has_page(out.page))
+    throw tool_error("not_found", "the tilemap has no page '" + out.page + "'");
+  return out;
+}
 
+/// @brief The loaded tileset of @p map; null if it has none, or a broken one.
+std::shared_ptr<tileset_asset> find_tileset(tool_context& tc, const tilemap_component& map) {
+  if (!tc.ctx.asset_manager || map.tileset_path().empty())
+    return nullptr;
+  auto ts = std::dynamic_pointer_cast<tileset_asset>(
+      tc.ctx.asset_manager->load_sync(map.tileset_path(), "TilesetAsset"_key));
+  return ts && ts->state() == "loaded"_key ? ts : nullptr;
+}
+
+std::shared_ptr<tileset_asset> require_tileset(tool_context& tc, const tilemap_component& map) {
+  if (!tc.ctx.asset_manager || map.tileset_path().empty())
+    throw tool_error("wrong_state", "the tilemap has no tileset");
+  auto ts = find_tileset(tc, map);
+  if (!ts)
+    throw tool_error("not_found", "tileset '" + map.tileset_path() + "' could not be loaded");
+  return ts;
+}
+
+/// @brief Makes a page active for an edit, then shows the former one again.
+class page_guard {
+ public:
+  page_guard(tilemap_component& map, const std::string& page) : map_(map), former_(map.page()) { map.set_page(page); }
+  ~page_guard() { map_.set_page(former_); }
+  page_guard(const page_guard&) = delete;
+  page_guard& operator=(const page_guard&) = delete;
+
+ private:
+  tilemap_component& map_;
+  std::string former_;
+};
+
+json paint_tiles(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  const object_ref& ref = target.ref;
+  tilemap_component* const map = target.map;
+  const std::string& page = target.page;
+  const auto ts = require_tileset(tc, *map);
   const std::vector<tile_coord> cells = parse_cells(a);
-  // Paint on the asked page, leaving the shown one as it was.
-  const std::string shown = map->page();
-  const std::string page = a.value("page", map->active_page());
-  if (!map->has_page(page))
-    throw tool_error("not_found", "the tilemap has no page '" + page + "'");
-  struct page_guard {
-    tilemap_component& map;
-    const std::string& former;
-    ~page_guard() {
-      map.set_page(former);
-    }
-  } restore{*map, shown};
-  map->set_page(page);
+  const page_guard restore{*map, page};
   // The other faces of a map's blocks (spec/53_view_directions), on a map
   // that takes them (spec/57_one_tilemap_model/DESIGN.md section 3.1).
   const std::string face_name = a.value("face", std::string{a.contains("depth") ? "south" : "floor"});
@@ -349,20 +391,12 @@ block_ref parse_block(const json& a) {
 }
 
 json paint_blocks(tool_context& tc, const json& a) {
-  auto sc = resolve_scene(tc, a);
-  if (!a.contains("object"))
-    throw tool_error("invalid_argument", "'object' is required");
-  const auto ref = parse_object_ref(tc, a["object"], sc);
-  auto* map = require_object(tc, ref).component_as<tilemap_component>();
-  if (!map)
-    throw tool_error("invalid_argument", "the object has no TilemapComponent");
-  if (tc.ctx.asset_manager)
-    map->resolved_tileset(*tc.ctx.asset_manager);
+  const map_target target = require_map(tc, a);
+  const object_ref& ref = target.ref;
+  tilemap_component* const map = target.map;
+  const std::string& page = target.page;
   if (!map->takes_structure())
     throw tool_error("wrong_state", "this map takes no blocks (subdivided, or a tile sprite)");
-  const std::string page = a.value("page", map->active_page());
-  if (!map->has_page(page))
-    throw tool_error("not_found", "the tilemap has no page '" + page + "'");
   const bool erase = a.value("erase", false), recolor = a.value("recolor", false);
   const block_ref block = erase ? block_ref{} : parse_block(a);
   const std::vector<tile_coord> cells = parse_cells(a);
@@ -370,15 +404,7 @@ json paint_blocks(tool_context& tc, const json& a) {
   if (height < 1 || height > 256 || cells.size() * static_cast<size_t>(height) > 1u << 20)
     throw tool_error("invalid_argument", "'height' must be 1..256, and the volume at most 1048576 blocks");
 
-  // Written on the asked page, leaving the shown one as it was.
-  struct page_guard {
-    tilemap_component& map;
-    std::string former;
-    ~page_guard() {
-      map.set_page(former);
-    }
-  } restore{*map, map->page()};
-  map->set_page(page);
+  const page_guard restore{*map, page};
   surface_tiles old;
   for (int32_t z = level; z < level + height; ++z)
     for (const tile_coord c : cells) {
@@ -399,6 +425,435 @@ json paint_blocks(tool_context& tc, const json& a) {
   if (!changed)
     throw tool_error("wrong_state", "the layer is locked; unlock it first");
   return {{"id", ref.object_id.id}, {"changed", *changed}};
+}
+
+/// @brief The name tools use for block side @p side: its top is `floor`.
+const char* side_name(tile_face side) {
+  return side == tile_face::floor ? "top" : tile_face_name(side);
+}
+
+/// @brief The cells and blocks a call is about: `rect` or `cells`, `level` with
+///        `height`, `shape` and `color`, each optional.
+struct block_filter {
+  std::optional<std::array<int32_t, 4>> rect;
+  std::optional<std::set<std::pair<int32_t, int32_t>>> cells;
+  std::optional<std::pair<int32_t, int32_t>> levels; ///< First and last.
+  std::optional<uint16_t> shape;
+  std::optional<int> color;
+
+  explicit block_filter(const json& a) {
+    if (a.contains("rect")) {
+      const json& r = a["rect"];
+      if (!r.is_array() || r.size() != 4)
+        throw tool_error("invalid_argument", "'rect' must be [x0, y0, x1, y1]");
+      const int32_t x0 = r[0], y0 = r[1], x1 = r[2], y1 = r[3];
+      rect = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
+    } else if (a.contains("cells")) {
+      cells.emplace();
+      for (const tile_coord c : parse_cells(a))
+        cells->insert({c.x, c.y});
+    }
+    const int32_t height = a.value("height", 1);
+    if (height < 1 || height > 256)
+      throw tool_error("invalid_argument", "'height' must be 1..256");
+    if (a.contains("level"))
+      levels = {a["level"].get<int32_t>(), a["level"].get<int32_t>() + height - 1};
+    else if (a.contains("height"))
+      throw tool_error("invalid_argument", "'height' needs a 'level' to start from");
+    if (a.contains("shape")) {
+      shape = parse_block_shape(a["shape"].get<std::string>());
+      if (!shape)
+        throw tool_error("invalid_argument", "there is no block shape '" + a["shape"].get<std::string>() + "'",
+            "see list_block_shapes");
+    }
+    if (a.contains("color"))
+      color = a["color"].get<int>();
+  }
+
+  bool has_level(int32_t level) const { return !levels || (level >= levels->first && level <= levels->second); }
+  bool has_cell(tile_coord c) const {
+    return rect ? c.x >= (*rect)[0] && c.y >= (*rect)[1] && c.x <= (*rect)[2] && c.y <= (*rect)[3]
+                : !cells || cells->count({c.x, c.y});
+  }
+  bool picks_blocks() const { return shape || color; }
+  bool has_block(const block_ref& b) const {
+    return (!shape || (b.thin() ? *shape == 0 : b.shape == *shape)) && (!color || b.color == *color);
+  }
+};
+
+/// @brief What a cell holds on one level.
+struct cell_content {
+  tile_coord cell;
+  int32_t level = 0;
+  std::optional<block_ref> block;
+  std::vector<block_slot> slots; ///< Of the block.
+  int32_t floor = 0;             ///< The floor tile that is not the top of the block below.
+
+  bool unpainted() const {
+    return std::any_of(slots.begin(), slots.end(), [](const block_slot& s) { return !s.tile && !s.covered; });
+  }
+};
+
+/// @brief Visits what page @p page holds within @p filter: levels from the lowest,
+///        cells row by row.
+void for_each_content(const tilemap_component& map, const std::string& page, const block_filter& filter,
+    const std::function<void(const cell_content&)>& fn) {
+  // Chunk rows first, so that whole rows of cells can be visited in order.
+  std::map<int32_t, std::map<int32_t, std::set<int32_t>>> chunks; // level, cy, cx
+  for (const face_ref& at : map.filled(page))
+    if (filter.has_level(at.level))
+      for (const tile_coord c : map.chunk_coords(page, at))
+        chunks[at.level][c.y].insert(c.x);
+  for (const auto& [level, rows] : chunks)
+    for (const auto& [cy, columns] : rows)
+      for (int32_t y = cy * kTileChunkSize; y < (cy + 1) * kTileChunkSize; ++y)
+        for (const int32_t cx : columns)
+          for (int32_t x = cx * kTileChunkSize; x < (cx + 1) * kTileChunkSize; ++x) {
+            cell_content out{{x, y}, level, std::nullopt, {}, 0};
+            if (!filter.has_cell(out.cell))
+              continue;
+            if (has_block(map, out.cell, level, page)) {
+              out.block = shown_block(map, out.cell, level, page);
+              out.slots = block_slots(map, out.cell, level, page);
+            }
+            if (filter.picks_blocks() && !(out.block && filter.has_block(*out.block)))
+              continue;
+            out.floor = map.get_tile(out.cell, page, {tile_face::floor, level}) & kTileIdMask;
+            if (out.floor)
+              for (const block_slot& s : block_slots(map, out.cell, level - 1, page))
+                if (s.at == face_ref{tile_face::floor, level})
+                  out.floor = 0;
+            if (out.block || out.floor)
+              fn(out);
+          }
+}
+
+/// @brief The word a person would use for block color @p c, by its hue.
+const char* block_color_name(const color3& c) {
+  const float high = std::max({c.r, c.g, c.b}), chroma = high - std::min({c.r, c.g, c.b});
+  const float saturation = high > 0.0f ? chroma / high : 0.0f;
+  if (saturation < 0.2f)
+    return high > 0.9f ? "white" : high < 0.15f ? "black" : "gray";
+  float hue = high == c.r ? (c.g - c.b) / chroma
+      : high == c.g       ? (c.b - c.r) / chroma + 2.0f
+                          : (c.r - c.g) / chroma + 4.0f;
+  hue = hue * 60.0f + (hue < 0.0f ? 360.0f : 0.0f);
+  if (hue >= 15.0f && hue < 50.0f && (high < 0.65f || saturation < 0.6f))
+    return high < 0.65f ? "brown" : "tan";
+  constexpr std::pair<float, const char*> kNames[] = {{15.0f, "red"}, {45.0f, "orange"}, {70.0f, "yellow"},
+      {165.0f, "green"}, {195.0f, "teal"}, {260.0f, "blue"}, {300.0f, "purple"}, {345.0f, "pink"}};
+  for (const auto& [end, name] : kNames)
+    if (hue < end)
+      return name;
+  return "red";
+}
+
+json get_tilemap(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  const object_ref& ref = target.ref;
+  tilemap_component* const map = target.map;
+  const std::string& page = target.page;
+  const auto ts = find_tileset(tc, *map);
+  struct level_info {
+    std::array<int32_t, 4> bounds{};
+    int64_t blocks = 0, floors = 0, unpainted = 0;
+    std::map<std::string, int64_t> shapes, tiles;
+  };
+  std::map<int32_t, level_info> levels;
+  std::map<int, int64_t> colors;
+  for_each_content(*map, page, block_filter{json::object()}, [&](const cell_content& c) {
+    auto [it, first] = levels.try_emplace(c.level);
+    level_info& l = it->second;
+    if (first)
+      l.bounds = {c.cell.x, c.cell.y, c.cell.x, c.cell.y};
+    l.bounds = {std::min(l.bounds[0], c.cell.x), std::min(l.bounds[1], c.cell.y), std::max(l.bounds[2], c.cell.x),
+        std::max(l.bounds[3], c.cell.y)};
+    l.floors += c.floor != 0;
+    if (!c.block)
+      return;
+    ++l.blocks;
+    ++l.shapes[block_shape_name(c.block->shape)];
+    ++colors[c.block->color];
+    for (const block_slot& s : c.slots) {
+      if (s.tile)
+        ++l.tiles[side_name(s.side)];
+      else if (!s.covered)
+        ++l.unpainted;
+    }
+  });
+  json level_list = json::array();
+  for (const auto& [level, l] : levels)
+    level_list.push_back({{"level", level}, {"bounds", l.bounds}, {"blocks", l.blocks}, {"shapes", l.shapes},
+        {"painted_faces", l.tiles}, {"unpainted_faces", l.unpainted}, {"floor_tiles", l.floors}});
+  json color_list = json::array();
+  const std::vector<color3> palette = map->block_colors();
+  if (colors.count(0))
+    color_list.push_back({{"color", 0}, {"blocks", colors[0]}});
+  for (size_t i = 0; i < palette.size(); ++i) {
+    const color4 c{palette[i].r, palette[i].g, palette[i].b, 1.0f};
+    const int index = static_cast<int>(i) + 1;
+    color_list.push_back({{"color", index}, {"hex", sketch_color_hex(c)}, {"name", block_color_name(palette[i])},
+        {"blocks", colors.count(index) ? colors[index] : 0}});
+  }
+  const vec2 cell = map->cell_size(ts.get());
+  return {{"id", ref.object_id.id}, {"tileset", map->tileset_path()}, {"tileset_loaded", ts != nullptr},
+      {"cell_size", {cell.x, cell.y}}, {"takes_blocks", map->takes_structure(ts.get())}, {"page", page},
+      {"pages", map->page_names()}, {"levels", std::move(level_list)}, {"block_colors", std::move(color_list)}};
+}
+
+json get_tilemap_cells(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  const object_ref& ref = target.ref;
+  tilemap_component* const map = target.map;
+  const std::string& page = target.page;
+  const block_filter filter{a};
+  const bool unpainted = a.value("unpainted", false);
+  const int64_t limit = a.value("limit", int64_t{200}), offset = a.value("offset", int64_t{0});
+  if (limit < 1 || limit > 2000 || offset < 0)
+    throw tool_error("invalid_argument", "'limit' must be 1..2000 and 'offset' not negative");
+
+  // Cells that hold the same, by (level, y, x).
+  std::vector<json> contents;
+  std::map<std::string, size_t> known;
+  std::map<std::tuple<int32_t, int32_t, int32_t>, size_t> cells;
+  for_each_content(*map, page, filter, [&](const cell_content& c) {
+    if (unpainted && !c.unpainted())
+      return;
+    json entry = json::object();
+    if (c.block) {
+      entry["shape"] = block_shape_name(c.block->shape);
+      entry["color"] = c.block->color;
+      if (c.block->turns)
+        entry["turns"] = c.block->turns;
+      if (c.block->flipped)
+        entry["flipped"] = true;
+      if (c.block->collision != block_collision::standard)
+        entry["collision"] = block_collision_name(c.block->collision);
+      json tiles = json::object(), covered = json::array();
+      for (const block_slot& s : c.slots) {
+        tiles[side_name(s.side)] = s.tile;
+        if (s.covered)
+          covered.push_back(side_name(s.side));
+      }
+      entry["tiles"] = std::move(tiles);
+      if (!covered.empty())
+        entry["covered"] = std::move(covered);
+    }
+    if (c.floor)
+      entry["floor"] = c.floor;
+    const auto [it, added] = known.try_emplace(entry.dump(), contents.size());
+    if (added)
+      contents.push_back(std::move(entry));
+    cells[{c.level, c.cell.y, c.cell.x}] = it->second;
+  });
+
+  // Each rectangle grows to the right, then down, over equal cells.
+  const auto same = [&](int32_t level, int32_t x, int32_t y, size_t what) {
+    const auto it = cells.find({level, y, x});
+    return it != cells.end() && it->second == what;
+  };
+  json entries = json::array();
+  std::set<int32_t> used;
+  int64_t total = 0;
+  while (!cells.empty()) {
+    const size_t what = cells.begin()->second;
+    const int32_t level = std::get<0>(cells.begin()->first);
+    const int32_t y0 = std::get<1>(cells.begin()->first), x0 = std::get<2>(cells.begin()->first);
+    int32_t x1 = x0, y1 = y0;
+    while (same(level, x1 + 1, y0, what))
+      ++x1;
+    const auto row = [&](int32_t y) {
+      for (int32_t x = x0; x <= x1; ++x)
+        if (!same(level, x, y, what))
+          return false;
+      return true;
+    };
+    while (row(y1 + 1))
+      ++y1;
+    for (int32_t y = y0; y <= y1; ++y)
+      for (int32_t x = x0; x <= x1; ++x)
+        cells.erase({level, y, x});
+    if (total >= offset && total < offset + limit) {
+      json entry = contents[what];
+      entry["rect"] = {x0, y0, x1, y1};
+      entry["level"] = level;
+      if (entry.contains("floor"))
+        used.insert(entry["floor"].get<int32_t>());
+      if (entry.contains("tiles"))
+        for (const json& id : entry["tiles"])
+          used.insert(id.get<int32_t>());
+      entries.push_back(std::move(entry));
+    }
+    ++total;
+  }
+  json names = json::object();
+  if (const auto ts = find_tileset(tc, *map))
+    for (const int32_t id : used)
+      if (const tile_def* t = ts->tile(id)) {
+        json tile = {{"name", t->image.empty() ? t->animation : t->image}};
+        if (t->group)
+          tile["group"] = t->group;
+        names[std::to_string(id)] = std::move(tile);
+      }
+  json out = {{"id", ref.object_id.id}, {"page", page}, {"cells", std::move(entries)}, {"tile_names", std::move(names)},
+      {"total", total}};
+  if (offset + limit < total)
+    out["next_offset"] = offset + limit;
+  return out;
+}
+
+/// @brief The block sides 'faces' names, as `tile_face` bits.
+unsigned parse_block_sides(const json& a) {
+  const auto bit = [](tile_face side) { return 1u << static_cast<int>(side); };
+  const unsigned sides =
+      bit(tile_face::south) | bit(tile_face::west) | bit(tile_face::north) | bit(tile_face::east);
+  unsigned out = 0;
+  for (const json& name : a.value("faces", json::array({"top", "sides"}))) {
+    const std::string face = name.is_string() ? name.get<std::string>() : "";
+    const auto side = parse_tile_face(face);
+    if (face == "sides")
+      out |= sides;
+    else if (face == "top")
+      out |= bit(tile_face::floor);
+    else if (side && block_side_bit(*side))
+      out |= bit(*side);
+    else
+      throw tool_error("invalid_argument", "'faces' takes top, sides, north, south, east and west");
+  }
+  return out;
+}
+
+/// @brief Paints terrain @p group on @p faces, all on one plane of the map,
+///        with transitions between them. A face the terrain has no exact tile
+///        for is added to @p unresolved.
+void paint_faces_terrain(const tilemap_component& map, const tileset_asset& ts, const std::vector<wall_write>& faces,
+    int32_t group, std::vector<wall_write>& writes, json& unresolved) {
+  // Plane coordinates: the column to the right and the row up, as seen from
+  // outside the blocks.
+  const wall_write& first = faces.front();
+  const bool top = first.at.face == tile_face::floor;
+  const tile_coord step = wall_run_step(heading_facing(first.at.face));
+  const auto to_plane = [&](const wall_write& w) {
+    return top ? tile_coord{w.cell.x, -w.cell.y}
+               : tile_coord{w.cell.x * step.x + w.cell.y * step.y, w.at.level};
+  };
+  const auto face_of = [&](tile_coord p) -> std::pair<tile_coord, face_ref> {
+    if (top)
+      return {{p.x, -p.y}, first.at};
+    return {{step.x ? p.x * step.x : first.cell.x, step.y ? p.x * step.y : first.cell.y}, {first.at.face, p.y}};
+  };
+  std::vector<tile_coord> cells;
+  tile_coord lo = to_plane(first), hi = lo;
+  for (const wall_write& w : faces) {
+    const tile_coord p = cells.emplace_back(to_plane(w));
+    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+  }
+  if ((int64_t{hi.x} - lo.x + 1) * (int64_t{hi.y} - lo.y + 1) > int64_t{1} << 21)
+    throw tool_error("invalid_argument", "the blocks are too far apart for one terrain", "give a smaller 'rect'");
+  const paint_result painted = paint_plane_terrain(map, ts, cells, group, map.seed(), face_of);
+  for (size_t i = 0; i < painted.cells.size(); ++i) {
+    const auto [cell, at] = face_of(painted.cells[i]);
+    writes.push_back({cell, at, painted.ids[i]});
+  }
+  for (const tile_coord p : painted.unresolved) {
+    const auto [cell, at] = face_of(p);
+    unresolved.push_back(
+        {{"cell", {cell.x, cell.y}}, {"level", at.level - (top ? 1 : 0)}, {"face", side_name(at.face)}});
+  }
+}
+
+json paint_block_faces(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  const object_ref& ref = target.ref;
+  tilemap_component* const map = target.map;
+  const std::string& page = target.page;
+  const block_filter filter{a};
+  const unsigned sides = parse_block_sides(a);
+  const bool erase = a.value("erase", false), unpainted = a.value("unpainted", false),
+             covered = a.value("covered", false);
+  if (erase + a.contains("tile") + a.contains("group") != 1)
+    throw tool_error("invalid_argument", "give one of 'group', 'tile' or 'erase'");
+  const auto ts = erase ? nullptr : require_tileset(tc, *map);
+  int32_t id = 0;
+  if (!erase && a.contains("tile"))
+    id = tile_id(*ts, a["tile"]);
+  const tile_group* terrain = nullptr;
+  if (!erase && a.contains("group")) {
+    terrain = ts->group(a["group"].get<int32_t>());
+    if (!terrain)
+      throw tool_error("not_found", "the tileset has no group " + a["group"].dump(),
+          "list the tileset's groups with get_asset");
+    if (terrain->kind != tile_group_kind::Terrain)
+      throw tool_error("invalid_argument", "'group' must be a terrain", "place a stamp with paint_tiles");
+  }
+
+  const page_guard restore{*map, page};
+  std::vector<wall_write> writes;
+  // Faces of one plane, by (face, level or depth): transitions join them.
+  std::map<std::pair<tile_face, int32_t>, std::vector<wall_write>> planes;
+  size_t faces = 0;
+  for_each_content(*map, page, filter, [&](const cell_content& c) {
+    for (const block_slot& s : c.slots) {
+      if (!(sides & (1u << static_cast<int>(s.side))) || (s.covered && !covered) || (s.tile && unpainted))
+        continue;
+      // A tile there would replace the ramp standing on the block.
+      if (s.at.face == tile_face::floor && is_ramp(map->ramp_at(c.cell, s.at.level)))
+        continue;
+      ++faces;
+      const wall_write w{c.cell, s.at, id};
+      if (!terrain) {
+        // A ramp without a tile keeps its slope, and so its block.
+        writes.push_back({c.cell, s.at, erase && is_ramp(s.at.face) ? kSolidRampTile : id});
+      } else if (is_ramp(s.at.face)) {
+        const std::vector<int32_t> full(kTileVertices, terrain->id);
+        writes.push_back({c.cell, s.at, pick_weighted(ts->candidates(full), c.cell, map->seed())});
+      } else {
+        const bool along_x = s.side == tile_face::south || s.side == tile_face::north;
+        planes[{s.at.face, s.side == tile_face::floor ? s.at.level : along_x ? c.cell.y : c.cell.x}].push_back(w);
+      }
+    }
+  });
+  json unresolved = json::array();
+  for (const auto& [plane, list] : planes)
+    paint_faces_terrain(*map, *ts, list, terrain->id, writes, unresolved);
+
+  surface_tiles old;
+  size_t changed = 0;
+  std::map<std::pair<int32_t, tile_face>, std::pair<std::vector<tile_coord>, std::vector<int32_t>>> surfaces;
+  for (const wall_write& w : writes) {
+    const int32_t before = map->get_tile(w.cell, std::nullopt, w.at);
+    // No tile fits: leave what is there.
+    if (before == w.value || (terrain && !w.value))
+      continue;
+    old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y}, before);
+    auto& [cells, ids] = surfaces[{w.at.level, w.at.face}];
+    cells.push_back(w.cell);
+    ids.push_back(w.value);
+    ++changed;
+  }
+  for (const auto& [at, tiles] : surfaces)
+    map->set_tiles(tiles.first, tiles.second, std::nullopt, {at.second, at.first});
+  if (!commit_surface_writes(tc.ctx, ref, page, old))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
+  return {{"id", ref.object_id.id}, {"faces", faces}, {"changed", changed}, {"unresolved", std::move(unresolved)}};
+}
+
+/// @brief The arguments of `block_filter`, for a tool's schema.
+json filter_props() {
+  return {
+      {"scene", {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}}},
+      {"object", kObjectAddr},
+      {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}},
+           {"description", "Only cells in [x0, y0, x1, y1] (inclusive); default the whole map."}}},
+      {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+           {"description", "Only these cells, [[x, y], ...]."}}},
+      {"level", {{"type", "integer"}, {"description", "Only this block level, 0 = on the ground; default all."}}},
+      {"height", {{"type", "integer"}, {"description", "Levels from 'level' up, default 1."}}},
+      {"shape", {{"type", "string"}, {"description", "Only blocks of this shape (list_block_shapes)."}}},
+      {"color", {{"type", "integer"}, {"description", "Only blocks of this color (get_tilemap lists them)."}}},
+      {"page", {{"type", "string"}, {"description", "Page of the map; default the shown one."}}},
+  };
 }
 
 json list_block_shapes(tool_context&, const json&) {
@@ -462,6 +917,67 @@ void register_block_tools(tool_registry& reg) {
   d.default_label = "Paint blocks";
   d.fn = paint_blocks;
   reg.add(std::move(d));
+
+  tool_def summary;
+  summary.name = "get_tilemap";
+  summary.description =
+      "What a tilemap (an object with a TilemapComponent) holds: its tileset, cell size and pages, and per level the "
+      "bounds [x0, y0, x1, y1], the blocks by shape, the painted faces by side and how many visible faces are still "
+      "unpainted; and the block colors with hex, name and number of blocks. Read it before painting; "
+      "get_tilemap_cells gives the cells. +x is east, +y south, levels go up.";
+  json page_props = filter_props();
+  summary.input_schema = obj_schema(
+      {{"scene", page_props["scene"]}, {"object", kObjectAddr}, {"page", page_props["page"]}}, {"object"});
+  summary.kind = tool_kind::query;
+  summary.fn = get_tilemap;
+  reg.add(std::move(summary));
+
+  tool_def query;
+  query.name = "get_tilemap_cells";
+  query.description =
+      "The blocks and tiles of a tilemap, or of a part of it. Equal neighbouring cells are one entry: 'rect' "
+      "[x0, y0, x1, y1] (inclusive) on 'level', the block's shape and color (turns, flipped and collision only when "
+      "not the default), 'tiles', the tile id on each side the block shows (0: unpainted, its color shows), and "
+      "'covered', the sides nobody sees because a block stands against them. 'floor' is a floor tile that is not the "
+      "top of a block. 'tile_names' names the ids. Long results are cut at 'limit': go on from 'next_offset'.";
+  json query_props = filter_props();
+  query_props["unpainted"] = {
+      {"type", "boolean"}, {"description", "Only blocks with a visible side that has no tile."}};
+  query_props["limit"] = {{"type", "integer"}, {"description", "Entries to return, 1..2000, default 200."}};
+  query_props["offset"] = {{"type", "integer"}, {"description", "Entries to skip."}};
+  query.input_schema = obj_schema(std::move(query_props), {"object"});
+  query.kind = tool_kind::query;
+  query.fn = get_tilemap_cells;
+  reg.add(std::move(query));
+
+  tool_def faces;
+  faces.name = "paint_block_faces";
+  faces.description =
+      "Paint tiles on the blocks a tilemap already has, picked by area, level, shape and color: a terrain 'group' "
+      "(random variants, transitions on each flat surface), one 'tile' by id or name, or 'erase' to show the "
+      "blocks' colors again. Only existing blocks are painted, on the sides their shape shows, and sides covered by "
+      "other blocks are skipped. Example: {\"color\": 3, \"faces\": [\"sides\"], \"tile\": \"brick\"}. The blocks "
+      "stay as they are. For single details on top (doors, windows, stamps) use paint_tiles with 'face' and "
+      "'level'. Returns the faces picked, the faces changed and those without an exact transition tile. One undo step.";
+  json face_props = filter_props();
+  face_props["faces"] = {{"type", "array"},
+      {"items", {{"type", "string"}, {"enum", json::array({"top", "sides", "north", "south", "east", "west"})}}},
+      {"description", "Sides to paint; default [\"top\", \"sides\"]."}};
+  face_props["group"] = {{"type", "integer"}, {"description", "Terrain group id of the tileset."}};
+  face_props["tile"] = {
+      {"type", json::array({"integer", "string"})}, {"description", "One exact tile, by id or by name."}};
+  face_props["erase"] = {{"type", "boolean"}};
+  face_props["unpainted"] = {
+      {"type", "boolean"}, {"description", "Only sides without a tile: keeps what is painted."}};
+  face_props["covered"] = {{"type", "boolean"}, {"description", "Also the sides hidden by other blocks."}};
+  face_props["label"] = {{"type", "string"}, {"description", "Text shown as the undo entry (\"AI: <label>\")."}};
+  face_props["expected_revision"] = {
+      {"type", "integer"}, {"description", "Fail with stale_state if the scene changed since this revision."}};
+  faces.input_schema = obj_schema(std::move(face_props), {"object"});
+  faces.kind = tool_kind::edit;
+  faces.default_label = "Paint block faces";
+  faces.fn = paint_block_faces;
+  reg.add(std::move(faces));
 
   tool_def list;
   list.name = "list_block_shapes";
