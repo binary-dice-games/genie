@@ -163,6 +163,7 @@ struct form {
   part_list parts;
   outline foot = square();
   float radius = 0.0f;
+  bool walkable = true; ///< Whether a surface that shows the top can be stood on.
 };
 
 form solid(face_list faces, outline foot = square(), float radius = 0.0f) {
@@ -342,13 +343,21 @@ form rounded_edge() {
   return extruded(profile);
 }
 
+/// Its flatter cap shows the top's tile from straight above: sides reaching the
+/// middle would squeeze theirs into a star.
 form dome() {
+  constexpr int kSegments = 16;
   std::vector<vec2> profile;
-  for (int i = 0; i <= 3; ++i) {
+  for (int i = 0; i < 3; ++i) {
     const float a = kPi / 6.0f * static_cast<float>(i);
-    profile.push_back({i == 3 ? 0.0f : 0.5f * std::cos(a), 0.5f * std::sin(a)});
+    profile.push_back({0.5f * std::cos(a), 0.5f * std::sin(a)});
   }
-  return turned_solid(profile);
+  form out = turned_solid(profile);
+  const std::vector<vec3> rim = at_height(circle(profile.back().x, kSegments), profile.back().y);
+  for (size_t i = 0; i < rim.size(); ++i)
+    out.parts[0].push_back(triangle(tile_face::floor, {0.5f, 0.5f, 0.5f}, rim[i], rim[(i + 1) % rim.size()]));
+  out.walkable = false; // its edge is low, and nobody should climb it from there
+  return out;
 }
 
 /// The front of an upright surface through the middle of the cell.
@@ -541,8 +550,14 @@ block_shape finished(const block_shape_info& info, form made, int turns, bool fl
     face_list& out = s.parts.emplace_back();
     for (const block_face& f : part)
       out.push_back(turned(flip ? flipped(f) : f, turns));
+    if (s.radius > 0.0f) // a round top has no uphill: its tile keeps to the map
+      for (block_face& f : out)
+        if (f.side == tile_face::floor)
+          for (size_t i = 0; i < 4; ++i)
+            f.uv[i] = planar_block_uv(tile_face::floor, f.p[i]);
   }
   measure(s);
+  s.walkable = s.walkable && (made.walkable || flip);
   s.flipped = flip;
   s.flat = std::string_view{info.group} == "Flat";
   s.faces_view = s.flat && s.radius > 0.0f;

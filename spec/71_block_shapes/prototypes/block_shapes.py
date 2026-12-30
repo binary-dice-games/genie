@@ -160,6 +160,17 @@ def barrel(segments=8):
     return Shape([faces], SQUARE, 0.5, lambda x, y: math.sqrt(max(0, 0.25 - (y - 0.5) ** 2)))
 
 
+def dome(segments=16):
+    """Half a ball. Its flatter cap shows the top's tile from straight above: sides
+    reaching the middle would squeeze theirs into a star."""
+    arc = [(0.5 * math.cos(a), 0.5 * math.sin(a)) for a in (0, math.pi / 6, math.pi / 3)]
+    rim = [(x, y, arc[-1][1]) for x, y in ring((0.5, 0.5), arc[-1][0], 0, 2 * math.pi, segments)]
+    tip = (0.5, 0.5, 0.5)
+    cap = [Face("top", [tip, tip, b, a]) for a, b in zip(rim, rim[1:])]
+    return Shape([lathe(arc, segments) + cap], ring((0.5, 0.5), 0.5, 0, 2 * math.pi, segments)[:-1], 0.5,
+                 lambda x, y: math.sqrt(max(0, .25 - (x - .5) ** 2 - (y - .5) ** 2)))
+
+
 def extruded(profile):
     """A convex outline in (y, z), listed from the south over the top to the north,
     drawn out from west to east. Steep faces show a side, the others the top."""
@@ -310,9 +321,7 @@ CATALOGUE = {
     "pole": lambda: cylinder(0.125, segments=8, crop=0.25),
     "cone": lambda: Shape([lathe([(0.5, 0), (0, 1)], 16)], circle(0.5), 1,
                           lambda x, y: max(0, 1 - 2 * math.hypot(x - .5, y - .5))),
-    "dome": lambda: Shape([lathe([(0.5 * math.cos(a), 0.5 * math.sin(a)) for a in
-                                  (0, math.pi / 6, math.pi / 3, math.pi / 2)], 16)], circle(0.5), 0.5,
-                          lambda x, y: math.sqrt(max(0, .25 - (x - .5) ** 2 - (y - .5) ** 2))),
+    "dome": dome,
     "barrel": barrel,
     "rounded_edge": rounded_edge,
 }
