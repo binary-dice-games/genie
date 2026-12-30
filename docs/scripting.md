@@ -128,6 +128,7 @@ All callbacks are optional; define only the ones you need.
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
 | `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
+| `on_contact(contact)` | The same beginning as `on_collide`, with details: `contact['other']`, `['speed']` (how fast the two approached, world units per second: the volume of a hit), `['point']` (`vec2`) and `['normal']` (`vec2`, unit length, out of the other object). |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
 | `on_falling()` | A FloorAgentComponent walked off a ledge and starts falling under the scene's gravity ([tilemaps.md](tilemaps.md)). |
 | `on_landed(height)` | It reached the floor below, having fallen `height` world units (fall damage, landing effects). |

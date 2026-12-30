@@ -1358,21 +1358,58 @@ void publish_contact_events(world_state& state, event_manager* events) {
   if (!events)
     return;
 
-  auto send_pair = [&](key_t channel, b2ShapeId shape_a, b2ShapeId shape_b) {
+  /// How two shapes met: `normal` points from the first to the second.
+  struct impact {
+    vec2 point, normal;
+    float speed = 0.0f;
+  };
+  auto send_pair = [&](key_t channel, b2ShapeId shape_a, b2ShapeId shape_b, const impact* hit = nullptr) {
     // An end event may name a shape destroyed since (a repainted tile).
     if (!b2Shape_IsValid(shape_a) || !b2Shape_IsValid(shape_b))
       return;
     key_t id_a = unpack_id(b2Body_GetUserData(b2Shape_GetBody(shape_a)));
     key_t id_b = unpack_id(b2Body_GetUserData(b2Shape_GetBody(shape_b)));
-    events->send(channel, id_a, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_b}}}});
-    events->send(channel, id_b, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_a}}}});
+    const auto send = [&](key_t self, key_t other, float side) {
+      dynamic_ptr params{key_t{0U}, {{"other_id"_key, field{other}}}};
+      if (hit) {
+        (*params)["speed"_key] = hit->speed;
+        (*params)["point"_key] = std::vector<float>{hit->point.x, hit->point.y};
+        (*params)["normal"_key] = std::vector<float>{side * hit->normal.x, side * hit->normal.y};
+      }
+      events->send(channel, self, std::move(params));
+    };
+    send(id_a, id_b, -1.0f);
+    send(id_b, id_a, 1.0f);
+  };
+  // Read after the step that solved the contact, so the manifold holds the
+  // approach speed from before it.
+  const auto impact_of = [](const b2ContactBeginTouchEvent& evt) {
+    impact out;
+    if (!b2Contact_IsValid(evt.contactId))
+      return out;
+    const b2ContactData data = b2Contact_GetData(evt.contactId);
+    const b2Manifold& manifold = data.manifold;
+    out.normal = {manifold.normal.x, manifold.normal.y};
+    if (manifold.pointCount == 0)
+      return out;
+    const b2Pos centre = b2Body_GetWorldCenter(b2Shape_GetBody(data.shapeIdA));
+    for (int i = 0; i < manifold.pointCount; ++i) {
+      const b2ManifoldPoint& p = manifold.points[i];
+      const vec2 at{static_cast<float>(centre.x) + p.anchorA.x, static_cast<float>(centre.y) + p.anchorA.y};
+      out.point = out.point + at * (1.0f / static_cast<float>(manifold.pointCount));
+      out.speed = std::max(out.speed, -p.normalVelocity);
+    }
+    return out;
   };
 
   for (const auto& [slice, sw] : state.slices) {
     b2ContactEvents contact_events = b2World_GetContactEvents(sw.world);
     for (int i = 0; i < contact_events.beginCount; ++i) {
       const b2ContactBeginTouchEvent& evt = contact_events.beginEvents[i];
-      send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB);
+      if (!b2Shape_IsValid(evt.shapeIdA) || !b2Shape_IsValid(evt.shapeIdB))
+        continue;
+      const impact hit = impact_of(evt);
+      send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB, &hit);
     }
     for (int i = 0; i < contact_events.endCount; ++i) {
       const b2ContactEndTouchEvent& evt = contact_events.endEvents[i];
@@ -2130,6 +2167,10 @@ static ray_cast_options cast_options(const dynamic& p) {
 }
 
 void register_physics_manager() {
+  // The names of the contact values in "collision_begin": scripts read them by name.
+  (void)"speed"_rkey;
+  (void)"point"_rkey;
+  (void)"normal"_rkey;
   auto proto = dynamic_ptr{"__GeniePhysicsManager"_rkey, {}};
   proto->addMethod(
       "ray_cast"_rkey,

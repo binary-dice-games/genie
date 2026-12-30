@@ -84,13 +84,14 @@ constexpr const char* kLogComponent = "script";
 struct event_route {
   key_t channel;
   const char* callback;
-  enum class args { other, animation, none, pointer, value, text, points } kind;
+  enum class args { other, animation, none, pointer, value, text, points, contact } kind;
 };
 
 const event_route kRoutes[] = {
     {key_t{"trigger_enter"}, "on_enter", event_route::args::other},
     {key_t{"trigger_exit"}, "on_exit", event_route::args::other},
     {key_t{"collision_begin"}, "on_collide", event_route::args::other},
+    {key_t{"collision_begin"}, "on_contact", event_route::args::contact},
     {key_t{"collision_end"}, "on_collide_end", event_route::args::other},
     {key_t{"animation_start"},
      "on_animation_start",
@@ -2193,6 +2194,17 @@ struct script_runtime::impl
             py_Ref inner = py_pushtmp();
             push_dynamic_as_dict(inner, pts ? pts->get() : nullptr);
             py_dict_setitem_by_str(dict, "points", inner);
+            py_pop();
+            return 1;
+          }
+          case event_route::args::contact: {
+            // {"other": Ref, "speed", "point": vec2, "normal": vec2}
+            // (spec/11_physics/DESIGN.md "Collision events").
+            py_Ref dict = py_pushtmp();
+            push_dynamic_as_dict(dict, e.params.get());
+            script_bridge::push_object_ref(
+                py_pushtmp(), e.params ? e.params->get_as<key_t>("other_id"_key, key_t{0U}).id : 0);
+            py_dict_setitem_by_str(dict, "other", py_peek(-1));
             py_pop();
             return 1;
           }

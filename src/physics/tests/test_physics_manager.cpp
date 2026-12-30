@@ -1841,6 +1841,25 @@ TEST_F(BallTest, CircleCastBisonMethodReportsTheCentre) {
   EXPECT_NEAR(result.as<float>("x"_key), -2.0f, 0.02f);
 }
 
+TEST_F(BallTest, CollisionBeginTellsHowHardAndWhere) {
+  auto cue = add_ball("Cue", -10.0f, 0.0f);
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  std::map<genie::object*, dynamic_ptr> seen;
+  for (auto* b : {&cue, &target})
+    events->subscribe("collision_begin"_key, b->obj->id(),
+        [&seen, obj = b->obj.get()](const genie::event& e) { seen[obj] = e.params; });
+  step(1);
+  cue.rb->set_linear_velocity(24.0f, 0.0f);
+  step(60);
+  ASSERT_EQ(seen.size(), 2u);
+  const auto normal = [&](ball& b) { return seen[b.obj.get()]->as<std::vector<float>>("normal"_key).at(0); };
+  EXPECT_NEAR(seen[cue.obj.get()]->as<float>("speed"_key), 24.0f, 0.1f);
+  EXPECT_NEAR(seen[target.obj.get()]->as<float>("speed"_key), 24.0f, 0.1f);
+  EXPECT_NEAR(normal(cue), -1.0f, 1e-3f); // out of the other body
+  EXPECT_NEAR(normal(target), 1.0f, 1e-3f);
+  EXPECT_NEAR(seen[cue.obj.get()]->as<std::vector<float>>("point"_key).at(0), -2.0f, 0.3f);
+}
+
 // ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────
 
 namespace {

@@ -1111,6 +1111,11 @@ class Crash(Behaviour):
     def on_collide(self, other):
         self.hits += 1
         self.with_ = other.name
+    def on_contact(self, contact):
+        self.contact_with = contact['other'].name
+        self.speed = contact['speed']
+        self.normal_y = contact['normal'].y
+        self.point_y = contact['point'].y
 )");
   auto ground = add_object("Ground", 0, 10, {"scripts/crash.py"});
   auto grb = dynamic::instantiate<genie::rigidbody_component>(
@@ -1129,6 +1134,10 @@ class Crash(Behaviour):
   frames(180, /*with_physics=*/true);
   EXPECT_GE(var<int32_t>(*ground, "hits"), 1);
   EXPECT_EQ(var<std::string>(*ground, "with_"), "Box");
+  EXPECT_EQ(var<std::string>(*ground, "contact_with"), "Box");
+  EXPECT_GT(var<float>(*box, "speed"), 1.0f);
+  EXPECT_NEAR(var<float>(*box, "normal_y"), -1.0f, 1e-3f); // up, out of the ground
+  EXPECT_GT(var<float>(*box, "point_y"), 0.0f);
   EXPECT_GE(var<int32_t>(*box, "hits"), 1);
 }
 

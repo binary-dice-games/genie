@@ -61,7 +61,7 @@ replication of script state, and scripts that run in edit mode (Unity's
 | `Awake`/`Start`/`Update`/`LateUpdate` | `on_create`/`on_start`/`on_tick`/`on_late_tick` |
 | `OnEnable`/`OnDisable`/`OnDestroy` | `on_enable`/`on_disable`/`on_destroy` |
 | `OnTriggerEnter2D`/`Exit2D` | `on_enter(other)`/`on_exit(other)` |
-| `OnCollisionEnter2D`/`Exit2D` | `on_collide(other, contact)`/`on_collide_end(other)` |
+| `OnCollisionEnter2D`/`Exit2D` | `on_collide(other)` or `on_contact(contact)`/`on_collide_end(other)` |
 | `OnMouseDown` | `on_click(event)` |
 | `StartCoroutine` + `yield return new WaitForSeconds(1)` | `self.start(gen())` + `yield genie.wait_seconds(1)` |
 | `GetComponent<Rigidbody2D>()` | `self.object.rigidbody` or `self.object.get_component("RigidbodyComponent")` |
@@ -737,7 +737,7 @@ holds the routing; adding an event is one row:
 | Channel (publisher) | Script callback | Arguments |
 |---|---|---|
 | `trigger_enter` / `trigger_exit` (`physics_manager`, both sides) | `on_enter(other)` / `on_exit(other)` | `other`: `Ref` to the other object |
-| `collision_begin` / `collision_end` (`physics_manager`) | `on_collide(other, contact)` / `on_collide_end(other)` | `contact`: point, normal, impulse when published |
+| `collision_begin` / `collision_end` (`physics_manager`) | `on_collide(other)`, `on_contact(contact)` / `on_collide_end(other)` | `contact`: `other`, `speed`, `point`, `normal`; a callback of its own, so `on_collide(other)` keeps its signature |
 | `animation_start` / `animation_end` (`animation_manager`) | `on_animation_start(name)` / `on_animation_end(name)` | |
 | `particle_burst_complete` (`particle_manager`) | `on_particles_done()` | |
 | `pointer_click` / `pointer_enter` / `pointer_exit` (**new**, see below) | `on_click(event)` / `on_pointer_enter(event)` / `on_pointer_exit(event)` | `event['button']`, `event['x']`, `event['y']` |

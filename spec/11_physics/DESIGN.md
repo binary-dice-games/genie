@@ -274,7 +274,9 @@ rigidbody shape — there is no per-rigidbody opt-out field). After each
 begin/end arrays and, for each, resolves both shapes' object ids (via
 `userData`) and publishes a `"collision_begin"_key`/`"collision_end"_key`
 event **per side** through `event_manager::send()` — `source_id` = one
-object's id, `params["other_id"]` = the other's — so each object's own
+object's id, `params["other_id"]` = the other's; a begin event also has
+`"speed"` (the approach speed before the solver, from the manifold), `"point"` and
+`"normal"` (out of the other object) — so each object's own
 subscribers see the collision from their own point of view (generic pub/sub
 mechanism: `spec/08_events/DESIGN.md`). This is what makes collision detection a
 genie-level, script-visible feature rather than an internal solver detail.
