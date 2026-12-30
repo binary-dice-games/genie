@@ -855,6 +855,9 @@ so every request raises `PermissionError`). It goes through wish's
   script cannot re-enter another mid-callback. PocketPy binds keyword
   arguments only to parameters that have defaults, so messages are
   positional first (`"0"`, `"1"`, ... in the params dynamic).
+  A message to an object whose scripts do not exist yet (created by a
+  script this frame, or its script asset is loading) waits until they
+  have started, so creating and setting up an object needs no delay.
 - `genie.publish(channel, source=obj, **params)` and `self.subscribe(
   channel, fn, source=None)` bridge onto `event_manager` channels directly,
   so scripts can talk to a HUD script, a quest tracker, or C++ code.

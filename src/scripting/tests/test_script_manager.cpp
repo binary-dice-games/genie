@@ -1808,6 +1808,38 @@ class Minter(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "missing_error"));
 }
 
+TEST_F(ScriptManagerTest, MessagesToANewObjectWaitUntilItsScriptsStarted) {
+  write("prefabs/shell.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Shell"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/shell.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/shell.py", R"(
+from genie import Behaviour
+class Shell(Behaviour):
+    def on_start(self):
+        self.object.name = 'started'
+    def aim(self, speed):
+        self.object.name += ' aim' + str(speed)
+    def fire(self):
+        self.object.name += ' fire'
+)");
+  write("scripts/cannon.py", R"(
+import genie
+from genie import Behaviour
+class Cannon(Behaviour):
+    def on_start(self):
+        self.shell = genie.scene.instantiate('prefabs/shell.prefab')
+        genie.send(self.shell, 'aim', 7)
+        genie.send(self.shell, 'fire')
+        self.seen = ''
+    def on_tick(self, dt):
+        self.seen = self.shell.name
+)");
+  auto obj = add_object("Cannon", 0, 0, {"scripts/cannon.py"});
+  frames(4);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "seen"), "started aim7 fire") << "after on_start, in order, once";
+}
+
 TEST_F(ScriptManagerTest, LoadSceneIsDeferredToFrameEnd) {
   auto other = scenes_->create("Other"_key);
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
