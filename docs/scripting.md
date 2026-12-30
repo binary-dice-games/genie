@@ -185,7 +185,7 @@ pose.members()                           # what a reference exposes
 | `genie.scene.destroy(obj)`, `genie.scene.load(path, name=None)` | Deferred to the end of the frame. |
 | `genie.scene.load_async(...)`, `set_active`, `unload`, `previous` | Background loading and scene switching ([loading.md](loading.md)). |
 | `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. |
-| `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events). |
+| `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events); [below](#events-by-channel). |
 | `genie.world(path)` | A `.world` asset: `to_world`, `to_scene`, `convert`, `scene_at`, `neighbour`, `bounds`, `scenes` ([worlds.md](worlds.md)). |
 | `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once). |
 | `genie.nav.find_path(scene, x0, y0, x1, y1)`, `request_path(...)`, `take_path(ticket)`, `cancel_path(ticket)` | Paths on the baked grid. `find_path` searches now; `request_path` (same arguments) queues the search on the navigation worker thread and returns a ticket, so a long path never stalls a frame; on top-down grids it searches a cached hierarchical graph, so long paths cost about a fifteenth of `find_path`'s once warm. Poll `take_path(ticket)` each tick: `.status` is `'pending'`, `'ready'` (then `.found` and `.points`, handed over once) or `'unknown'`; the `nav_path_ready` event (`ticket`, `found`) also announces each answer. The search sees the grid as it was when requested: replan on `nav_grid_changed`. Example: `projects/demo` `scripts/demos/nav_agents.py`. `genie.nav.bake(scene)` builds the grid now; `bake_async(scene)` builds it on the worker (the scene keeps its old grid, or stays unbaked, until `bake_pending(scene)` is false and `nav_baked` (`scene`) has fired). |
@@ -357,6 +357,31 @@ circle instead of a point: the path of a ball. It takes the same keywords and
 returns the same fields; `distance` is how far the circle got, and `centre_x`,
 `centre_y` are its centre there. A shape it touches at the start is a hit at
 distance 0 if the circle moves into it, and none if it moves away.
+
+## Events by channel
+
+`fn` of `self.subscribe(channel, fn)` gets a dictionary: `event['channel']`,
+`event['source']` (an object or `None`) and `event['params']`, the keywords given to
+`genie.publish`.
+
+An action of an input map publishes on its channels when it changes. Its params are
+`action` (the name) and `phase` (`'started'`, `'performed'` or `'canceled'`), and
+
+| Kind of action | Params |
+|---|---|
+| `button` | `pressed`: `True` when it goes down, `False` when it is released |
+| `axis1d` | `value` |
+| `axis2d` | `value_x`, `value_y` |
+| `gesture` | `gesture`, and what belongs to it, e.g. `x`, `y`, `direction`, `scale` |
+
+```python
+def on_start(self):
+    self.subscribe('table_shoot', self.on_shoot)    # a channel of the input map
+
+def on_shoot(self, event):
+    if event['params']['pressed']:
+        ...
+```
 
 ## Rigid bodies from scripts
 

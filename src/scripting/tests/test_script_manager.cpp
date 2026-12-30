@@ -12,6 +12,7 @@
 #include "src/baked/baked_strings.hpp"
 #include "src/baked/world_definition.hpp"
 #include "src/input/cursor_manager.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -1195,6 +1196,34 @@ class Mover(Behaviour):
   const auto at = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key))->position();
   EXPECT_NEAR(at.x, 30.0f, 1e-3f);
   EXPECT_NEAR(at.y, 5.0f, 1e-3f);
+}
+
+TEST_F(ScriptManagerTest, InputActionEventsHaveReadableNames) {
+  write("scripts/button.py", R"(
+from genie import Behaviour
+class Button(Behaviour):
+    def on_create(self):
+        self.seen = ''
+        self.subscribe('test_shoot_button', self.on_shoot)
+    def on_shoot(self, event):
+        p = event['params']
+        self.seen += event['channel'] + ' ' + p['action'] + ' ' + p['phase'] + ' ' + str(p['pressed']) + ';'
+)");
+  write("input/test.inputmap", genie::test::baked_input_map(R"({"action_maps": [{"name": "Test", "actions": [{"name": "Shoot", "kind": "button",
+      "channels": ["test_shoot_button"], "bindings": [{"device": "keyboard", "control": "space"}]}]}]})"));
+  auto input = genie::input_manager::instantiate(events_, res_);
+  ASSERT_EQ(input->load_action_maps("input/test.inputmap").size(), 1u);
+  input->enable_action_map("Test");
+  auto listener = add_object("Listener", 0, 0, {"scripts/button.py"});
+  frames(1);
+  for (const bool down : {true, false}) {
+    input->debug_set_key_down("space"_key, down);
+    input->debug_tick();
+    events_->dispatch();
+    frames(1);
+  }
+  EXPECT_EQ(var<std::string>(*listener, "seen"),
+      "test_shoot_button Shoot started True;test_shoot_button Shoot canceled False;");
 }
 
 TEST_F(ScriptManagerTest, SendAndOnMessage) {
