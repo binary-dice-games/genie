@@ -31,7 +31,14 @@ the origin is an image pivot rather than the sprite centre), box
 `"width"`/`"height"` or circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
 (defaulted to match Box2D's own `b2DefaultShapeDef()` values — `1.0`/`0.6`/
 `0.0` — rather than inventing new defaults), `"fixed_rotation"`,
-`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`.
+`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`
+and `"restitution_combine"`.
+
+**`"restitution_combine"`** is stored as the shape's user material and read by
+the world's restitution callback. Box2D takes the larger value; the rules are
+ordered `Maximum` < `Average` < `Multiply` < `Minimum` and the higher of the two
+bodies' rules is used, so one body can opt out of the default without touching
+tilemaps and walls.
 
 The resulting local shape comes from `rigidbody_collider()`
 (`physics_manager.hpp`), which `physics_manager`, the editor's physics overlay

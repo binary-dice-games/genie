@@ -1739,6 +1739,35 @@ TEST_F(BallTest, StepRateSetsTheStepsOfATick) {
   EXPECT_EQ(physics->step_rate(), 30);
 }
 
+TEST_F(BallTest, RestitutionCombineChoosesTheRule) {
+  const auto rebound = [&](const char* ball_rule, const char* wall_rule) {
+    std::tie(sc, lyr) = make_scene();
+    physics->reset_worlds();
+    auto ball = add_ball("Ball", 0.0f, 0.0f);
+    auto wall = add_wall(10.0f);
+    (*ball.rb)["restitution_combine"_key] = bison::key_t{ball_rule};
+    (*wall)["restitution_combine"_key] = bison::key_t{wall_rule};
+    step(1);
+    ball.rb->set_linear_velocity(40.0f, 0.0f);
+    step(30);
+    return -ball.velocity().x / 40.0f;
+  };
+  EXPECT_NEAR(rebound("Maximum", "Maximum"), 0.95f, 0.01f);
+  EXPECT_NEAR(rebound("Average", "Maximum"), 0.85f, 0.01f);
+  EXPECT_NEAR(rebound("Average", "Multiply"), 0.7125f, 0.01f);
+  EXPECT_NEAR(rebound("Maximum", "Minimum"), 0.75f, 0.01f);
+}
+
+TEST_F(BallTest, RestitutionCombineCanChangeWhilePlaying) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  add_wall(10.0f);
+  step(1);
+  (*ball.rb)["restitution_combine"_key] = "Minimum"_key;
+  ball.rb->set_linear_velocity(40.0f, 0.0f);
+  step(30);
+  EXPECT_NEAR(ball.velocity().x, -30.0f, 0.5f);
+}
+
 // ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────
 
 namespace {

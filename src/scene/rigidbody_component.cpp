@@ -113,6 +113,16 @@ void register_rigidbody_component() {
           attr<Description>("Bounciness coefficient, usually [0,1]."),
           attr<Category>("Material"), attr<Order>(12)});
   proto->addField(
+      "restitution_combine"_rkey,
+      field{
+          "Maximum"_key,
+          attr<DisplayName>("Restitution Combine"),
+          attr<Description>("How the restitutions of two touching bodies make one: \"Maximum\", \"Average\", "
+                            "\"Multiply\" or \"Minimum\". When the two bodies differ, the later one in this "
+                            "list is used."),
+          attr<Enum>(Enum::table{{"Maximum", 0}, {"Average", 1}, {"Multiply", 2}, {"Minimum", 3}}),
+          attr<Category>("Material"), attr<Order>(12)});
+  proto->addField(
       "fixed_rotation"_rkey,
       field{
           false,

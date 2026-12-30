@@ -360,6 +360,10 @@ Use the component's methods, applied at the next physics step:
 | `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
 Fields that make small, fast things such as balls behave:
 
+- **`restitution_combine`**: how the restitutions of two touching bodies make one:
+  `Maximum` (the default), `Average`, `Multiply` or `Minimum`. When the two differ,
+  the later one in this list is used. With `Minimum` on a ball, a soft wall stays
+  soft.
 - **`physics.step_rate`** in the project's settings
   (`"settings": {"physics": {"step_rate": 1920}}`): physics steps a second, 60 by default. Collisions are found once a step. A small body that moves a large
   part of its own size in one step leaves in a wrong direction, or passes through

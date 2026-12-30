@@ -99,6 +99,31 @@ key_t scene_key(const scene& sc) {
   return key_t{sc.get_as<std::string>("name"_key, "")};
 }
 
+/// @brief The value of `"restitution_combine"` as a Box2D user material: the
+///        order says which of two different ones is used, the highest.
+uint64_t combine_of(key_t mode) {
+  if (mode == "Average"_key)
+    return 1;
+  if (mode == "Multiply"_key)
+    return 2;
+  if (mode == "Minimum"_key)
+    return 3;
+  return 0; // Maximum, Box2D's own rule
+}
+
+float combine_restitution(float a, uint64_t mode_a, float b, uint64_t mode_b) {
+  switch (std::max(mode_a, mode_b)) {
+    case 1:
+      return 0.5f * (a + b);
+    case 2:
+      return a * b;
+    case 3:
+      return std::min(a, b);
+    default:
+      return std::max(a, b);
+  }
+}
+
 // query_static_overlap()'s b2World_OverlapAABB callback state -- stops at
 // the first hit ("any overlap", not "every overlap").
 struct overlap_query_result {
@@ -169,6 +194,7 @@ struct tracked_body {
   struct applied_material {
     float density, friction, restitution, gravity_scale, linear_damping, angular_damping;
     bool fixed_rotation;
+    key_t restitution_combine;
   };
   std::optional<applied_material> material;
   /// The facing a `"Sprite"` shape was built for, or `std::nullopt` for any
@@ -440,6 +466,7 @@ b2WorldId world_of(world_state& state, int32_t slice) {
     }
     it->second.world = b2CreateWorld(&def);
     b2World_SetPreSolveCallback(it->second.world, pre_solve, state.rules.get());
+    b2World_SetRestitutionCallback(it->second.world, combine_restitution);
   }
   return it->second.world;
 }
@@ -486,6 +513,7 @@ b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, ke
     shape_def.filter.maskBits = ~kRampBlockCategory;
   shape_def.material.friction = rb.friction();
   shape_def.material.restitution = rb.restitution();
+  shape_def.material.userMaterialId = combine_of(rb.restitution_combine());
   // Always on: collision detection is the point of this integration
   // (spec/11_physics/DESIGN.md's "Collision events" section) -- there's no
   // per-rigidbody opt-out field in this iteration.
@@ -647,7 +675,7 @@ void resync_trigger_body(const world_state& state, tracked_trigger& tt, object& 
 // stepping -- Box2D is not internally thread-safe.
 void resync_body(tracked_body& tb, rigidbody_component& rb) {
   const tracked_body::applied_material now{rb.density(), rb.friction(), rb.restitution(), rb.gravity_scale(),
-      rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation()};
+      rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation(), rb.restitution_combine()};
   const auto changed = [&](auto field) { return !tb.material || (*tb.material).*field != now.*field; };
   using m = tracked_body::applied_material;
   if (changed(&m::density))
@@ -656,6 +684,8 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
     b2Shape_SetFriction(tb.shape, now.friction);
   if (changed(&m::restitution))
     b2Shape_SetRestitution(tb.shape, now.restitution);
+  if (changed(&m::restitution_combine))
+    b2Shape_SetUserMaterial(tb.shape, combine_of(now.restitution_combine));
   if (changed(&m::gravity_scale))
     b2Body_SetGravityScale(tb.body, now.gravity_scale);
   if (changed(&m::linear_damping))

@@ -38,6 +38,10 @@ namespace bdg::genie {
  *  - `"density"` (`float`, default `1.0`), `"friction"` (`float`, default
  *    `0.6`), `"restitution"` (`float`, default `0.0`) -- match Box2D's own
  *    `b2DefaultShapeDef()` defaults.
+ *  - `"restitution_combine"` (`key_t`, default `"Maximum"_key`) -- how two
+ *    touching bodies' restitutions make one: `"Maximum"_key`/`"Average"_key`/
+ *    `"Multiply"_key`/`"Minimum"_key`. When the two differ, the later one in
+ *    that list is used, so any choice beats the default.
  *  - `"fixed_rotation"` (`bool`, default `false`) -- maps to
  *    `b2BodyDef::motionLocks.angularZ`.
  *  - `"gravity_scale"` (`float`, default `1.0`).
@@ -123,6 +127,11 @@ class rigidbody_component : public component {
   float linear_damping() const {
     return cached_field_or<float>(*this, linear_damping_field_, bison::key_t{"linear_damping"}, 0.0f);
   }
+  /// @brief Cached `get_as<key_t>("restitution_combine"_key, "Maximum"_key)`.
+  bison::key_t restitution_combine() const {
+    return cached_field_or<bison::key_t>(
+        *this, restitution_combine_field_, bison::key_t{"restitution_combine"}, bison::key_t{"Maximum"});
+  }
   /// @brief Cached `get_as<float>("angular_damping"_key, 0.0f)`.
   float angular_damping() const {
     return cached_field_or<float>(*this, angular_damping_field_, bison::key_t{"angular_damping"}, 0.0f);
@@ -166,6 +175,7 @@ class rigidbody_component : public component {
   mutable bison::field_cache velocity_request_id_field_;
   mutable bison::field_cache pending_impulse_field_;
   mutable bison::field_cache impulse_request_id_field_;
+  mutable bison::field_cache restitution_combine_field_;
 };
 
 /**
