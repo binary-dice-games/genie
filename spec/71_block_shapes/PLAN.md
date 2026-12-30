@@ -21,7 +21,9 @@ turn and flip.
 a bottom, for a view from below and as the top of a flipped shape. `tile_face`
 moved to `src/scene/tile_face.hpp`.
 
-## Step 2 -- Storage (M) -- in progress
+**Added on request:** the flat shapes, Card and Sheet (DESIGN 3.2), for upright objects.
+
+## Step 2 -- Storage (M) -- done
 
 **Goal:** maps hold blocks.
 
@@ -38,7 +40,7 @@ field, Ramp blocks kept in step with their ramp tile.
 the painted sides; placing a Ramp makes a ramp and placing another block or a
 floor removes it; every existing ramp test passes unchanged.
 
-## Step 3 -- Drawing and order (L) -- not started
+## Step 3 -- Drawing and order (L) -- done
 
 **Goal:** blocks with tiles or solid colors in all views, form shaded.
 
@@ -54,21 +56,31 @@ against the same map of cubes.
 **Risk:** the lattice order now ties whole blocks. If a case breaks, order the
 parts of that block as separate items.
 
-## Step 4 -- Editor: Blocks and Tiles modes (L) -- not started
+**Result:** done, in `src/scene/tests/test_block_draw.cpp`: the order is checked against ray
+marching of random scenes. Faces are culled by the cell sides they lean toward
+(DESIGN 4.1), tested for every shape, turn and view against the drawn winding.
+
+## Step 4 -- Editor: Blocks and Tiles modes (L) -- done
 
 **Goal:** block out a scene in solid colors, then paint it.
 
 **Deliverables:** the mode switch, shape palette with thumbnails, swatches,
 solid-color view, turn, flip, Height, On surface, Recolor, pick, erase, preview,
 slot highlight and painting by face in Tiles mode; undo as one entry per stroke;
-Ramp button moved; Show guides and Export reference tiles (DESIGN 7.1).
+Show guides and Export reference tiles (DESIGN 7.1).
 
 **Tests:** each tool through the editor's tool functions; painting in Tiles mode
 without shapes gives the same map as before; screenshots of both modes;
 reshaping keeps tiles and repainting keeps shapes; the Thin wall brush
 adds sides; exported reference tiles match the prototype's.
 
-## Step 5 -- Collision, floor agent, navigation (L) -- not started
+**Result:** done, in `src/editor/block_tools`, `src/imgui/block_tool.cpp` and the
+Tiles panel. *Changed:* the Ramp button stays in Tiles mode (DESIGN 7).
+
+*Added later:* painting the shape a cell holds turns it a quarter clockwise
+(DESIGN 7), asked for after the step was done.
+
+## Step 5 -- Collision, floor agent, navigation (L) -- done
 
 **Goal:** blocks are solid as they look.
 
@@ -82,7 +94,10 @@ a slab and is not blocked by it, while a body beside it is; paths go around
 columns and up stairs; painting a tile on a solid block keeps it solid; thin
 walls and decorative walls of old maps are unchanged.
 
-## Step 6 -- Lights, shadows, occlusion (M) -- not started
+**Result:** done. *Changed:* only ramps have side guards; for the other shapes the
+pre-solve height check is enough (DESIGN 6.1).
+
+## Step 6 -- Lights, shadows, occlusion (M) -- done
 
 **Goal:** lights treat a shape as what it is.
 
@@ -96,7 +111,10 @@ existing lighting, shadow and occlusion images do not change.
 
 **Risk:** the vertex and G-buffer codes are free on paper only. Check them first.
 
-## Step 7 -- Scripts, MCP, documentation, demo (M) -- not started
+**Result:** done. The vertex and G-buffer codes were free. *Changed:* triangles receive no
+shadows, and block faces have a caster limit of their own (DESIGN 5.3).
+
+## Step 7 -- Scripts, MCP, documentation, demo (M) -- done
 
 **Goal:** blocks are usable and explained everywhere.
 
@@ -107,6 +125,8 @@ README line, a demo scene like the pictures of DESIGN section 1 with a playable
 character.
 
 **Tests:** script and MCP tests; the demo scene in the screenshot suite.
+
+**Result:** done. The demo is `scenes/tilemap_blocks.scene`.
 
 ## Completion Criteria
 

@@ -93,7 +93,9 @@ tile_occluder_outline tilemap_chunk_occluders(
       bool full = kind == tile_occluder::Full;
       if (!b.thin() && b.shape != ramp_shape_id() && block_occludes(map, ts, cell, b)) {
         const block_shape& shape = shape_of(b);
-        if (shape.covers & (kCoversTop | kCoversBottom)) {
+        if (shape.faces_view) {
+          // Like a sprite: its shadow is that of its picture.
+        } else if (shape.covers & (kCoversTop | kCoversBottom)) {
           full = true;
         } else if (!full) {
           collision_polygon foot;

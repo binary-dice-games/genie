@@ -11,6 +11,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/editor/block_tools.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_layout.hpp"
@@ -184,7 +185,7 @@ class gizmo_drag_state : public bison::userdata {
   bool tile_stroke = false;
   object_ref tile_target{};
   /// First old value of each wall slot of the stroke: (level, face, x, y).
-  std::map<std::tuple<int32_t, int32_t, int32_t, int32_t>, int32_t> wall_old;
+  surface_tiles wall_old;
   std::map<std::pair<int32_t, int32_t>, int32_t> tile_old;
   std::string tile_page; ///< The page `tile_old` belongs to.
   tile_coord tile_last{};
@@ -196,6 +197,14 @@ class gizmo_drag_state : public bison::userdata {
   /// of the next roll would hide what was just painted.
   bool tile_fresh = false;
   std::vector<tile_coord> tile_unresolved;
+  // Blocks mode strokes (spec/71_block_shapes): they keep to the level they
+  // began on, as far from the pointer's cell there as they began.
+  int32_t block_level = 0;
+  tile_coord block_offset{};
+  std::optional<uint8_t> block_turns; ///< Turns of what the stroke places, if it began by turning a block.
+  tile_face block_side = tile_face::south; ///< The side of a thin wall brush, or of a slot stroke.
+  bool slot_stroke = false;                ///< Painting the slots of shapes.
+  vec2 slot_last{};                        ///< Where on screen it last painted.
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
   // the element's rect spec at drag start and its parent's inverse world
   // transform, which turns mouse motion into offset units.
@@ -491,7 +500,9 @@ struct tile_target {
   int32_t seed = 0;
 };
 
-std::optional<tile_target> selected_tilemap(context& gs);
+/// @param blocks  For what only touches blocks: a map without a (loaded)
+///                tileset counts too, `ts` and `atlas` are then null.
+std::optional<tile_target> selected_tilemap(context& gs, bool blocks = false);
 
 /// @brief Whether the tile tool owns left clicks this frame (a tile tool is
 ///        selected and a paintable tilemap is the selection).
@@ -505,6 +516,14 @@ int32_t painted_level(const editor_manager& em);
 ///        cells (spec/56_scene_grid/DESIGN.md 3.4).
 float level_height(const tile_target& t, int32_t level);
 
+/// @brief The cell under @p screen on the plane of @p level.
+tile_coord level_cell(const tile_target& t, const view_2d& view, vec2 screen, int32_t level);
+
+/// @brief The view a wall under the pointer is painted from: the view's own
+///        direction, or in an isometric view, which shows two sides of every
+///        block, the one of the near side on the hovered half of @p cell.
+view_heading wall_heading(const tile_target& t, const view_2d& view, vec2 screen, int32_t level, tile_coord cell);
+
 /// @brief The view row of the plane a side view paints on: the face of depth
 ///        row @p slice (cells of size @p cell from @p origin) turned to the
 ///        viewer.
@@ -512,6 +531,42 @@ float facing_row(const view_2d& view, vec2 origin, vec2 cell, int32_t slice);
 
 void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s,
     const view_2d& base, int32_t scene_view);
+
+/// @brief The Blocks mode of the tile tool (spec/71_block_shapes/DESIGN.md
+///        section 7): preview, strokes and keys on the selected map @p t.
+void handle_block_tool(gizmo_drag_state& state, context& gs, const tile_target& t, const view_2d& view,
+    int32_t scene_view);
+
+/// @brief The Tiles mode over a block's shape: highlights the faces that show
+///        the slot under the pointer, and paints, erases, fills or picks that
+///        slot.
+/// @return Whether the pointer or the stroke is on a shape, so that the
+///         painted surface does not matter.
+bool handle_slot_tool(gizmo_drag_state& state, context& gs, const tile_target& t, const view_2d& view, tile_tool tool);
+
+/// @brief Draws the ghosts of @p blocks: shapes in their color, or the outline
+///        of what is erased.
+void draw_block_ghosts(
+    ImDrawList* dl, const view_2d& view, const tile_target& t, const std::vector<block_write>& blocks);
+
+/// @brief Draws a `BlockPalette` (the Tiles panel in Blocks mode): the shapes
+///        in the brush's color, and the map's color swatches.
+void draw_block_palette(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s);
+
+/// @brief Draws a `BlockGuide` (the Tiles panel): the reference tile of the
+///        slot under the pointer over the brush's tile.
+void draw_block_guide(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s);
+
+/// @brief Writes slots of @p t live, remembering each one's first old value
+///        for the stroke's undo step.
+void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std::vector<wall_write>& writes);
+
+/// @brief Ends a tile or block stroke as one undo step.
+void commit_tile_stroke(gizmo_drag_state& state, context& gs);
+
+/// @brief Tells the other Scene views what @p view, the one under the pointer,
+///        previews this frame (spec/21_editor_ux/DESIGN.md section 4.1).
+void share_tile_preview(context& gs, const tile_target& t, int32_t view, tile_preview preview);
 
 void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s);
 

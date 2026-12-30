@@ -116,7 +116,8 @@ void register_project_tools(tool_registry& reg);
 ///        register_read_tools().
 void register_world_tools(tool_registry& reg);
 
-/// @brief Registers `paint_tiles` (spec/30_tilemaps).
+/// @brief Registers `paint_tiles` (spec/30_tilemaps) and the block tools
+///        (spec/71_block_shapes).
 void register_tilemap_tools(tool_registry& reg);
 
 /// @brief Registers the agent-metadata tools (spec/31): `get_project_context`,

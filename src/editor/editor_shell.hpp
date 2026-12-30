@@ -185,6 +185,7 @@ class editor_shell : public wish::form {
     toggle_nav_overlay,
     toggle_physics_overlay,
     toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)
+    toggle_block_tool, ///< the same in Blocks mode (spec/71_block_shapes)
     toggle_tile_grid,
     toggle_sketch_mode, ///< View > Sketch Mode (K): spec/32_sketch_layer
     toggle_show_sketch, ///< View > Show Sketch

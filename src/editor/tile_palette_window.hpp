@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ class tileset_asset;
  *        walls also shows the painted face. Floors and slices are picked with
  *        the Scene view's grid gizmo.
  *
+ * A map that takes walls also has the Tiles / Blocks switch
+ * (spec/71_block_shapes/DESIGN.md section 7); Blocks needs no tileset.
+ *
  * Without a tilemap selection the panel shows a hint and nothing else.
  */
 class tile_palette_window : public wish::form {
@@ -56,6 +60,15 @@ class tile_palette_window : public wish::form {
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
  private:
+  /// The widgets of the Blocks mode and its switch (spec/71_block_shapes 7).
+  enum class block_widget {
+    mode_row, tiles_mode, blocks_mode, block_rows, turn_left, turn_right, flip, height, on_surface, recolor,
+    show_tiles, collision, palette, export_size, export_run, exported, guides, guide,
+  };
+  /// Shows the Blocks mode's state: whether the map takes blocks (@p offered),
+  /// the mode is @p on, and there are @p tiles to paint.
+  void update_blocks(context& gs, bool offered, bool on, bool tiles);
+  void on_block_event(context& gs, block_widget which, const bison::dynamic& payload);
   void refresh(context& gs);
   void on_page_event(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void update_checked(context& gs);
@@ -82,6 +95,10 @@ class tile_palette_window : public wish::form {
   std::unordered_map<bison::key_t, tile_tool, bison::key_t, bison::key_t> tool_buttons_;
   std::unordered_map<bison::key_t, tile_brush, bison::key_t, bison::key_t> brush_buttons_;
   std::unordered_map<bison::key_t, wish::ui_element_ptr, bison::key_t, bison::key_t> buttons_;
+  std::unordered_map<bison::key_t, block_widget, bison::key_t, bison::key_t> block_ids_;
+  std::map<block_widget, wish::ui_element_ptr> block_widgets_;
+  std::vector<wish::ui_element_ptr> tile_only_; ///< Hidden in Blocks mode.
+  int32_t export_scale_ = 1; ///< Reference tile pixels per tile pixel.
   wish::ui_element_ptr target_ptr_;
   wish::ui_element_ptr body_ptr_;
   wish::ui_element_ptr terrains_ptr_;

@@ -475,6 +475,63 @@ TEST_F(McpTest, PaintTilesTakesATileByItsName) {
       << "three tiles show that image";
 }
 
+TEST_F(McpTest, PaintBlocksFillsRecolorsAndErasesInOneUndoStepEach) {
+  ok("create_scene", {{"name", "S"}});
+  // No tileset: blocks need none.
+  const auto id = ok("create_object",
+      {{"name", "Map"}, {"components", json::array({json{{"class", "TilemapComponent"}}})}})["id"]
+                      .get<uint32_t>();
+  const auto block = [&](genie::tile_coord c, int32_t level) {
+    genie::block_ref out;
+    with_context([&](genie::context& gs) {
+      auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+      out = obj->component_as<genie::tilemap_component>()->block_at(c, level);
+    });
+    return out;
+  };
+  const size_t depth = undo_depth();
+  EXPECT_EQ(ok("paint_blocks",
+                {{"object", id}, {"shape", "stairs"}, {"turns", 1}, {"color", 5}, {"height", 2}, {"rect", {0, 0, 2, 1}}})
+                ["changed"],
+      6);
+  EXPECT_EQ(undo_depth(), depth + 1);
+  EXPECT_EQ(block({2, 1}, 1), (genie::block_ref{*genie::parse_block_shape("stairs"), 1, false, {}, 5}));
+  EXPECT_EQ(ok("paint_blocks", {{"object", id}, {"recolor", true}, {"color", 7}, {"rect", {2, 0, 5, 0}}})["changed"], 1);
+  EXPECT_EQ(block({2, 0}, 0).color, 7);
+  EXPECT_EQ(block({2, 0}, 0).turns, 1);
+  ok("paint_blocks", {{"object", id}, {"erase", true}, {"level", 1}, {"rect", {0, 0, 2, 1}}});
+  EXPECT_TRUE(block({0, 0}, 1).thin());
+  EXPECT_FALSE(block({0, 0}, 0).thin());
+  ok("paint_blocks", {{"object", id}, {"shape", "thin_wall"}, {"sides", {"south", "east"}}, {"cells", {{9, 9}}}});
+  EXPECT_EQ(block({9, 9}, 0).shape,
+      genie::block_side_bit(genie::tile_face::south) | genie::block_side_bit(genie::tile_face::east));
+  for (int i = 0; i < 4; ++i)
+    ok("undo");
+  EXPECT_EQ(undo_depth(), depth);
+  EXPECT_EQ(block({0, 0}, 0), genie::block_ref{});
+
+  const json one = json::array({json::array({0, 0})});
+  EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"shape", "teapot"}, {"cells", one}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"color", 64}, {"cells", one}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"shape", "thin_wall"}, {"sides", {"up"}}, {"cells", one}})["code"],
+      "invalid_argument");
+  EXPECT_EQ(fail("paint_blocks", {{"object", id}, {"height", 0}, {"cells", one}})["code"], "invalid_argument");
+}
+
+TEST_F(McpTest, BlockShapesAreListedWithTheSidesTheyShow) {
+  const json shapes = ok("list_block_shapes")["shapes"];
+  EXPECT_EQ(shapes.size(), genie::block_shape_catalogue().size() + 1);
+  const auto sides = [&](const std::string& name) -> json {
+    for (const json& s : shapes)
+      if (s["name"] == name)
+        return s["sides"];
+    return nullptr;
+  };
+  EXPECT_EQ(sides("cube"), json({"top", "south", "west", "north", "east"}));
+  EXPECT_EQ(sides("wedge"), json({"top", "west", "north", "east"})) << "its south edge is the ground";
+  EXPECT_EQ(fail("export_block_guides", {{"size", 4}})["code"], "invalid_argument");
+}
+
 TEST_F(McpTest, GetObjectTellsWhetherAPanelIsOpen) {
   ok("create_scene", {{"name", "S"}});
   auto id = ok("create_object",

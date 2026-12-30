@@ -317,6 +317,12 @@ CATALOGUE = {
     "rounded_edge": rounded_edge,
 }
 SHAPES = {name: make() for name, make in CATALOGUE.items()}
+# Surfaces without thickness (DESIGN 3.2): the engine turns the Card to the viewer.
+# Apart, as the draw order check only takes solids.
+_MIDDLE = Face("south", [(0, .5, 1), (1, .5, 1), (1, .5, 0), (0, .5, 0)])
+_BACK = Face("north", [(1, .5, 1), (0, .5, 1), (0, .5, 0), (1, .5, 0)])
+_STRIP = [(0, .47), (1, .47), (1, .53), (0, .53)]
+FLAT = {"card": Shape([[_MIDDLE]], _STRIP, 1), "sheet": Shape([[_MIDDLE, _BACK]], _STRIP, 1)}
 
 
 def turned(shape, quarters):
@@ -881,13 +887,15 @@ def render(out):
 HUES = {"top": (240, 205, 90), "south": (236, 138, 92), "east": (104, 168, 226), "north": (178, 140, 220),
         "west": (120, 192, 124)}
 LINE = (214, 20, 90)
-GUIDES = ["thin_wall"] + list(SHAPES)
+GUIDES = ["thin_wall"] + list(SHAPES) + list(FLAT)
 
 
 def guide_faces(name):
     if name == "thin_wall":
         return [f for panel in thin_wall(SIDES) for f in panel.faces()]
-    return SHAPES[name].faces()
+    if name == "card":  # it shows whichever side faces the viewer
+        return [Face(side, _MIDDLE.p, _MIDDLE.uv) for side in SIDES]
+    return {**SHAPES, **FLAT}[name].faces()
 
 
 def tile_use(name, size):
@@ -943,8 +951,15 @@ def tinted(name, side, size):
 
 def worn(name, view, tiles, back=False):
     """The shape wearing its reference tiles, seen from the south-east or the north-west."""
-    panels = thin_wall(SIDES) if name == "thin_wall" else [SHAPES[name]]
+    panels = thin_wall(SIDES) if name == "thin_wall" else [{**SHAPES, **FLAT}[name]]
     img = np.full((view.size[1], view.size[0], 3), 250.0)
+    if name == "card":  # it turns to the viewer, who is south-east in Isometric
+        back = False
+        if view.kind == "isometric":
+            c = math.sqrt(.5)
+            face = lambda p: (.5 + (p[0] - .5) * c, .5 - (p[0] - .5) * c) + tuple(p[2:])
+            panels = [Shape([[Face(f.side, [face(q) for q in f.p], f.uv) for f in s.faces()]],
+                            [face(q) for q in s.foot], s.height) for s in panels]
     if back:  # walk around it: the geometry turns, the paint goes along
         flip = lambda p: (1 - p[0], 1 - p[1]) + tuple(p[2:])
         panels = [Shape([[Face(f.side, [flip(q) for q in f.p], f.uv) for f in part] for part in s.parts],

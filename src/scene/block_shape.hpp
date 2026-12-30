@@ -13,6 +13,7 @@
 #include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/vec3.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/scene/tile_face.hpp"
 
 #include <array>
@@ -89,6 +90,10 @@ struct block_face {
   /// Where each corner is on the side's tile, (0, 0) its top left.
   std::array<vec2, 4> uv;
   vec3 normal; ///< Outward, unit length.
+  /// Cell sides (`block_shape::covers` bits) it leans toward: a view that shows
+  /// none of them cannot show the face. A slope has its top and a side.
+  uint8_t toward = 0;
+  uint8_t on = 0; ///< The cell side it lies on, if any (the same bits).
 };
 
 /// @brief A shape as it stands in a cell: one turn and flip of a catalogue
@@ -104,6 +109,11 @@ struct block_shape {
   uint8_t covers = 0;      ///< Cell sides filled completely (`block_side_bit()`, `kCoversTop`...).
   uint8_t shows = 0;       ///< Slots some face shows: side bits, `kCoversTop` for the top.
   bool walkable = false;   ///< Its top can be stood on.
+  /// A surface without thickness: its tile's transparent parts are see-through,
+  /// also for its shadow, and a side without a tile shows another side's.
+  bool flat = false;
+  bool faces_view = false; ///< Flat, and turned to whoever looks (`shape_seen()`).
+  bool flipped = false;    ///< Upside down.
 
   /// @brief Height of its surface above @p at (cell space), or nothing
   ///        outside the shape.
@@ -142,6 +152,9 @@ const char* block_shape_name(uint16_t id);
 /// @brief @p block's shape turned and flipped (a cube for an unknown id). Not
 ///        for thin walls. The reference stays valid.
 const block_shape& shape_of(const block_ref& block);
+/// @brief @p shape as it stands when seen looking @p heading: a Card turns to the
+///        viewer, any other shape is itself. The reference stays valid.
+const block_shape& shape_seen(const block_shape& shape, view_heading heading);
 /// @brief The panel on @p side of thin walls on the sides @p sides
 ///        (`block_side_bit()`s, @p side included), mitred with its neighbours.
 const block_shape& thin_wall_panel(uint8_t sides, tile_face side);

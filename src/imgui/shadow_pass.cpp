@@ -147,6 +147,9 @@ shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const 
   return out;
 }
 
+/// Block faces kept per light and layer for each of `max_casters`.
+constexpr size_t kFacesPerCaster = 16;
+
 /// Whether the light shines on the outside of solid face @p c.
 bool lights_face(const shadow::light_desc& light, const shadow_caster& c) {
   if (!light.directional) {
@@ -526,11 +529,17 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         if (shadow::in_reach(desc, c.base, radius + c.z_top) && (!c.solid || lights_face(desc, c)))
           list.push_back(&c);
       }
-      if (list.size() > static_cast<size_t>(std::max(params.max_casters, 1))) {
+      // The faces of blocks have a limit of their own: a block has many, and
+      // without a texture to sample each costs little.
+      const auto cards = static_cast<size_t>(std::max(params.max_casters, 1)), faces = cards * kFacesPerCaster;
+      const auto solid = static_cast<size_t>(
+          std::count_if(list.begin(), list.end(), [](const shadow_caster* c) { return c->solid; }));
+      if (solid > faces || list.size() - solid > cards) {
         std::stable_sort(list.begin(), list.end(), [&](const shadow_caster* a, const shadow_caster* b) {
           return (a->base - desc.position).length() < (b->base - desc.position).length();
         });
-        list.resize(static_cast<size_t>(params.max_casters));
+        std::array<size_t, 2> kept{};
+        std::erase_if(list, [&](const shadow_caster* c) { return ++kept[c->solid ? 1 : 0] > (c->solid ? faces : cards); });
       }
     }
   }

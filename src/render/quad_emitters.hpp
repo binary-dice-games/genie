@@ -117,6 +117,11 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     const wish::context& s, const view_2d& view, frame_builder& frame, shadow_layer* shadow_rec = nullptr,
     float facing_scale = 0.0f, bool ambient_occlusion = false);
 
+/// @brief The part of an atlas image a block's slot shows
+///        (spec/71_block_shapes): the @p tile_size cell at its bottom left, as
+///        a wall's image may be larger.
+rect block_slot_uv(const atlas_image_entry& entry, vec2 tile_size);
+
 /// @brief Appends wall faces (spec/53_view_directions/DESIGN.md section 3.5):
 ///        every vertex is a ground point and a height, projected on its own,
 ///        so faces and floor tiles meet without cracks.

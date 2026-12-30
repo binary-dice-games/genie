@@ -87,6 +87,8 @@ TEST(BlockShape, IdsAndNamesAreStableAndUnique) {
   EXPECT_EQ(genie::parse_block_shape("ramp"), 20);
   EXPECT_EQ(genie::parse_block_shape("stairs"), 26);
   EXPECT_EQ(genie::parse_block_shape("rounded_edge"), 40);
+  EXPECT_EQ(genie::parse_block_shape("card"), 41);
+  EXPECT_EQ(genie::parse_block_shape("sheet"), 42);
   EXPECT_EQ(genie::parse_block_shape("thin_wall"), 0);
   EXPECT_FALSE(genie::parse_block_shape("teapot"));
 }
@@ -119,7 +121,8 @@ TEST(BlockShape, FacesStayInTheCellAndPointOutward) {
       const vec3 middle = middle_of(part);
       for (const block_face& f : part) {
         EXPECT_NEAR(f.normal.length(), 1.0f, 1e-4f);
-        EXPECT_GT(f.normal.dot(middle_of({f}) - middle), 0.0f);
+        if (!s.flat)
+          EXPECT_GT(f.normal.dot(middle_of({f}) - middle), 0.0f);
         for (size_t i = 0; i < 4; ++i) {
           for (const float c : {f.p[i].x, f.p[i].y, f.p[i].z, f.uv[i].x, f.uv[i].y}) {
             EXPECT_GE(c, -1e-4f);
@@ -204,7 +207,7 @@ TEST(BlockShape, HeightAndOutlineFollowTheFaces) {
         if (h) {
           EXPECT_TRUE(s.contains({x, y}, 1e-3f));
           EXPECT_LE(*h, s.top + 1e-4f);
-        } else {
+        } else if (!s.flat) {
           EXPECT_FALSE(s.contains({x, y}, -0.02f));
         }
       }
@@ -343,4 +346,38 @@ TEST(BlockShape, FormShadingTellsTheSidesApart) {
   EXPECT_GT(top, left);
   EXPECT_GT(left, right);
   EXPECT_LE(top, 1.0f);
+}
+
+TEST(BlockShape, FlatShapesHaveNoThicknessAndACardTurnsToTheViewer) {
+  const block_shape& sheet = genie::shape_of({*genie::parse_block_shape("sheet")});
+  ASSERT_TRUE(sheet.flat);
+  ASSERT_EQ(faces_of(sheet).size(), 2u) << "a front and a back";
+  EXPECT_EQ(&genie::shape_seen(sheet, genie::view_heading::east), &sheet);
+  // Edge on, bodies still meet a thin strip.
+  float left = 1.0f, right = 0.0f;
+  for (const vec2 p : sheet.silhouette(true)) {
+    left = std::min(left, p.x);
+    right = std::max(right, p.x);
+  }
+  EXPECT_NEAR(right - left, 1.0f / 16.0f, 1e-4f);
+
+  const block_shape& card = genie::shape_of({*genie::parse_block_shape("card")});
+  ASSERT_TRUE(card.faces_view);
+  EXPECT_EQ(card.covers, 0);
+  const tile_face front[] = {tile_face::south, tile_face::west, tile_face::north, tile_face::east};
+  for (int h = 0; h < 8; ++h) {
+    genie::view_2d view;
+    view.heading = static_cast<genie::view_heading>(h);
+    const block_shape& seen = genie::shape_seen(card, view.heading);
+    ASSERT_EQ(faces_of(seen).size(), 1u);
+    const block_face f = faces_of(seen)[0];
+    EXPECT_EQ(f.side, front[h % 4]);
+    const vec2 normal = view.turn_vector({f.normal.x, f.normal.y});
+    EXPECT_NEAR(normal.x, 0.0f, 1e-5f);
+    EXPECT_NEAR(normal.y, 1.0f, 1e-5f) << "toward the viewer";
+    const vec2 across = view.turn_vector(f.p[1].xy() - f.p[0].xy());
+    EXPECT_NEAR(across.x, 1.0f, 1e-5f) << "its picture runs left to right, one cell wide";
+    for (const vec2 p : seen.foot)
+      EXPECT_TRUE(p.x > -1e-4f && p.y > -1e-4f && p.x < 1.0f + 1e-4f && p.y < 1.0f + 1e-4f);
+  }
 }

@@ -138,6 +138,7 @@ renderer_pair make_backend(const app::app_options& o, const std::string& title) 
   render_fns.insert({{"CurveEditor"_key.id, genie::render_curve_editor},
       {"Timeline"_key.id, genie::render_timeline}, {"MemoryBar"_key.id, genie::render_memory_bar},
       {"TileStampPicker"_key.id, genie::render_tile_stamp_picker},
+      {"BlockPalette"_key.id, genie::render_block_palette}, {"BlockGuide"_key.id, genie::render_block_guide},
       {"SpritePivotEditor"_key.id, genie::render_sprite_pivot_editor},
       {"AssetPreview"_key.id, genie::render_asset_preview},
       {"FontPreview"_key.id, genie::render_font_preview},

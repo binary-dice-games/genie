@@ -259,8 +259,8 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
       "TilemapComponent"_key, [&](layer& lyr, object& obj, tilemap_component& map) {
         if (map.tile_sprite() || !map.collision_enabled())
           return;
-        tileset_asset* ts = map.cached_tileset();
-        if (!ts || ts->state() != "loaded"_key)
+        const tileset_asset* ts = collision_tileset(map, map.cached_tileset());
+        if (!ts)
           return;
         const physics_plane_view view{base, lyr, vertical};
         const transform2d world = map.world_transform(ts);
@@ -312,6 +312,9 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
             draw_all(world, tilemap_chunk_ramp_guards(map, *ts, chunk, level), level_height(level));
             draw_all(world, tilemap_chunk_ramp_blocks(map, *ts, chunk, level), level_height(level));
           }
+          for (int32_t level : map.block_levels())
+            for (const block_footprint& f : tilemap_chunk_block_collision(map, *ts, chunk, level))
+              draw_all(world, {f.polygon}, level_height(level));
         }
       });
 

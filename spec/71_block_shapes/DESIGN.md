@@ -100,6 +100,21 @@ A shape is data, built in code, with a stable id that maps store:
 | Cut | Diagonal (triangular prism); Half (vertical); Panel (1/4 thick) |
 | Round, upright | Cylinder (radius 1/2); Column (1/4); Pole (1/8); Rounded corner (1/2); Quarter round (radius 1: four make a cylinder two cells wide); Cone; Dome |
 | Round, lying | Barrel (half cylinder); Rounded edge |
+| Flat | Card; Sheet |
+
+**Flat shapes** have no thickness, for upright pictures: barrels, fountains, fences.
+Both stand in the middle of the cell, and what is transparent in the tile is
+see-through, for shadows too.
+
+- The **Card** turns to the viewer (`shape_seen()`), for a sprite-like object one
+  cell wide. It stays inside the cell's box in every view, so the order holds. Bodies
+  meet a circle of radius 3/8, and it does not block light, as a sprite does not.
+- The **Sheet** is fixed and has a front and a back, so neighbours join into one wide
+  picture. Cards cannot: seen from the side they would stand one behind another. Bodies
+  and light meet a strip 1/16 thick.
+- One painted side is enough. A Card without a tile on the side facing the viewer
+  shows the first one painted; a Sheet shows the other side's, mirrored, so a picture
+  over several cells stays in one piece from behind.
 
 **Thin wall** is what painting a wall tile on an empty cell makes, and what every
 wall of an old scene is. It has a panel on each side that has a tile or that the
@@ -208,8 +223,15 @@ blocks on load, which rewrites every reader of ramps for no visible gain.
 
 ### 4.1 Blocks
 
-`tile_quads` emits a block's faces after the view turns them; faces turned away
-are dropped, and parts of a concave shape (Stairs) go far to near. A block is
+`tile_quads` emits a block's faces after the view turns them. **Faces are culled by
+the cell's six sides before they are built**: a shape's face stores which sides of
+the cell it leans toward (`block_face::toward`), a view shows one to three of them
+(`cell_sides_seen()`: from the side only the front one, under perspective also the
+one toward the eye), and a face that leans toward none is skipped with one mask
+test. The mask comes from the normal, not from the slot: a slope wears the top's
+tile but leans toward a side too, and is seen from there. The few faces that remain
+and are still turned away (curves, slopes) are dropped by their winding on the
+screen, and parts of a concave shape (Stairs) go far to near. A block is
 **one item** in `volume_draw_order()` and `lattice_draw_order()`, in the place of
 its cell's faces. This is sound because a side and the top of a cell are
 already neighbours in a column's chain, and exact because nothing leaves its box.
@@ -242,6 +264,8 @@ shows the need, each chunk caches its blocks' corners and uvs by revision. Round
 shapes have a fixed number of segments, with a coarser version when a cell is
 under 24 pixels.
 
+The mask test of 4.1 keeps the cost of a face the view cannot show to a lookup.
+
 ## 5. Light
 
 ### 5.1 Lights
@@ -249,7 +273,7 @@ under 24 pixels.
 Walls already carry a facing direction for the light test. Blocks extend it from
 four directions to any: the vertex's free "upright" kind 5 plus its offset bits
 hold a 6-bit azimuth and a steepness, and the G-buffer's facing channel uses its
-free codes 64-191. A steep face is weighted fully, a slope by half, a top not at
+free codes 64-191. A triangle takes light but no shadows. A steep face is weighted fully, a slope by half, a top not at
 all. At the four axes the result equals a cube wall's, so a rounded corner joins
 a wall without a step in brightness. Rejected: true 3D normals, which would light
 blocks differently from the painted walls beside them.
@@ -266,9 +290,12 @@ the shading their artist drew.
 
 ### 5.3 Shadows, light occlusion, ambient occlusion
 
-- **Shadows (33):** each drawn face of a block that casts is stamped as a caster
+- **Shadows (33):** each face of a block that casts is stamped as a caster
   quad. Together they are the exact shadow of the shape. Flat faces receive as
-  walls do; a curved side receives as one card through its middle.
+  walls do; a curved side receives as one card through its middle. A top at
+  height 0 is the ground and receives as the floor does; blocks below the ground
+  cast nothing on it. Faces have their own caster limit, 16 times `max_casters`,
+  so a map of blocks does not use up that of the sprites.
 - **Light occlusion (50):** the footprint's outline replaces the cell's square;
   shared sides of neighbouring full blocks merge, as now.
 - **Ambient occlusion (60):** the grid rule asks `covers`; other shapes darken
@@ -282,7 +309,7 @@ painting tiles on it later does not change where bodies can go. The exception is
 walls made by painting tiles (shape id 0): there the tile's `collision` property
 decides, as in 57, or decorative walls of old scenes would start to block.
 Each block can override it: **Solid**, **None** for decoration, or **From
-tiles**, where each slot's tile decides with the geometry of the shape. Ramps
+tiles**: solid, in the geometry of the shape, if any painted slot's tile collides. Ramps
 keep the guards and levels they have.
 
 ### 6.1 Height inside a level
@@ -295,7 +322,8 @@ at most 1/4 of a level higher (so Slab 1/4 and Stairs are walkable), and takes
 its height from `height_at()`. A body without an agent treats every block as
 solid, as with ramps.
 
-Ramps and Wedges keep side guards and the simulation in both levels (54). In
+Ramps keep side guards and the simulation in both levels (54); other blocks need
+no guards, since the pre-solve check stops a body beside them. In
 vertical-plane scenes the silhouette is the shape, so a Wedge is a slope and a
 flipped one a sloped ceiling.
 
@@ -322,6 +350,11 @@ pick, levels, slices, undo and their keys are shared.
 - The brush places shape + turn + color, and leaves tiles already painted there.
   `[` and `]` turn the block; a Flip button turns it upside down. Until turned by
   hand, a slope rises the way the view looks, as ramps do now.
+- Painting the shape a cell already holds turns it a quarter clockwise, as with
+  ramps, and the rest of the stroke takes that turn. It acts on the block under
+  the pointer, before **On surface**: a slope is aligned far more often than
+  stacked. Shift places instead. Shapes a quarter turn does not change
+  (`shape_turns()`) and thin walls, which add sides, are placed as always.
 - The **Thin wall** brush acts on one side of the cell, the one the Wall surface
   would paint, and adds it to the panels already there. Any other shape replaces
   the cell's block.
@@ -336,8 +369,9 @@ pick, levels, slices, undo and their keys are shared.
 **Tiles mode** paints slots. Hovering a visible part of a shape highlights every
 face with the same `side`, and painting sets that slot. The Floor / Wall / Sides
 / Top choice stays, and is what an empty cell uses: painting a wall there makes a
-Thin wall. The Ramp button moves to
-Blocks mode.
+Thin wall. Stamps and rectangles always use it, as they cover areas. The Ramp
+button stays: it paints a ramp with its tile or stamp in one step, which Blocks mode,
+having no tiles, cannot. Both make the same ramp.
 
 ### 7.1 Reference tiles
 
@@ -354,11 +388,12 @@ outside the outline is not seen.
 - They are named by the shape's sides before it is turned. A Ramp uses the
   Wedge's.
 - **Show guides** in Tiles mode lays them over the blocks in the scene and over the
-  tile in the palette, for the block's turn and flip, so the lines on the tile
-  can be compared with the lines on the shape.
+  tile in hand (of the side under the pointer), for the block's turn and flip, so the
+  lines on the tile can be compared with the lines on the shape.
 - **Export reference tiles** in the shape palette writes them as PNGs at the
-  tileset's tile size (or a multiple, for painting in high resolution), to use
-  as a layer in a paint program. MCP has the same as `export_block_guides`.
+  tileset's tile size (or 2, 4 or 8 times it, for painting in high resolution; 32
+  pixels without a tileset) into the project's `reference_tiles/`, to use as a layer in
+  a paint program. MCP has the same as `export_block_guides`.
 
 `reference_tiles/` holds a set at 256 pixels, `<shape>/<side>.png`, and a sheet
 per shape that shows its tiles beside the shape wearing them, e.g.:
@@ -389,7 +424,7 @@ const block_shape* find_block_shape(uint16_t id);
 block_ref block_at(tile_coord cell, int32_t level) const;
 void set_blocks(const std::vector<tile_coord>& cells, int32_t level, const block_ref& block);
 float block_height_at(vec2 world, int32_t level) const;   // height of the surface, world units
-std::vector<color4> block_colors() const;
+std::vector<color3> block_colors() const;
 
 /// The edges of the faces that show slot `side`, in tile space (0..1), without the
 /// lines inside a flat surface. Empty if the shape never shows it.
@@ -399,7 +434,8 @@ std::vector<std::array<vec2, 2>> block_guide_lines(const block_ref& block, tile_
 - `set_blocks()` on a map that cannot take structure (57) warns and does nothing.
 - A shape id is never reused or given another form.
 - Scripts: `tilemap.get_block()`, `set_blocks()`, `block_height()`, with shape
-  names (`"wedge"`; `"thin_wall"` takes its sides). MCP: `paint_blocks`,
+  names (`"wedge"`; `"thin_wall"` takes its `sides`, a string such as `"south west"`,
+  as methods have no lists of strings). MCP: `paint_blocks`,
   `list_block_shapes` and `export_block_guides`.
 
 ## 9. Limits
@@ -407,7 +443,9 @@ std::vector<std::array<vec2, 2>> block_guide_lines(const block_ref& block, tile_
 - Cards that cut into a block, such as a wide sprite in a tight corner, can be
   clipped (4.2).
 - Shapes stay in their cell. An arch, a large dome or a tree is several cells.
-- Raised tops do not receive shadows, as raised floors do not today.
+- Raised tops do not receive shadows, as raised floors do not today; nor do
+  triangular faces.
+- A block with neither color nor tiles is not drawn and casts no shadow, but is solid.
 - In the Top view, a Wedge seen from its high side hides its slope, as in 54.
 - Physics is per level: a body does not pass under a flipped slab in its own
   level, and navigation ignores partial tops.
@@ -451,7 +489,7 @@ cull volumes, floor agent), `src/render` (quads, vertex kinds), `src/imgui`
   shape, turn and flip; an exported tile has the asked size.
 - Order: the prototype's random scenes against a depth buffer become a unit test.
 - Storage: pack and unpack, undo, pages, save and load; an old map with ramps
-  draws the same pixels after conversion.
+  keeps its chunks and draws the same pixels.
 - Render: screenshots of a catalogue scene in Top, Side, Isometric and 3D on both
   backends, in colors and in tiles; a map painted only with tiles is pixel-identical.
 - Physics, navigation, scripts, MCP and editor tools: per step of `PLAN.md`.

@@ -415,6 +415,13 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   }
 }
 
+rect block_slot_uv(const atlas_image_entry& entry, vec2 tile_size) {
+  const float w = entry.pixel_size.x > 0.0f ? std::min(tile_size.x / entry.pixel_size.x, 1.0f) : 1.0f;
+  const float h = entry.pixel_size.y > 0.0f ? std::min(tile_size.y / entry.pixel_size.y, 1.0f) : 1.0f;
+  return {{entry.uv.min.x, entry.uv.max.y - (entry.uv.max.y - entry.uv.min.y) * h},
+      {entry.uv.min.x + (entry.uv.max.x - entry.uv.min.x) * w, entry.uv.max.y}};
+}
+
 namespace {
 
 /// @brief What the blocks of one append_wall_quads() call share.
@@ -433,6 +440,7 @@ struct block_painter {
   const void* owner;
   bool solid_view; ///< The Blocks mode of the editor shows this map.
   std::vector<color3> palette = map.block_colors();
+  face_view shows = face_view_of(view);
 
   void append(const wall_draw& w) const;
 
@@ -443,15 +451,6 @@ struct block_painter {
     return w.color <= palette.size() ? palette[w.color - 1u] : color3{0.5f, 0.5f, 0.5f};
   }
 };
-
-/// @brief The part of an atlas image a slot shows: the cell at its bottom left
-///        (a wall's image may be larger).
-rect slot_uv(const atlas_image_entry& entry, vec2 tile_size) {
-  const float w = entry.pixel_size.x > 0.0f ? std::min(tile_size.x / entry.pixel_size.x, 1.0f) : 1.0f;
-  const float h = entry.pixel_size.y > 0.0f ? std::min(tile_size.y / entry.pixel_size.y, 1.0f) : 1.0f;
-  return {{entry.uv.min.x, entry.uv.max.y - (entry.uv.max.y - entry.uv.min.y) * h},
-      {entry.uv.min.x + (entry.uv.max.x - entry.uv.min.x) * w, entry.uv.max.y}};
-}
 
 void block_painter::append(const wall_draw& w) const {
   atlas_asset* atlas = map.cached_atlas();
@@ -470,7 +469,7 @@ void block_painter::append(const wall_draw& w) const {
   const uint64_t part = block_shadow_part(w.cell, w.at.level);
   const bool round = w.shape->radius > 0.0f || w.shape->foot.size() > 4;
   edges.enter({tile_face::block, w.at.level * 4096 + w.cell.y, static_cast<float>(w.cell.x)});
-  for (const block_quad& q : block_quads(shown, view.heading, all)) {
+  for (const block_quad& q : block_quads(shown, view.heading, all, cell_sides_seen(shows, w))) {
     std::array<vec2, 4> ground;
     std::array<vec2, 4> clip;
     for (size_t i = 0; i < 4; ++i) {
@@ -497,7 +496,7 @@ void block_painter::append(const wall_draw& w) const {
         continue;
       if (atlas->page_count(atlas_channel::Normal) > 0)
         material.normal = resolve_atlas_page_texture(r, *atlas, path, atlas_channel::Normal, entry.page, s);
-      uv = slot_uv(entry, ts->definition().grid.tile_size);
+      uv = block_slot_uv(entry, ts->definition().grid.tile_size);
     } else {
       const float shade = block_form_shade(normal);
       // Lights shade a face by which way it looks; half of the fixed shade
@@ -558,7 +557,9 @@ void block_painter::append(const wall_draw& w) const {
     if (edges.active() && !round)
       edges.add(vertex_at);
 
-    if (!shadow_rec)
+    // A top at height 0 is the ground, where the floor shadows lie.
+    const bool on_ground = std::all_of(q.heights.begin(), q.heights.end(), [](float h) { return std::abs(h) < 1e-3f; });
+    if (!shadow_rec || on_ground)
       continue;
     // Whatever stands up hides the floor shadows behind it, and its upright
     // faces receive their own.
@@ -579,6 +580,11 @@ void block_painter::append(const wall_draw& w) const {
     // The whole face hides what is behind it, whatever its tile leaves out.
     rec.albedo = frame.white();
     rec.uv_min = rec.uv_max = {0.5f, 0.5f};
+    if (w.shape->flat && q.image >= 0) { // but it is seen through a flat shape's
+      rec.albedo = material.albedo;
+      rec.uv_min = {verts[0].u, verts[0].v};
+      rec.uv_max = {verts[2].u, verts[2].v};
+    }
     if (upright) {
       const float half = base.length() * 0.5f;
       const vec2 middle = (ground[2] + ground[3]) * 0.5f;

@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <numbers>
+#include <string_view>
 #include <utility>
 
 namespace bdg::genie {
@@ -350,6 +351,36 @@ form dome() {
   return turned_solid(profile);
 }
 
+/// The front of an upright surface through the middle of the cell.
+block_face middle_face() {
+  return make_face(tile_face::south, {vec3{0, 0.5f, 1}, {1, 0.5f, 1}, {1, 0.5f, 0}, {0, 0.5f, 0}});
+}
+
+/// The ground under it: a strip as thick as a thin wall.
+outline middle_strip() {
+  const float h = kThin * 0.5f;
+  return {{0, 0.5f - h}, {1, 0.5f - h}, {1, 0.5f + h}, {0, 0.5f + h}};
+}
+
+/// Bodies go round it as round a barrel; `shape_seen()` gives what is drawn.
+form card() {
+  constexpr float kRadius = 0.375f;
+  outline foot;
+  for (int i = 0; i < 8; ++i) {
+    const float a = kPi * (2.0f * static_cast<float>(i) + 1.0f) / 8.0f;
+    foot.push_back({0.5f + kRadius * std::cos(a), 0.5f + kRadius * std::sin(a)});
+  }
+  form out{{{middle_face()}}, foot};
+  out.radius = kRadius;
+  return out;
+}
+
+form sheet() {
+  return {{{middle_face(),
+              make_face(tile_face::north, {vec3{1, 0.5f, 1}, {0, 0.5f, 1}, {0, 0.5f, 0}, {1, 0.5f, 0}})}},
+      middle_strip()};
+}
+
 struct entry {
   block_shape_info info;
   form (*make)();
@@ -383,6 +414,8 @@ const std::vector<entry>& entries() {
       {{38, "dome", "Dome", "Round"}, dome},
       {{39, "barrel", "Barrel", "Round"}, barrel},
       {{40, "rounded_edge", "Rounded edge", "Round"}, rounded_edge},
+      {{41, "card", "Card", "Flat"}, card},
+      {{42, "sheet", "Sheet", "Flat"}, sheet},
   };
   return all;
 }
@@ -430,6 +463,30 @@ block_face flipped(block_face f) {
   return f;
 }
 
+/// Fills in the cell sides @p f looks toward and lies on.
+void judge(block_face& f) {
+  struct axis {
+    uint8_t bit;
+    float lean;
+    float (*off)(const vec3&);
+  };
+  const axis axes[] = {
+      {block_side_bit(tile_face::south), f.normal.y, [](const vec3& p) { return 1.0f - p.y; }},
+      {block_side_bit(tile_face::west), -f.normal.x, [](const vec3& p) { return p.x; }},
+      {block_side_bit(tile_face::north), -f.normal.y, [](const vec3& p) { return p.y; }},
+      {block_side_bit(tile_face::east), f.normal.x, [](const vec3& p) { return 1.0f - p.x; }},
+      {kCoversTop, f.normal.z, [](const vec3& p) { return 1.0f - p.z; }},
+      {kCoversBottom, -f.normal.z, [](const vec3& p) { return p.z; }},
+  };
+  f.toward = f.on = 0;
+  for (const axis& a : axes) {
+    if (a.lean > 1e-5f)
+      f.toward |= a.bit;
+    if (std::all_of(f.p.begin(), f.p.end(), [&](const vec3& p) { return std::abs(a.off(p)) < kEps; }))
+      f.on |= a.bit;
+  }
+}
+
 /// Area of the faces lying on the plane where @p on_plane holds.
 template <typename OnPlane>
 bool fills(const block_shape& s, const OnPlane& on_plane) {
@@ -445,8 +502,9 @@ void measure(block_shape& s) {
   s.bottom = 1.0f;
   s.top = 0.0f;
   s.shows = 0;
-  for (const auto& part : s.parts)
-    for (const block_face& f : part) {
+  for (auto& part : s.parts)
+    for (block_face& f : part) {
+      judge(f);
       for (const vec3& p : f.p) {
         s.bottom = std::min(s.bottom, p.z);
         s.top = std::max(s.top, p.z);
@@ -485,6 +543,11 @@ block_shape finished(const block_shape_info& info, form made, int turns, bool fl
       out.push_back(turned(flip ? flipped(f) : f, turns));
   }
   measure(s);
+  s.flipped = flip;
+  s.flat = std::string_view{info.group} == "Flat";
+  s.faces_view = s.flat && s.radius > 0.0f;
+  if (s.faces_view)
+    s.shows = 15; // the side toward the viewer, or the one that has a tile
   return s;
 }
 
@@ -562,6 +625,12 @@ bool block_shape::contains(vec2 at, float grow) const {
 
 std::vector<vec2> block_shape::silhouette(bool from_east) const {
   std::vector<vec2> pts;
+  if (faces_view)
+    return {{0, 0}, {1, 0}, {1, 1}, {0, 1}}; // from either side
+  if (flat) // edge on it keeps the thickness of its strip
+    for (const vec2 p : foot)
+      for (const float z : {bottom, top})
+        pts.push_back({from_east ? 1.0f - p.y : p.x, z});
   for (const auto& part : parts)
     for (const block_face& f : part)
       for (const vec3& p : f.p)
@@ -670,6 +739,39 @@ const block_shape& shape_of(const block_ref& block) {
   return variants()[index * kVariants + (block.flipped ? 4 : 0) + (block.turns & 3)];
 }
 
+const block_shape& shape_seen(const block_shape& shape, view_heading heading) {
+  if (!shape.faces_view)
+    return shape;
+  // By heading, then upside down.
+  static const std::vector<block_shape> all = [] {
+    std::vector<block_shape> out;
+    for (const bool flip : {false, true})
+      for (int h = 0; h < 8; ++h) {
+        view_2d view;
+        view.heading = static_cast<view_heading>(h);
+        const vec2 right = view.unturn_vector({1.0f, 0.0f}), near = view.unturn_vector({0.0f, 1.0f});
+        const auto stand = [&](vec2 p) { return vec2{0.5f, 0.5f} + right * (p.x - 0.5f) + near * (p.y - 0.5f); };
+        constexpr tile_face kFront[] = {tile_face::south, tile_face::west, tile_face::north, tile_face::east};
+        block_shape s = shape_of({*parse_block_shape("card"), 0, flip});
+        block_face& f = s.parts[0][0];
+        for (vec3& p : f.p) {
+          const vec2 q = stand(p.xy());
+          p = {q.x, q.y, p.z};
+        }
+        f.normal = newell(f.p);
+        f.side = kFront[h % 4];
+        judge(f);
+        s.radius = 0.0f;
+        s.foot.clear();
+        for (const vec2 p : middle_strip())
+          s.foot.push_back(stand(p));
+        out.push_back(std::move(s));
+      }
+    return out;
+  }();
+  return all[static_cast<size_t>(heading) % 8 + (shape.flipped ? 8 : 0)];
+}
+
 const block_shape& thin_wall_panel(uint8_t sides, tile_face side) {
   // Its form depends on which neighbours around the cell it meets.
   static const std::vector<block_shape> all = [] {
@@ -700,8 +802,10 @@ uint8_t ramp_turns_of(tile_face ramp) {
 std::vector<block_face> ramp_faces(uint8_t turns, float low, float high) {
   face_list faces = wedge_faces(low, high);
   add_bottom(faces, square());
-  for (block_face& f : faces)
+  for (block_face& f : faces) {
     f = turned(f, turns & 3);
+    judge(f);
+  }
   return faces;
 }
 
@@ -719,7 +823,8 @@ std::vector<std::array<vec2, 2>> block_guide_lines(const block_ref& block, tile_
     size_t count = edges.empty() ? 0 : edges.back().face + 1;
     for (const auto& part : shape.parts)
       for (const block_face& f : part) {
-        if (f.side != side)
+        // A Card shows whichever side faces the viewer, whole.
+        if (f.side != side && !(shape.faces_view && side != tile_face::floor))
           continue;
         for (size_t i = 0; i < 4; ++i)
           if ((f.uv[(i + 1) % 4] - f.uv[i]).length() > 1e-4f)

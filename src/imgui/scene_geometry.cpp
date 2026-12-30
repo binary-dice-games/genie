@@ -260,9 +260,12 @@ void scene_walk::run() {
 #ifndef GENIE_PLAYER_ONLY
   if (!f_.game_view && !f_.offscreen && gs_.editor_manager) {
     geometry_.cut = make_slice_cut(const_cast<context&>(gs_), f_.sc);
-    if (gs_.editor_manager->show_tile_edges())
-      if (const auto target = selected_tilemap(const_cast<context&>(gs_)))
-        geometry_.edges = {target->map, white_};
+    const editor_manager& em = *gs_.editor_manager;
+    const auto target = selected_tilemap(const_cast<context&>(gs_), /*blocks=*/true);
+    if (target && (em.show_tile_edges() || (em.show_block_guides() && !em.blocks_mode())))
+      geometry_.edges = {target->map, white_};
+    if (target && em.blocks_mode() && !em.show_block_tiles() && target->map->takes_structure(target->ts))
+      geometry_.solid_map = target->map;
   }
 #endif
   // What the cull volumes hide (spec/67_cull_volumes): in the game's own
@@ -471,8 +474,33 @@ void scene_walk::add_map_casters(
       if (wall.shape) {
         const vec2 centre = lv_.turn(wall.origin + wall.size * 0.5f);
         const uint64_t part = block_shadow_part(wall.cell, wall.at.level);
+        if (wall.shape->flat) {
+          // One card with the picture's outline, whichever side the light is on.
+          const auto quads = block_quads(wall, lv_.heading, /*all=*/true);
+          if (quads.empty() || (quads[0].image >= 0 && (!atlas || !ts)))
+            continue;
+          const block_quad& q = quads[0];
+          rect uv{{0.5f, 0.5f}, {0.5f, 0.5f}};
+          ImTextureID albedo = white_;
+          if (q.image >= 0) {
+            const atlas_image_entry& entry = atlas->image(q.image);
+            albedo = resolve_atlas_page_texture(r_, *atlas, atlas_path, atlas_channel::Albedo, entry.page, s_);
+            uv = block_slot_uv(entry, ts->definition().grid.tile_size);
+          }
+          const auto u = [&](size_t i) { return uv.min.x + (uv.max.x - uv.min.x) * q.uv[i].x; };
+          const auto v = [&](size_t i) { return uv.min.y + (uv.max.y - uv.min.y) * q.uv[i].y; };
+          shadow_caster caster;
+          if (albedo && q.heights[0] > 1e-3f &&
+              make_wall_shadow_caster(lv_.turn(q.ground[3]), lv_.turn(q.ground[2]), q.heights[3], q.heights[0], &obj,
+                  part, u(3), u(2), v(3), v(0), albedo, caster)) {
+            caster.alpha = alpha * shown;
+            shadows_->casters.push_back(caster);
+          }
+          continue;
+        }
         for (const block_quad& q : block_quads(wall, lv_.heading)) {
-          if (q.normal.z < -0.5f)
+          // Underneath, or below the ground the shadows lie on.
+          if (q.normal.z < -0.5f || *std::max_element(q.heights.begin(), q.heights.end()) < 1e-3f)
             continue;
           std::array<vec2, 4> ground;
           std::transform(q.ground.begin(), q.ground.end(), ground.begin(), [&](vec2 p) { return lv_.turn(p); });
@@ -653,7 +681,7 @@ void scene_walk::add_walls(
   std::vector<wall_ref> run{ref_of(cells[ci])};
   while (ci + 1 < cells.size() && cells[ci + 1].obj == obj && cells[ci + 1].cell_index == kTilemapWallCell)
     run.push_back(ref_of(cells[++ci]));
-  const std::vector<wall_draw> walls = walls_at(map, run, tile_time_);
+  const std::vector<wall_draw> walls = walls_at(map, run, tile_time_, geometry_.solid_map == &map);
   f_.count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
   append_wall_quads(
       r_, map, walls, s_, lv, geometry_, facing_scale(), shadows_, obj, f_.settings.ambient_occlusion);
@@ -661,6 +689,7 @@ void scene_walk::add_walls(
 
 void scene_walk::add_whole_map(object& obj, tilemap_component& map, const view_2d& lv) {
   face_view shown = face_view_of(lv);
+  shown.solid = geometry_.solid_map == &map;
   std::optional<map_cull> cull;
   if (!volumes_->empty())
     shown.cull = &cull.emplace(volumes_->for_map(map));
@@ -678,7 +707,7 @@ void scene_walk::add_whole_map(object& obj, tilemap_component& map, const view_2
   // A map with one sort entry draws its walls over its floor, and what is
   // under the floor before it.
   const auto built = shadow_walls_.find(&map);
-  const bool covered = built != shadow_walls_.end() && std::all_of(chunks.begin(), chunks.end(), [&](tile_coord c) {
+  const bool covered = !shown.solid && built != shadow_walls_.end() && std::all_of(chunks.begin(), chunks.end(), [&](tile_coord c) {
     return std::binary_search(built->second.chunks.begin(), built->second.chunks.end(), c, by_xy);
   });
   std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, chunks, shown)

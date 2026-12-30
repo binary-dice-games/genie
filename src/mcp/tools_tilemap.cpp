@@ -1,9 +1,12 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_tilemap.cpp
-/// @brief MCP tool `paint_tiles` (spec/30_tilemaps/DESIGN.md section 5.5).
+/// @brief MCP tools `paint_tiles` (spec/30_tilemaps/DESIGN.md section 5.5),
+///        `paint_blocks`, `list_block_shapes` and `export_block_guides`
+///        (spec/71_block_shapes/DESIGN.md section 8).
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/editor/block_tools.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
@@ -316,9 +319,174 @@ json paint_tiles(tool_context& tc, const json& a) {
   return {{"id", ref.object_id.id}, {"changed", order.size()}, {"unresolved", unresolved}};
 }
 
+// ── Blocks (spec/71_block_shapes) ────────────────────────────────────────────
+
+/// @brief The block @p a describes, without a thin wall's default sides.
+block_ref parse_block(const json& a) {
+  const std::string shape = a.value("shape", "cube");
+  const auto id = parse_block_shape(shape);
+  if (!id)
+    throw tool_error("invalid_argument", "there is no block shape '" + shape + "'", "see list_block_shapes");
+  const auto collision = parse_block_collision(a.value("collision", "standard"));
+  if (!collision)
+    throw tool_error("invalid_argument", "'collision' must be standard, solid, from_tiles or none");
+  const int color = a.value("color", 1);
+  if (color < 0 || color >= kBlockColors)
+    throw tool_error("invalid_argument", "'color' must be 0.." + std::to_string(kBlockColors - 1));
+  block_ref b{*id, static_cast<uint8_t>(a.value("turns", 0) & 3), a.value("flipped", false), *collision,
+      static_cast<uint8_t>(color)};
+  if (!b.thin())
+    return b;
+  b.turns = 0;
+  b.flipped = false;
+  for (const json& name : a.value("sides", json::array({"south"}))) {
+    const auto side = name.is_string() ? parse_tile_face(name.get<std::string>()) : std::nullopt;
+    if (!side || !block_side_bit(*side))
+      throw tool_error("invalid_argument", "'sides' takes north, south, east and west");
+    b.shape |= block_side_bit(*side);
+  }
+  return b;
+}
+
+json paint_blocks(tool_context& tc, const json& a) {
+  auto sc = resolve_scene(tc, a);
+  if (!a.contains("object"))
+    throw tool_error("invalid_argument", "'object' is required");
+  const auto ref = parse_object_ref(tc, a["object"], sc);
+  auto* map = require_object(tc, ref).component_as<tilemap_component>();
+  if (!map)
+    throw tool_error("invalid_argument", "the object has no TilemapComponent");
+  if (tc.ctx.asset_manager)
+    map->resolved_tileset(*tc.ctx.asset_manager);
+  if (!map->takes_structure())
+    throw tool_error("wrong_state", "this map takes no blocks (subdivided, or a tile sprite)");
+  const std::string page = a.value("page", map->active_page());
+  if (!map->has_page(page))
+    throw tool_error("not_found", "the tilemap has no page '" + page + "'");
+  const bool erase = a.value("erase", false), recolor = a.value("recolor", false);
+  const block_ref block = erase ? block_ref{} : parse_block(a);
+  const std::vector<tile_coord> cells = parse_cells(a);
+  const int32_t level = a.value("level", 0), height = a.value("height", 1);
+  if (height < 1 || height > 256 || cells.size() * static_cast<size_t>(height) > 1u << 20)
+    throw tool_error("invalid_argument", "'height' must be 1..256, and the volume at most 1048576 blocks");
+
+  // Written on the asked page, leaving the shown one as it was.
+  struct page_guard {
+    tilemap_component& map;
+    std::string former;
+    ~page_guard() {
+      map.set_page(former);
+    }
+  } restore{*map, map->page()};
+  map->set_page(page);
+  surface_tiles old;
+  for (int32_t z = level; z < level + height; ++z)
+    for (const tile_coord c : cells) {
+      if ((erase || recolor) && !has_block(*map, c, z))
+        continue;
+      block_write w{c, z, block, erase};
+      if (recolor) {
+        w.block = map->block_at(c, z);
+        if (const tile_face ramp = map->ramp_at(c, z); is_ramp(ramp))
+          w.block = {ramp_shape_id(), ramp_turns_of(ramp), false, w.block.collision};
+        w.block.color = block.color;
+      }
+      for (const face_ref& at : block_write_faces(z))
+        old.try_emplace({at.level, static_cast<int32_t>(at.face), c.x, c.y}, map->get_tile(c, std::nullopt, at));
+      apply_block_write(*map, w);
+    }
+  const auto changed = commit_surface_writes(tc.ctx, ref, page, old);
+  if (!changed)
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
+  return {{"id", ref.object_id.id}, {"changed", *changed}};
+}
+
+json list_block_shapes(tool_context&, const json&) {
+  json shapes = json::array();
+  const auto add = [&](const block_ref& b, const char* title, const char* group) {
+    json sides = json::array();
+    for (const tile_face side : {tile_face::floor, tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+      if (!block_guide_lines(b, side).empty())
+        sides.push_back(side == tile_face::floor ? "top" : tile_face_name(side));
+    shapes.push_back({{"name", block_shape_name(b.shape)}, {"title", title}, {"group", group}, {"sides", sides}});
+  };
+  add({15}, "Thin wall", "Full");
+  for (const block_shape_info& s : block_shape_catalogue())
+    add({s.id}, s.title, s.group);
+  return {{"shapes", shapes}};
+}
+
+json export_guides(tool_context& tc, const json& a) {
+  const int size = a.value("size", 32);
+  if (size < 8 || size > 1024)
+    throw tool_error("invalid_argument", "'size' must be 8..1024");
+  const auto dir = (tc.ctx.project_dir.empty() ? tc.ctx.resource_dir : tc.ctx.project_dir) / "reference_tiles";
+  return {{"path", dir.generic_string()}, {"files", export_block_guides(dir, size).size()}};
+}
+
+void register_block_tools(tool_registry& reg) {
+  tool_def d;
+  d.name = "paint_blocks";
+  d.description =
+      "Fill cells of a tilemap (an object with a TilemapComponent) with a block shape in a color of the map's "
+      "palette, shaded and solid without any tile; the tiles already on the cell's faces show on it, and "
+      "paint_tiles adds more. 'height' stacks levels, 'recolor' only colors the blocks there, 'erase' removes "
+      "blocks and their tiles. Cells are a 'rect' [x0, y0, x1, y1] (inclusive) or 'cells' [[x, y], ...]. Returns the "
+      "number of changed cells. One undo step.";
+  d.input_schema = obj_schema(
+      {
+          {"scene", {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}}},
+          {"object", kObjectAddr},
+          {"shape", {{"type", "string"}, {"description", "A name of list_block_shapes; default cube."}}},
+          {"color", {{"type", "integer"},
+               {"description", "1..63 of the map's block_colors (default 1); 0: only its tiles are drawn."}}},
+          {"turns", {{"type", "integer"},
+               {"description", "Quarter turns to the right; 0: slopes rise toward the north, 1: east, ..."}}},
+          {"flipped", {{"type", "boolean"}, {"description", "Upside down."}}},
+          {"sides", {{"type", "array"}, {"items", {{"type", "string"}}},
+               {"description", "Of thin_wall: the cell sides with a wall; default [\"south\"]."}}},
+          {"collision", {{"type", "string"}, {"enum", json::array({"standard", "solid", "from_tiles", "none"})}}},
+          {"level", {{"type", "integer"}, {"description", "Block level, 0 = on the ground."}}},
+          {"height", {{"type", "integer"}, {"description", "Levels to fill, default 1."}}},
+          {"recolor", {{"type", "boolean"}}},
+          {"erase", {{"type", "boolean"}}},
+          {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+          {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},
+          {"page", {{"type", "string"}, {"description", "Page to change; default the shown one."}}},
+          {"label", {{"type", "string"}, {"description", "Text shown as the undo entry (\"AI: <label>\")."}}},
+          {"expected_revision",
+              {{"type", "integer"}, {"description", "Fail with stale_state if the scene changed since this revision."}}},
+      },
+      {"object"});
+  d.kind = tool_kind::edit;
+  d.default_label = "Paint blocks";
+  d.fn = paint_blocks;
+  reg.add(std::move(d));
+
+  tool_def list;
+  list.name = "list_block_shapes";
+  list.description = "The block shapes paint_blocks takes, each with the cell sides whose tiles show on it.";
+  list.input_schema = obj_schema(json::object(), {});
+  list.kind = tool_kind::query;
+  list.fn = list_block_shapes;
+  reg.add(std::move(list));
+
+  tool_def guides;
+  guides.name = "export_block_guides";
+  guides.description =
+      "Write the reference tile of every side of every block shape, the outlines of the faces a tile of that side "
+      "lands on, as PNGs into the project's reference_tiles folder, to paint over. Returns the folder and file count.";
+  guides.input_schema = obj_schema(
+      {{"size", {{"type", "integer"}, {"description", "Pixels per tile side, 8..1024; default 32."}}}}, {});
+  guides.kind = tool_kind::editor;
+  guides.fn = export_guides;
+  reg.add(std::move(guides));
+}
+
 } // namespace
 
 void register_tilemap_tools(tool_registry& reg) {
+  register_block_tools(reg);
   tool_def d;
   d.name = "paint_tiles";
   d.description =

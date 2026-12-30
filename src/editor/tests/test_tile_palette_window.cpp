@@ -325,3 +325,54 @@ TEST_F(TilePaletteWindowTest, RampDirectionAndEdges) {
   ctx_->event_manager->dispatch({genie::editor_manager::kViewChannel});
   EXPECT_EQ(widget("vbox.body.ramp_rise")->get_as<int32_t>("value"_key, 0), 2);
 }
+
+// ── Blocks mode (spec/71_block_shapes/DESIGN.md section 7) ───────────────────
+
+TEST_F(TilePaletteWindowTest, TheBlocksModeShowsItsOwnControls) {
+  instantiate_window();
+  select(map_id_);
+  auto& em = *ctx_->editor_manager;
+  const auto shown = [&](const char* path) {
+    return widget(std::string{"vbox.body."} + path)->get_as<bool>("visible"_key, true);
+  };
+  const auto change = [&](const std::string& path, auto value) {
+    dynamic payload;
+    payload["value"_key] = value;
+    fire("vbox.body.blocks." + path, "changed"_key, std::move(payload));
+  };
+  EXPECT_TRUE(shown("mode"));
+  EXPECT_FALSE(shown("blocks"));
+  EXPECT_TRUE(shown("tiles"));
+  fire("vbox.body.mode.blocks", "clicked"_key);
+  EXPECT_TRUE(em.blocks_mode());
+  EXPECT_EQ(em.current_tile_tool(), genie::tile_tool::brush);
+  EXPECT_TRUE(shown("blocks"));
+  EXPECT_FALSE(shown("tiles"));
+  EXPECT_FALSE(shown("tools.wall"));
+
+  change("height", int32_t{4});
+  change("on_surface", false);
+  change("recolor", true);
+  change("collision", int32_t{3});
+  change("show_tiles", true);
+  fire("vbox.body.blocks.turn.right", "clicked"_key);
+  fire("vbox.body.blocks.turn.flip", "clicked"_key);
+  const genie::block_brush brush = em.current_block_brush();
+  EXPECT_EQ(brush.height, 4);
+  EXPECT_FALSE(brush.on_surface);
+  EXPECT_TRUE(brush.recolor);
+  EXPECT_EQ(brush.block.collision, genie::block_collision::none);
+  EXPECT_EQ(brush.block.turns, 1);
+  EXPECT_TRUE(brush.block.flipped);
+  EXPECT_TRUE(em.show_block_tiles());
+
+  fire("vbox.body.blocks.export.run", "clicked"_key);
+  EXPECT_TRUE(shown("blocks.exported"));
+  EXPECT_NE(widget("vbox.body.blocks.exported")->get_as<std::string>("text"_key, "").find("reference_tiles"),
+      std::string::npos);
+
+  fire("vbox.body.mode.tiles", "clicked"_key);
+  EXPECT_FALSE(em.blocks_mode());
+  EXPECT_TRUE(shown("tiles"));
+  EXPECT_TRUE(shown("guides"));
+}

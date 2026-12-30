@@ -664,6 +664,8 @@ add_library(genie_core STATIC
   editor/memory_collector.cpp
   editor/atlas_coverage.hpp
   editor/atlas_coverage.cpp
+  editor/block_tools.hpp
+  editor/block_tools.cpp
   editor/tile_palette_window.hpp
   editor/tile_palette_window.cpp
   editor/editor_icons.hpp
@@ -793,6 +795,7 @@ add_library(genie_core STATIC
   imgui/scene_overlays.cpp
   imgui/grid_gizmo.cpp
   imgui/tile_tools.cpp
+  imgui/block_tool.cpp
   imgui/sketch_overlay.cpp
   imgui/curve_overlay.cpp
   render/geometry_batch.hpp
@@ -1162,7 +1165,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/media_preview|imgui/string_table_editor|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|imgui/viewport_editor|imgui/viewport_interact|imgui/scene_gizmos|imgui/scene_overlays|imgui/grid_gizmo|imgui/tile_tools|imgui/sketch_overlay|imgui/curve_overlay|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/media_preview|imgui/string_table_editor|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|imgui/viewport_editor|imgui/viewport_interact|imgui/scene_gizmos|imgui/scene_overlays|imgui/grid_gizmo|imgui/tile_tools|imgui/block_tool|imgui/sketch_overlay|imgui/curve_overlay|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp

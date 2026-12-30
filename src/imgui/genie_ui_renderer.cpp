@@ -168,6 +168,14 @@ ImTextureID atlas_albedo_page_texture(wish::imgui_renderer& r, atlas_asset& atla
 void render_tile_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   draw_stamp_picker(r, node, s);
 }
+
+void render_block_palette(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
+  draw_block_palette(r, node, s);
+}
+
+void render_block_guide(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
+  draw_block_guide(r, node, s);
+}
 #endif // GENIE_PLAYER_ONLY
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {

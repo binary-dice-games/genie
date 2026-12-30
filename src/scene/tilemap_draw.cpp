@@ -474,7 +474,7 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
     const block_ref b = map_.block_at(cell, at.level);
     volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, false, z};
     item.cell = cell;
-    item.shape = &shape_of(b);
+    item.shape = &shape_seen(shape_of(b), heading_);
     if (const auto run = map_.ramp_run_at(cell, at.level); run && b.shape == ramp_shape_id()) {
       item.low = run->low() - static_cast<float>(at.level);
       item.high = run->high() - static_cast<float>(at.level);
@@ -712,6 +712,7 @@ face_view face_view_of(const view_2d& view) {
   out.heading = view.heading;
   out.eye = view.camera;
   out.near_row = view.near_row;
+  out.undersides = view.pitch == view_pitch::side && view.perspective != 0.0f;
   out.faces = static_cast<face_set>(face_bit(kFront[h]) | face_bit(tile_face::block));
   if (view.pitch != view_pitch::side || view.perspective != 0.0f)
     out.faces |= face_bit(tile_face::floor) | kRampFaces;
@@ -727,6 +728,28 @@ face_view face_view_of(const view_2d& view) {
     out.cull_sides = true;
   }
   return out;
+}
+
+uint8_t cell_sides_seen(const face_view& view, const wall_draw& w) {
+  uint8_t seen = 0;
+  for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    if (view.faces & face_bit(side))
+      seen |= block_side_bit(side);
+  // Perspective from the side also looks up at what is above the eye.
+  if (view.faces & face_bit(tile_face::floor))
+    seen |= view.undersides ? kCoversTop | kCoversBottom : kCoversTop;
+  if (view.cull_sides) {
+    view_2d turned;
+    turned.heading = view.heading;
+    const float eye = turned.turn_vector(view.eye).x;
+    const float a = turned.turn_vector(w.origin).x, b = turned.turn_vector(w.origin + w.size).x;
+    const auto [left, right] = side_faces(view.heading);
+    if (std::max(a, b) <= eye)
+      seen = static_cast<uint8_t>(seen & ~block_side_bit(left));
+    if (std::min(a, b) >= eye)
+      seen = static_cast<uint8_t>(seen & ~block_side_bit(right));
+  }
+  return seen;
 }
 
 namespace {
@@ -865,39 +888,39 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
   return out;
 }
 
-std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all) {
+std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all, uint8_t seen) {
   std::vector<block_quad> out;
   if (!w.shape)
     return out;
-  const auto on_side = [](const block_face& f, uint8_t bit) {
-    return std::all_of(f.p.begin(), f.p.end(), [&](const vec3& p) {
-      const float off = bit == block_side_bit(tile_face::south) ? 1.0f - p.y
-          : bit == block_side_bit(tile_face::west)              ? p.x
-          : bit == block_side_bit(tile_face::north)             ? p.y
-          : bit == block_side_bit(tile_face::east)              ? 1.0f - p.x
-          : bit == kCoversTop                                   ? 1.0f - p.z
-                                                                : p.z;
-      return std::abs(off) < 1e-4f;
-    });
-  };
+  const block_shape& shape = shape_seen(*w.shape, heading);
   const float base = static_cast<float>(w.at.level) * w.unit;
   const auto add = [&](const std::vector<block_face>& faces) {
     for (const block_face& f : faces) {
+      if (!(f.toward & seen) || (!all && (f.on & w.hidden)))
+        continue;
       block_quad q;
       q.side = f.side;
       q.image = f.side ? w.slots[static_cast<size_t>(*f.side)] : -1;
+      q.uv = f.uv;
+      if (q.image < 0 && shape.flat) {
+        // Painted once, a Card shows it from everywhere, and a Sheet through
+        // to its back.
+        for (const tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+          if (q.image < 0 && w.slots[static_cast<size_t>(side)] >= 0 &&
+              (shape.faces_view || side == opposite_side(*f.side))) {
+            q.image = w.slots[static_cast<size_t>(side)];
+            q.side = side;
+            if (!shape.faces_view)
+              for (vec2& uv : q.uv)
+                uv.x = 1.0f - uv.x;
+          }
+      }
       if (q.image < 0 && !w.color)
-        continue;
-      bool behind = false;
-      for (uint8_t bit = 1; !all && w.hidden && bit <= kCoversBottom; bit = static_cast<uint8_t>(bit << 1))
-        behind = behind || ((w.hidden & bit) && on_side(f, bit));
-      if (behind)
         continue;
       for (size_t i = 0; i < 4; ++i) {
         q.ground[i] = w.origin + vec2{f.p[i].x * w.size.x, f.p[i].y * w.size.y};
         q.heights[i] = base + f.p[i].z * w.unit;
       }
-      q.uv = f.uv;
       q.normal = f.normal;
       out.push_back(q);
     }
@@ -911,7 +934,7 @@ std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bo
     add(ramp_faces(turns, w.low, w.high));
     return out;
   }
-  const auto& parts = w.shape->parts;
+  const auto& parts = shape.parts;
   if (parts.size() == 1) {
     add(parts[0]);
     return out;

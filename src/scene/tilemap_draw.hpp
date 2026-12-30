@@ -52,6 +52,7 @@ struct face_view {
   /// are skipped chunk by chunk.
   bool cull_sides = false;
   view_heading heading = view_heading::north;
+  bool undersides = true; ///< The undersides of blocks can show.
   vec2 eye{}; ///< The camera, in world units.
   /// Side view: faces reaching nearer than this turned depth are hidden
   /// (`view_2d::near_row`).
@@ -226,7 +227,10 @@ struct block_quad {
 /// @brief The quads of block @p w (`wall_draw::shape`), its parts from far to
 ///        near looking @p heading. Quads with neither tile nor color are left
 ///        out, as are those behind a neighbour unless @p all.
-std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all = false);
+/// @param seen  The sides of its cell the view shows (`cell_sides_seen()`):
+///        faces looking toward none of them are skipped before they are built.
+std::vector<block_quad> block_quads(
+    const wall_draw& w, view_heading heading, bool all = false, uint8_t seen = 0xff);
 
 /// @brief The block that filling @p cell with @p block would draw (the editor's
 ///        preview), or nothing. Thin walls give one item per side.
@@ -239,6 +243,11 @@ bool volume_drawable(const tilemap_component& map);
 
 /// @brief The face planes @p view can show: nothing edge on or turned away.
 face_view face_view_of(const view_2d& view);
+
+/// @brief The sides of @p w's cell (`block_shape::covers` bits) that @p view
+///        can show: only the front one from the side, and under perspective
+///        the side toward the eye.
+uint8_t cell_sides_seen(const face_view& view, const wall_draw& w);
 
 /// @brief The wall faces of @p chunks of a map with walls that @p view can show,
 ///        in no particular order. Needs the tileset and atlas, like

@@ -109,6 +109,92 @@ TEST_F(BlockDraw, SidesAgainstAColoredNeighbourAreLeftOut) {
     }
 }
 
+TEST_F(BlockDraw, FacesTowardHiddenSidesOfTheCellAreSkippedWithoutLosingAny) {
+  // Every shape and turn, left and right of the eye.
+  int32_t n = 0;
+  for (const auto& info : genie::block_shape_catalogue())
+    for (uint8_t variant = 0; variant < 8; ++variant, ++n)
+      map_->set_blocks({{(n % 16) * 2 - 16, (n / 16) * 2 - 12}}, 0,
+          {info.id, static_cast<uint8_t>(variant & 3), info.id != genie::ramp_shape_id() && variant >= 4, {}, 3});
+  map_->set_blocks({{1, 15}}, 1, {15, 0, false, {}, 3});
+  std::vector<genie::wall_draw> all;
+  for (int32_t y = -1; y <= 0; ++y)
+    for (int32_t x = -1; x <= 0; ++x)
+      for (const genie::wall_draw& w : genie::visible_walls(*map_, {{x, y}}, 0.0))
+        all.push_back(w);
+  ASSERT_GT(all.size(), 190u);
+  const auto same = [](const genie::block_quad& a, const genie::block_quad& b) {
+    return a.ground == b.ground && a.heights == b.heights;
+  };
+  for (const genie::view_pitch pitch : {genie::view_pitch::top, genie::view_pitch::side, genie::view_pitch::isometric})
+    for (const float perspective : {0.0f, 0.5f})
+      for (const view_heading heading : {view_heading::north, view_heading::east, view_heading::south, view_heading::west}) {
+        genie::view_2d view{{40.0f, 10.0f}, 1.0f, {800.0f, 600.0f}, {}, perspective};
+        view.pitch = pitch;
+        view.heading = pitch == genie::view_pitch::isometric ? genie::diagonal_heading(heading) : heading;
+        if (pitch == genie::view_pitch::isometric && perspective != 0.0f)
+          continue; // always parallel
+        view.horizon = perspective != 0.0f ? 64.0f : 0.0f;
+        const genie::face_view shows = genie::face_view_of(view);
+        const genie::view_2d north = view.facing_north();
+        size_t kept = 0, total = 0;
+        for (const genie::wall_draw& w : all) {
+          const auto quads = genie::block_quads(w, view.heading, true);
+          const auto seen = genie::block_quads(w, view.heading, true, genie::cell_sides_seen(shows, w));
+          total += quads.size();
+          kept += seen.size();
+          for (const genie::block_quad& q : quads) {
+            std::array<vec2, 4> p;
+            for (size_t i = 0; i < 4; ++i) {
+              const vec2 g = view.turn(q.ground[i]);
+              p[i] = north.to_screen_raised(g, {g.x, g.y - q.heights[i]});
+            }
+            float area = 0.0f;
+            for (size_t i = 0; i < 4; ++i)
+              area += p[i].x * p[(i + 1) % 4].y - p[(i + 1) % 4].x * p[i].y;
+            if (area > 0.5f) {
+              EXPECT_TRUE(std::any_of(seen.begin(), seen.end(), [&](const auto& k) { return same(k, q); }))
+                  << w.shape->name << " pitch " << static_cast<int>(pitch) << " perspective " << perspective
+                  << " heading " << static_cast<int>(heading) << " area " << area;
+            }
+          }
+        }
+        // From the side only one of the cell's six sides shows.
+        if (pitch == genie::view_pitch::side && perspective == 0.0f)
+          EXPECT_LT(kept * 2, total);
+        else
+          EXPECT_LT(kept, total);
+      }
+}
+
+TEST_F(BlockDraw, FlatShapesShowOneTileFromEveryView) {
+  put({0, 0}, 0, "card", 0);
+  put({1, 0}, 0, "sheet", 0);
+  for (genie::wall_draw w : walls()) {
+    ASSERT_TRUE(w.shape && w.shape->flat);
+    EXPECT_TRUE(genie::block_quads(w, view_heading::north).empty()) << "neither tile nor color";
+    w.slots[static_cast<size_t>(tile_face::south)] = 7; // painted once
+    const bool card = w.shape->faces_view;
+    for (const view_heading h : {view_heading::north, view_heading::south, view_heading::east}) {
+      const auto quads = genie::block_quads(w, h, true);
+      ASSERT_EQ(quads.size(), card ? 1u : 2u);
+      for (const genie::block_quad& q : quads) {
+        EXPECT_EQ(q.image, 7);
+        EXPECT_EQ(q.side, tile_face::south) << "painting it changes that tile";
+      }
+      if (!card) {
+        // Each point shows the same part of the picture on both faces.
+        EXPECT_EQ(quads[0].ground[0], quads[1].ground[1]);
+        EXPECT_EQ(quads[0].uv[0], quads[1].uv[1]);
+      }
+    }
+    // Its own tile on another side wins there.
+    w.slots[static_cast<size_t>(tile_face::north)] = 9;
+    const auto back = genie::block_quads(w, view_heading::south, true);
+    EXPECT_EQ(back.back().image, 9);
+  }
+}
+
 TEST_F(BlockDraw, AColoredThinWallIsAPanelPerSide) {
   using genie::block_side_bit;
   map_->set_blocks({{0, 0}}, 0,

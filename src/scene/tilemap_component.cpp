@@ -1321,6 +1321,9 @@ face_ref face_param(const dynamic& p) {
   const int32_t level = p.get_as<int32_t>("level"_key, 0);
   const field* f = p.findField("face"_key);
   if (f && f->is<std::string>() && !f->as<std::string>().empty()) {
+    // The packed blocks, as the editor's undo steps write them back.
+    if (f->as<std::string>() == tile_face_name(tile_face::block))
+      return {tile_face::block, level};
     const auto at = parse_face_ref(f->as<std::string>(), level);
     if (!at)
       throw std::runtime_error("genie::tilemap_component: unknown face \"" + f->as<std::string>() + "\"");

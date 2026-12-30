@@ -114,7 +114,7 @@ struct shadow_pass_params {
   float scale = 0.5f;        ///< Mask resolution relative to the viewport.
   float zoom = 1.0f;         ///< Base camera zoom (world -> pixel).
   shadow_quality quality = shadow_quality::Soft;
-  int max_casters = 256;     ///< Per light and layer; the nearest are kept.
+  int max_casters = 256;     ///< Per light and layer, block faces 16 times as many; the nearest are kept.
   int texture_slots = 16;    ///< Textures one draw may hold ("render.batch_textures").
 };
 

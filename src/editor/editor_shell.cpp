@@ -502,6 +502,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
       .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders & Occluders"))
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
+      .add("blocks", icon_button(genie_icon("prefab"), "Build with Blocks (select a tilemap)"))
       .add("sketch", icon_button(genie_icon("sketch"), "Sketch Mode (K)"))
       .add("spring_l", "\"type\":\"Spring\"")
       .add("build", icon_button(genie_icon("package"), "Build packages (Ctrl+B)"))
@@ -728,6 +729,7 @@ void editor_shell::on_init() {
   bind("menu.view.sketch_mode", action::toggle_sketch_mode);
   bind("menu.view.show_sketch", action::toggle_show_sketch);
   bind("toolbar.tiles", action::toggle_tile_tool);
+  bind("toolbar.blocks", action::toggle_block_tool);
   bind("toolbar.sketch", action::toggle_sketch_mode);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
@@ -1020,7 +1022,8 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.view.world", "checked"_key, em->show_world());
   set("menu.view.sketch_mode", "checked"_key, em->sketch_mode());
   set("menu.view.show_sketch", "checked"_key, em->show_sketch());
-  set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
+  set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none && !em->blocks_mode());
+  set("toolbar.blocks", "checked"_key, em->current_tile_tool() != tile_tool::none && em->blocks_mode());
   set("toolbar.sketch", "checked"_key, em->sketch_mode());
   for (size_t i = 0; i < debug_view_names().size(); ++i)
     set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == static_cast<size_t>(em->current_debug_view()));
@@ -1328,11 +1331,19 @@ void editor_shell::run(context& gs, const bound_action& a) {
     em->set_show_physics_overlay(!em->show_physics_overlay());
     break;
   case action::toggle_tile_tool:
-    em->set_tile_tool(em->current_tile_tool() == tile_tool::none ? tile_tool::brush : tile_tool::none);
+  case action::toggle_block_tool: {
+    // The other mode's button switches to it with the tool in hand.
+    const bool blocks = a.act == action::toggle_block_tool;
+    if (em->current_tile_tool() == tile_tool::none)
+      em->set_tile_tool(tile_tool::brush);
+    else if (em->blocks_mode() == blocks)
+      em->set_tile_tool(tile_tool::none);
+    em->set_blocks_mode(blocks);
     if (em->current_tile_tool() != tile_tool::none)
       if (auto it = gs.ui_objects.find(panel_paths_["tiles"]); it != gs.ui_objects.end() && it->second)
         (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
     break;
+  }
   case action::toggle_sketch_mode: {
     const bool on = !em->sketch_mode();
     em->set_sketch_mode(on);

@@ -83,7 +83,10 @@ void add_tilemap(bounds_builder& out, object& obj, const tilemap_component& map,
     const picture_plane& picture) {
   const tile_grid grid = map.grid(map.cached_tileset());
   const float base = placed_height(obj);
-  for (const face_ref& at : map.faces()) {
+  std::vector<face_ref> surfaces = map.faces();
+  for (const int32_t level : map.block_levels())
+    surfaces.push_back({tile_face::block, level});
+  for (const face_ref& at : surfaces) {
     const auto cells = map.bounds(std::nullopt, at);
     if (!cells)
       continue;
@@ -95,7 +98,7 @@ void add_tilemap(bounds_builder& out, object& obj, const tilemap_component& map,
     const rect ground = map.draw_transform().transform_rect(local);
     const float low = base + static_cast<float>(at.level) * level_height;
     picture.add(out, ground, low);
-    if (at.face != tile_face::floor) // walls and ramps reach the level above
+    if (at.face != tile_face::floor) // walls, ramps and blocks reach the level above
       picture.add(out, ground, low + level_height);
   }
 }
