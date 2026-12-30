@@ -164,7 +164,11 @@ toolchains; `glb_import.py --directions 16`; docs.
 **Tests:** slots, filling and nearest facings in sixteenths; every view of a
 sixteen-direction sprite; art of 4 and 8 directions unchanged; name patterns.
 
-**Status: written; the full build and test run are pending.**
+**Status: done.** Atlas format 5, `output_version()` 7. The isometric case of
+`Facing.SlotIsWhereTheFacingPointsOnScreen` undid a squash that
+`turn_vector()` does not apply; rounding to eighths had hidden it. The importer's
+tests that need Blender were skipped here, so `--directions 16` is tested for its
+names and angles only.
 
 ## Completion Criteria
 
