@@ -231,6 +231,8 @@ struct block_quad {
 ///        faces looking toward none of them are skipped before they are built.
 std::vector<block_quad> block_quads(
     const wall_draw& w, view_heading heading, bool all = false, uint8_t seen = 0xff);
+/// @overload Into @p out, whose storage is reused.
+void block_quads(std::vector<block_quad>& out, const wall_draw& w, view_heading heading, bool all, uint8_t seen);
 
 /// @brief The block that filling @p cell with @p block would draw (the editor's
 ///        preview), or nothing. Thin walls give one item per side.
@@ -367,6 +369,53 @@ size_t order_walls(
 /// @brief The item of the wall on @p at of @p cell.
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);
 
+/// @brief `get_tile()` on the active page for many cells of one pass: keeps
+///        pointers to the chunks it met, so it is only valid until the map
+///        changes (spec/72_block_shapes_performance GEO-1).
+class tile_reader {
+ public:
+  explicit tile_reader(const tilemap_component& map) : map_(&map) {}
+
+  int32_t operator()(tile_coord cell, face_ref at) const {
+    const tile_coord chunk = tile_grid::chunk_of(cell);
+    slot& s = slots_
+        [(static_cast<uint32_t>(chunk.x) * 3u + static_cast<uint32_t>(chunk.y) * 5u + static_cast<uint32_t>(at.face) +
+          static_cast<uint32_t>(at.level) * 11u) %
+         slots_.size()];
+    if (!s.used || s.chunk.x != chunk.x || s.chunk.y != chunk.y || s.at.face != at.face || s.at.level != at.level)
+      s = {true, chunk, at, map_->chunk_tiles(chunk, at)};
+    return s.ids ? s.ids[(cell.y - chunk.y * kTileChunkSize) * kTileChunkSize + cell.x - chunk.x * kTileChunkSize] : 0;
+  }
+
+  /// @brief `tilemap_component::block_at()`.
+  block_ref block(tile_coord cell, int32_t level) const {
+    const block_ref b = unpack_block((*this)(cell, {tile_face::block, level}));
+    return b.shape == ramp_shape_id() && !(*this)(cell, {ramp_face_of(b.turns), level}) ? block_ref{} : b;
+  }
+
+  /// @brief `tilemap_component::thin_wall_sides()`.
+  uint8_t thin_wall_sides(tile_coord cell, int32_t level) const {
+    const block_ref b = block(cell, level);
+    if (!b.thin())
+      return 0;
+    auto sides = static_cast<uint8_t>(b.shape);
+    for (const tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+      if ((*this)(cell, {side, level}) & kTileIdMask)
+        sides |= block_side_bit(side);
+    return sides;
+  }
+
+ private:
+  struct slot {
+    bool used = false;
+    tile_coord chunk;
+    face_ref at;
+    const int32_t* ids = nullptr;
+  };
+  const tilemap_component* map_;
+  mutable std::array<slot, 64> slots_{};
+};
+
 /**
  * @brief Places many tiles and walls of one map: the tile sort points and
  *        `wall_volume_item()` with the map's grid, world transform and
@@ -395,6 +444,9 @@ class tilemap_places {
   bool offsets_ = false; ///< The tileset declares `sort_offset`.
   tilemap_component::page_ref page_; ///< The page this heading shows.
   mutable std::unordered_map<int32_t, vec2> offset_by_id_;
+  bool blocks_ = false; ///< The map holds blocks.
+  float base_ = 0.0f; ///< `placed_height()` of the owner.
+  tile_reader tiles_;
 };
 
 /// @brief Draw order (indices into @p items, back to front): row by row from

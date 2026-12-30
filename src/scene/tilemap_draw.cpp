@@ -181,6 +181,17 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager) {
   });
 }
 
+namespace {
+/// visible_walls(); with @p refs_only a block has no slots and no hidden sides,
+/// for callers that only want its cell.
+std::vector<wall_draw> find_walls(
+    const tilemap_component& map,
+    const std::vector<tile_coord>& chunks,
+    double time_seconds,
+    const face_view& view,
+    bool refs_only);
+} // namespace
+
 void expand_tilemap_cells(
     layer& lyr, std::vector<mesh_cell_ref>& cells, const rect& visible_world, tilemap_visibility& visibility,
     const face_view& faces, const cull_volume_set* volumes) {
@@ -214,7 +225,7 @@ void expand_tilemap_cells(
         view.cull = &cull.emplace(volumes->for_map(*map));
       for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0, view))
         out.push_back({obj, kTilemapTileCell, static_cast<int16_t>(t.cell.x), static_cast<int16_t>(t.cell.y)});
-      for (const wall_draw& w : visible_walls(*map, chunks, 0.0, view))
+      for (const wall_draw& w : find_walls(*map, chunks, 0.0, view, true))
         out.push_back({obj, kTilemapWallCell, static_cast<int16_t>(w.cell.x), static_cast<int16_t>(w.cell.y),
             static_cast<uint8_t>(w.at.face), static_cast<int16_t>(w.at.level)});
     }
@@ -435,9 +446,16 @@ vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_headin
 }
 
 tilemap_places::tilemap_places(const tilemap_component& map, view_heading heading)
-    : map_(map), heading_(heading), tileset_(loaded(map.cached_tileset()) ? map.cached_tileset() : nullptr),
-      grid_(map.grid(tileset_)), world_(map.world_transform()),
-      offsets_(tileset_ && tileset_->property_def("sort_offset")), page_(map.shown_page(heading)) {}
+    : map_(map),
+      heading_(heading),
+      tileset_(loaded(map.cached_tileset()) ? map.cached_tileset() : nullptr),
+      grid_(map.grid(tileset_)),
+      world_(map.world_transform()),
+      offsets_(tileset_ && tileset_->property_def("sort_offset")),
+      page_(map.shown_page(heading)),
+      blocks_(!map.block_levels().empty()),
+      base_(map.owner() ? placed_height(*map.owner()) : 0.0f),
+      tiles_(map) {}
 
 vec2 tilemap_places::sort_point(tile_coord cell) const {
   if (heading_ != view_heading::north && !map_.flat_on_ground())
@@ -466,31 +484,29 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
   const auto [from, to] = tile_face_segment(bounds, at.face);
   view_2d view;
   view.heading = heading_;
-  const float z = (map_.owner() ? placed_height(*map_.owner()) : 0.0f) +
-      static_cast<float>(at.level) * grid_.cell_size().y * world_.m11;
-  // What the cell is filled with only matters among blocks.
-  const bool blocks = !map_.block_levels().empty();
+  const float z = base_ + static_cast<float>(at.level) * grid_.cell_size().y * world_.m11;
   if (at.face == tile_face::block) {
-    const block_ref b = map_.block_at(cell, at.level);
+    const block_ref b = tiles_.block(cell, at.level);
     volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, false, z};
     item.cell = cell;
     item.shape = &shape_seen(shape_of(b), heading_);
-    if (const auto run = map_.ramp_run_at(cell, at.level); run && b.shape == ramp_shape_id()) {
-      item.low = run->low() - static_cast<float>(at.level);
-      item.high = run->high() - static_cast<float>(at.level);
-    }
+    if (b.shape == ramp_shape_id())
+      if (const auto run = map_.ramp_run_at(cell, at.level)) {
+        item.low = run->low() - static_cast<float>(at.level);
+        item.high = run->high() - static_cast<float>(at.level);
+      }
     return item;
   }
   if (is_floor_like(at.face)) {
     volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true, z};
     if (is_ramp(at.face)) {
-      const float high = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level}).high();
+      const ramp_run run = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level});
+      const float high = run.high();
       item.rise = (high - static_cast<float>(at.level)) * grid_.cell_size().y * world_.m11;
-      if (blocks) {
+      if (blocks_) { // what the cell is filled with only matters among blocks
         item.shape = &shape_of({ramp_shape_id(), ramp_turns_of(at.face)});
         item.high = high - static_cast<float>(at.level);
-        item.low = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level}).low() -
-            static_cast<float>(at.level);
+        item.low = run.low() - static_cast<float>(at.level);
       }
     }
     item.cell = cell;
@@ -501,9 +517,9 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
   const vec2 run = view.quarter_turn(b - a);
   volume_item item{true, std::abs(run.y) > std::abs(run.x), view.turn_vector((a + b) * 0.5f), at.level, false, z};
   item.cell = cell;
-  if (blocks)
+  if (blocks_)
     item.shape = &thin_wall_panel(
-        static_cast<uint8_t>(map_.thin_wall_sides(cell, at.level) | block_side_bit(at.face)), at.face);
+        static_cast<uint8_t>(tiles_.thin_wall_sides(cell, at.level) | block_side_bit(at.face)), at.face);
   return item;
 }
 
@@ -589,9 +605,10 @@ struct block_frame {
   const tilemap_component& map;
   const wall_frame& frame;
   tile_images* images;
+  tile_reader tiles{map};
 
   int32_t image(tile_coord cell, face_ref at) const {
-    const int32_t id = images ? map.get_tile(cell, std::nullopt, at) & kTileIdMask : 0;
+    const int32_t id = images ? tiles(cell, at) & kTileIdMask : 0;
     return id ? (*images)(id).image : -1;
   }
 
@@ -614,7 +631,7 @@ struct block_frame {
 
   /// Whether a colored block fills side @p side (`covers` bits) of its cell.
   bool covers(tile_coord cell, int32_t level, uint8_t side) const {
-    const block_ref b = map.block_at(cell, level);
+    const block_ref b = tiles.block(cell, level);
     return b.color && !b.thin() && b.shape != ramp_shape_id() && (shape_of(b).covers & side);
   }
 
@@ -655,8 +672,8 @@ struct block_frame {
     for (tile_face end : {tile_face::south, tile_face::west, tile_face::north, tile_face::east}) {
       const tile_coord step = ramp_rise_step(ramp_toward(end));
       const tile_coord next{cell.x + step.x, cell.y + step.y};
-      if (end != at.face && end != opposite_side(at.face) && map.block_at(next, at.level).color &&
-          (map.thin_wall_sides(next, at.level) & block_side_bit(at.face)))
+      if (end != at.face && end != opposite_side(at.face) && tiles.block(next, at.level).color &&
+          (tiles.thin_wall_sides(next, at.level) & block_side_bit(at.face)))
         w.hidden |= block_side_bit(end);
     }
     return w;
@@ -767,8 +784,13 @@ bool slot_of_block(tile_face face, int32_t id) {
 
 } // namespace
 
-std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::vector<tile_coord>& chunks,
-    double time_seconds, const face_view& view) {
+namespace {
+std::vector<wall_draw> find_walls(
+    const tilemap_component& map,
+    const std::vector<tile_coord>& chunks,
+    double time_seconds,
+    const face_view& view,
+    bool refs_only) {
   std::vector<wall_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
@@ -872,26 +894,44 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
           continue;
         const tile_coord cell{
             c.chunk.x * kTileChunkSize + i % kTileChunkSize, c.chunk.y * kTileChunkSize + i / kTileChunkSize};
-        const block_ref b = ids && ids[i] ? map.block_at(cell, level) : block_ref{};
+        const block_ref b = ids && ids[i] ? blocks.tiles.block(cell, level) : block_ref{};
         if (!b.thin()) {
-          add(blocks.block(cell, level, b));
+          // A cell reference needs no slots: walls_at() finds them.
+          add(refs_only ? blocks.place(cell, {tile_face::block, level}, shape_of(b), b.color)
+                        : blocks.block(cell, level, b));
           continue;
         }
         if (!b.color && !view.solid)
           continue; // its tiles are drawn as walls
-        if (const uint8_t sides = map.thin_wall_sides(cell, level))
+        if (const uint8_t sides = blocks.tiles.thin_wall_sides(cell, level))
           for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
             if (sides & block_side_bit(side))
-              add(blocks.panel(cell, {side, level}, sides, b.color));
+              add(refs_only ? blocks.place(cell, {side, level}, thin_wall_panel(sides, side), b.color)
+                            : blocks.panel(cell, {side, level}, sides, b.color));
       }
     }
   return out;
 }
+} // namespace
+
+std::vector<wall_draw> visible_walls(
+    const tilemap_component& map,
+    const std::vector<tile_coord>& chunks,
+    double time_seconds,
+    const face_view& view) {
+  return find_walls(map, chunks, time_seconds, view, false);
+}
 
 std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bool all, uint8_t seen) {
   std::vector<block_quad> out;
+  block_quads(out, w, heading, all, seen);
+  return out;
+}
+
+void block_quads(std::vector<block_quad>& out, const wall_draw& w, view_heading heading, bool all, uint8_t seen) {
+  out.clear();
   if (!w.shape)
-    return out;
+    return;
   const block_shape& shape = shape_seen(*w.shape, heading);
   const float base = static_cast<float>(w.at.level) * w.unit;
   const auto add = [&](const std::vector<block_face>& faces) {
@@ -932,31 +972,15 @@ std::vector<block_quad> block_quads(const wall_draw& w, view_heading heading, bo
     const vec3 n = slope->normal; // leans away from the rise
     const uint8_t turns = n.y > 0.1f ? 0 : n.x < -0.1f ? 1 : n.y < -0.1f ? 2 : 3;
     add(ramp_faces(turns, w.low, w.high));
-    return out;
+    return;
   }
-  const auto& parts = shape.parts;
-  if (parts.size() == 1) {
-    add(parts[0]);
-    return out;
+  if (shape.parts.size() == 1) {
+    add(shape.parts[0]);
+    return;
   }
   // The pieces of a concave shape, far to near.
-  view_2d turned;
-  turned.heading = heading;
-  std::vector<std::pair<float, size_t>> order;
-  for (size_t i = 0; i < parts.size(); ++i) {
-    std::set<std::pair<long, long>> seen;
-    vec2 sum;
-    for (const block_face& f : parts[i])
-      for (const vec3& p : f.p)
-        if (seen.emplace(std::lround(p.x * 1e4f), std::lround(p.y * 1e4f)).second)
-          sum = sum + p.xy();
-    const vec2 middle = sum / static_cast<float>(seen.size());
-    order.emplace_back(turned.turn_vector({middle.x * w.size.x, middle.y * w.size.y}).y, i);
-  }
-  std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first - 1e-3f; });
-  for (const auto& [near, i] : order)
-    add(parts[i]);
-  return out;
+  for (const uint8_t i : shape.parts_order(heading, w.size))
+    add(shape.parts[i]);
 }
 
 std::vector<wall_draw> block_preview(
@@ -1018,14 +1042,14 @@ std::vector<wall_draw> walls_at(
   out.reserve(faces.size());
   for (const wall_ref& f : faces) {
     if (solids && !is_floor_like(f.at.face)) {
-      const block_ref b = map.block_at(f.cell, f.at.level);
+      const block_ref b = blocks.tiles.block(f.cell, f.at.level);
       if (f.at.face == tile_face::block) {
         if (!b.thin())
           out.push_back(blocks.block(f.cell, f.at.level, b));
         continue;
       }
       if (b.thin() && (b.color || solid)) {
-        if (const uint8_t sides = map.thin_wall_sides(f.cell, f.at.level); sides & block_side_bit(f.at.face))
+        if (const uint8_t sides = blocks.tiles.thin_wall_sides(f.cell, f.at.level); sides & block_side_bit(f.at.face))
           out.push_back(blocks.panel(f.cell, f.at, sides, b.color));
         continue;
       }

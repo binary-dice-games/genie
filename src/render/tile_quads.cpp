@@ -444,6 +444,39 @@ struct block_painter {
 
   void append(const wall_draw& w) const;
 
+  /// What a tile image is drawn with, resolved once per call.
+  struct slot_image {
+    int32_t image = -1;
+    quad_material material;
+    rect uv;
+  };
+  const slot_image& slot_of(atlas_asset& atlas, const tileset_asset& ts, int32_t image) const {
+    for (const slot_image& known : images_)
+      if (known.image == image)
+        return known;
+    const atlas_image_entry& entry = atlas.image(image);
+    const std::string& path = ts.definition().atlas;
+    slot_image& out = images_.emplace_back();
+    out.image = image;
+    out.material.albedo = resolve_atlas_page_texture(r, atlas, path, atlas_channel::Albedo, entry.page, s);
+    if (atlas.page_count(atlas_channel::Normal) > 0)
+      out.material.normal = resolve_atlas_page_texture(r, atlas, path, atlas_channel::Normal, entry.page, s);
+    out.uv = block_slot_uv(entry, ts.definition().grid.tile_size);
+    return out;
+  }
+  /// `facing_code()` of the last few normals: a shape has at most some dozen.
+  std::optional<int> code_of(vec3 n) const {
+    for (const auto& [known, code] : codes_)
+      if (known.x == n.x && known.y == n.y && known.z == n.z)
+        return code;
+    if (codes_.size() >= 32)
+      codes_.clear();
+    return codes_.emplace_back(n, facing_code(n)).second;
+  }
+  mutable std::vector<slot_image> images_;
+  mutable std::vector<std::pair<vec3, std::optional<int>>> codes_;
+  mutable std::vector<block_quad> quads_;
+
  private:
   color3 color_of(const wall_draw& w) const {
     if (!w.color)
@@ -469,7 +502,8 @@ void block_painter::append(const wall_draw& w) const {
   const uint64_t part = block_shadow_part(w.cell, w.at.level);
   const bool round = w.shape->radius > 0.0f || w.shape->foot.size() > 4;
   edges.enter({tile_face::block, w.at.level * 4096 + w.cell.y, static_cast<float>(w.cell.x)});
-  for (const block_quad& q : block_quads(shown, view.heading, all, cell_sides_seen(shows, w))) {
+  block_quads(quads_, shown, view.heading, all, cell_sides_seen(shows, w));
+  for (const block_quad& q : quads_) {
     std::array<vec2, 4> ground;
     std::array<vec2, 4> clip;
     for (size_t i = 0; i < 4; ++i) {
@@ -489,14 +523,11 @@ void block_painter::append(const wall_draw& w) const {
     rect uv{{0.5f, 0.5f}, {0.5f, 0.5f}};
     color3 paint{1.0f, 1.0f, 1.0f};
     if (q.image >= 0) {
-      const atlas_image_entry& entry = atlas->image(q.image);
-      const std::string& path = ts->definition().atlas;
-      material.albedo = resolve_atlas_page_texture(r, *atlas, path, atlas_channel::Albedo, entry.page, s);
+      const slot_image& known = slot_of(*atlas, *ts, q.image);
+      material = known.material;
       if (!material.albedo)
         continue;
-      if (atlas->page_count(atlas_channel::Normal) > 0)
-        material.normal = resolve_atlas_page_texture(r, *atlas, path, atlas_channel::Normal, entry.page, s);
-      uv = block_slot_uv(entry, ts->definition().grid.tile_size);
+      uv = known.uv;
     } else {
       const float shade = block_form_shade(normal);
       // Lights shade a face by which way it looks; half of the fixed shade
@@ -504,7 +535,7 @@ void block_painter::append(const wall_draw& w) const {
       paint = (solid_view ? (w.color ? color_of(w) : kClay) : color_of(w)) *
           (frame.form_shading || solid_view ? shade : 0.5f + 0.5f * shade);
     }
-    const std::optional<int> code = lit ? facing_code(normal) : std::nullopt;
+    const std::optional<int> code = lit ? code_of(normal) : std::nullopt;
     geometry_vertex verts[4];
     for (size_t i = 0; i < 4; ++i) {
       geometry_vertex& v = verts[i];

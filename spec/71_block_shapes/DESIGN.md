@@ -39,7 +39,7 @@ ordered. No 3D renderer, 3D physics, bison change or wish change is needed.
 | Do tiles match in every view? | Yes. The uv belongs to the point of the surface, so each view shows the same texel there. | 404 faces that lie on a cell side: 0 differ from the cube's. No jump between faces that show one tile, and none where two tiles meet, except on thin and narrowing shapes (3.3). |
 | Is painter's order still right between blocks? | Yes, exactly. Shapes stay in their cell's box, and boxes have an exact order. | 300 random scenes per view of 25 shapes, against a depth buffer: 0 of 3.71 M pixels wrong in Isometric, 0 of 4.70 M in Top. |
 | Between objects and blocks? | Yes, unless the flat card of an object cuts into a block. | Cards clear of every block: 0 of 948 (Isometric) and 2 of 1001 (Top) visibly wrong. Cards that cut into one: 38 of 252 and 67 of 199. |
-| Does it draw fast enough? | Yes. | A cube costs what it costs now (2-3 quads). Wedges 2-3, column 11, cylinder 15, stairs 12, dome 40. At the ~350 ns per quad measured in `spec/66_performance_and_cleanup_review/`, 500 visible blocks of 8 quads would take about 1.4 ms of CPU. Measured since: PLAN step 3. Maps of hundreds of visible domes or cylinders are the costly case; cached block meshes (4.3) would lower it. |
+| Does it draw fast enough? | Yes. | A cube costs what it costs now (2-3 quads). Wedges 2-3, column 11, cylinder 15, stairs 12, dome 40. At the ~350 ns per quad measured in `spec/66_performance_and_cleanup_review/`, 500 visible blocks of 8 quads would take about 1.4 ms of CPU. Measured since, with shadows too: `spec/72_block_shapes_performance/REPORT.md`. Maps of hundreds of visible domes or cylinders are the costly case; cached block meshes (4.3) would lower it. |
 | Physics? | Yes, per level. | A footprint is a circle or convex polygons of up to 8 points, which Box2D takes as they are. Height inside a level needs one new rule (6.1). |
 | Lighting and shadows? | Yes, by extending what walls do. | No new G-buffer target and no larger vertex (5.1). Not measured in the engine yet. |
 
@@ -231,7 +231,8 @@ one toward the eye), and a face that leans toward none is skipped with one mask
 test. The mask comes from the normal, not from the slot: a slope wears the top's
 tile but leans toward a side too, and is seen from there. The few faces that remain
 and are still turned away (curves, slopes) are dropped by their winding on the
-screen, and parts of a concave shape (Stairs) go far to near. A block is
+screen, and parts of a concave shape (Stairs, Inner corner) go far to near, in an
+order stored per heading (`block_shape::parts_order()`). A block is
 **one item** in `volume_draw_order()` and `lattice_draw_order()`, in the place of
 its cell's faces. This is sound because a side and the top of a cell are
 already neighbours in a column's chain, and exact because nothing leaves its box.
@@ -259,10 +260,11 @@ bodies out.
 
 ### 4.3 Cost
 
-Emission is as today for cubes. If a profile of a scene with many round shapes
-shows the need, each chunk caches its blocks' corners and uvs by revision. Round
-shapes have a fixed number of segments, with a coarser version when a cell is
-under 24 pixels.
+Emission is as today for cubes. Round shapes have a fixed number of segments.
+Two savings are left out until a game needs them
+(`spec/72_block_shapes_performance/REPORT.md` GEO-6 and GEO-7): a cache per chunk
+of its blocks' corners and uvs by revision, and a coarser version of round shapes
+when a cell is small on the screen.
 
 The mask test of 4.1 keeps the cost of a face the view cannot show to a lookup.
 
@@ -292,7 +294,7 @@ the shading their artist drew.
 
 - **Shadows (33):** each face of a block that casts is stamped as a caster
   quad. Together they are the exact shadow of the shape. Flat faces receive as
-  walls do; a curved side receives as one card through its middle. A top at
+  walls do; a curved side receives facet by facet. A top at
   height 0 is the ground and receives as the floor does; blocks below the ground
   cast nothing on it. Faces have their own caster limit, 16 times `max_casters`,
   so a map of blocks does not use up that of the sprites.

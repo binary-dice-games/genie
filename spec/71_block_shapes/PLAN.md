@@ -62,7 +62,8 @@ marching of random scenes. Faces are culled by the cell sides they lean toward
 `genie_bench_blocks` times a view of 500 painted blocks in Isometric over the mock
 renderer (one run, 4 shared cores): cubes 2.8 ms, as the same tiles without blocks; other
 flat-sided shapes 1.7-3.9 ms; stairs and ramps 7.6 ms; round shapes 4.5-8.4 ms; domes
-18.7 ms (35 quads each).
+18.7 ms (35 quads each). Without shadow lights; those, and what was made faster
+since, are in `spec/72_block_shapes_performance/REPORT.md`.
 
 ## Step 4 -- Editor: Blocks and Tiles modes (L) -- done
 
