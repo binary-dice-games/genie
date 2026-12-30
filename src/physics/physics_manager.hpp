@@ -105,8 +105,8 @@ struct ray_cast_hit {
  * identical call-site shape `audio_manager::tick()` already uses. Each call
  * advances a
  * `std::chrono::steady_clock`-based accumulator kept per scene and steps
- * Box2D in fixed `1/60s` sub-steps (capped per call to avoid a
- * spiral-of-death after a stall), decoupling the simulation rate from the
+ * Box2D in fixed steps, 60 a second unless `set_step_rate()` says otherwise
+ * (capped per call to avoid a spiral-of-death after a stall), decoupling the simulation rate from the
  * render framerate. `debug_step()` is a test-only entry point that steps
  * once, immediately, by an exact `dt_seconds`, bypassing the accumulator --
  * so tests are deterministic with no real sleeping.
@@ -164,8 +164,8 @@ class physics_manager : public bison::dynamic {
 
   /**
    * @brief Advance @p sc's physics world by however much wall-clock time
-   *        has elapsed since this scene was last ticked, in fixed `1/60s`
-   *        sub-steps -- called once per loaded scene per frame (see the
+   *        has elapsed since this scene was last ticked, in fixed
+   *        steps of 1 / `step_rate()` -- called once per loaded scene per frame (see the
    *        class doc comment).
    * @param sc  The scene to advance.
    */
@@ -191,6 +191,18 @@ class physics_manager : public bison::dynamic {
    *         before the first step, or after `reset_worlds()` took effect).
    */
   void set_workers(int32_t workers);
+
+  /**
+   * @brief Sets the fixed steps a second, clamped to [30, 7680]. Defaults to
+   * config `"physics.step_rate"`, else 60. Collisions are found once a step,
+   * so a small body that moves a large part of its own size in one is
+   * deflected in a wrong direction, or passes through: raise the rate for
+   * small, fast bodies. The cost grows with it. Takes effect on the next tick.
+   */
+  void set_step_rate(int32_t steps_per_second);
+
+  /// @brief The fixed steps a second in use.
+  int32_t step_rate();
 
   /// @brief The threads that solve each step, the stepping thread included.
   std::size_t worker_count();

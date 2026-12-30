@@ -90,9 +90,9 @@ several `Viewport`s currently display it.
 
 **Fixed timestep, decoupled from the render framerate.** `physics_manager`
 keeps its own `std::chrono::steady_clock`-based accumulator per scene and
-steps Box2D in fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`,
+steps Box2D in fixed steps, by default 1/60 s (`b2World_Step(world, 1.0f/60.0f, 4)`,
 matching [hello.html](https://box2d.org/documentation/hello.html)'s own
-recommended `timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to
+recommended `timeStep`/`subStepCount`), capped at 5/60 s per `tick()` call to
 avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
 hook, called once per loaded scene from `update_session()`
 (`src/server/session_tick.cpp`), right before `audio_manager->tick()` (so
@@ -104,6 +104,14 @@ manager's relative tick order is identical under both Forward and Deferred.
 float dt_seconds)` is a test-only entry point that steps once, immediately,
 by an exact `dt_seconds`, bypassing the accumulator entirely — every
 behavioral test in `genie_physics_tests` uses this instead of real sleeping.
+
+**Step rate.** `"physics.step_rate"` (config, so a project's settings) or
+`set_step_rate()` sets the steps a second. It exists for small, fast bodies.
+Box2D finds contacts once a step, so the error in the direction of a hit grows
+with the distance moved in a step: with 4 sub-steps, a ball that moves 58 % of its
+width per step is deflected by up to 34 degrees wrong, 2 % by less than 1. More
+sub-steps do not help, and Box2D's bullet flag only stops tunnelling: slower hits
+stay wrong. The measurements are in `examples/billiards/docs/NOTES.md`.
 
 **Body lifecycle**, per fixed sub-step (`run_one_step()`), mirroring
 `audio_manager::tick()`'s shape (spec/59_main_loop_performance/DESIGN.md

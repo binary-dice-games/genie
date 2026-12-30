@@ -32,8 +32,11 @@
 #include <chrono>
 #include <cstdint>
 #include <thread>
+#include <cmath>
+#include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1656,6 +1659,84 @@ TEST_F(PhysicsManagerTest, TriggerCallbackRemovingAnObjectMidTickIsSafe) {
   EXPECT_TRUE(removed);
   EXPECT_EQ(physics->debug_live_body_count(*sc), 0u);
   EXPECT_NO_THROW(physics->tick(*sc));
+}
+
+// ── fast small bodies: step rate, casts, contacts (spec/11_physics) ──────────
+
+namespace {
+
+/// Two balls of radius 2 on a top-down table: no gravity, no friction.
+struct BallTest : PhysicsManagerTest {
+  genie::scene_ptr sc;
+  std::shared_ptr<genie::layer> lyr;
+
+  void SetUp() override {
+    PhysicsManagerTest::SetUp();
+    std::tie(sc, lyr) = make_scene();
+  }
+
+  struct ball {
+    std::shared_ptr<genie::object> obj;
+    std::shared_ptr<genie::rigidbody_component> rb;
+    genie::vec2 at() const { return obj->pose()->position().xy(); }
+    genie::vec2 velocity() const { return static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key])); }
+  };
+
+  ball add_ball(const std::string& name, float x, float y) {
+    ball b{make_object_with_pose(name, x, y), nullptr};
+    b.rb = add_rigidbody(*b.obj, "Dynamic"_key);
+    (*b.rb)["shape"_key] = "Circle"_key;
+    (*b.rb)["radius"_key] = 2.0f;
+    (*b.rb)["friction"_key] = 0.0f;
+    (*b.rb)["restitution"_key] = 0.95f;
+    (*b.rb)["gravity_scale"_key] = 0.0f;
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(b.obj)});
+    return b;
+  }
+
+  /// A wall 10 wide whose left side is at @p x.
+  std::shared_ptr<genie::rigidbody_component> add_wall(float x) {
+    auto wall = make_object_with_pose("Wall", x + 5.0f, 0.0f);
+    auto rb = add_rigidbody(*wall, "Static"_key);
+    (*rb)["width"_key] = 10.0f;
+    (*rb)["height"_key] = 100.0f;
+    (*rb)["friction"_key] = 0.0f;
+    (*rb)["restitution"_key] = 0.75f;
+    lyr->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+    return rb;
+  }
+
+  void step(int count, float dt = kFixedDt) {
+    for (int i = 0; i < count; ++i)
+      physics->debug_step(*sc, dt);
+  }
+};
+
+} // namespace
+
+TEST_F(BallTest, AHighStepRateDeflectsAFastBallExactly) {
+  constexpr float dt = 1.0f / 1920.0f;
+  auto cue = add_ball("Cue", -30.0f, 2.0f); // off centre by half a ball: 30 degrees
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  step(1, dt);
+  cue.rb->set_linear_velocity(140.0f, 0.0f);
+  for (int i = 0; i < 1920 && target.velocity().x == 0.0f; ++i)
+    step(1, dt);
+  step(4, dt);
+  const genie::vec2 v = target.velocity();
+  EXPECT_NEAR(std::atan2(-v.y, v.x) * 57.29578f, 30.0f, 1.0f);
+  EXPECT_NEAR(std::hypot(v.x, v.y), 140.0f * 0.975f * std::cos(30.0f / 57.29578f), 2.0f);
+}
+
+TEST_F(BallTest, StepRateSetsTheStepsOfATick) {
+  EXPECT_EQ(physics->step_rate(), 60);
+  physics->tick(*sc);
+  physics->set_step_rate(1920);
+  physics->reset_clock(0.5f); // a stall
+  physics->tick(*sc);
+  EXPECT_EQ(physics->last_step_count(*sc), 160); // 5 / 60 s, as with 5 steps of the default rate
+  physics->set_step_rate(1);
+  EXPECT_EQ(physics->step_rate(), 30);
 }
 
 // ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────

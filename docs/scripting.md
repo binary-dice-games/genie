@@ -350,3 +350,18 @@ physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 caster), `include_triggers` and `level` (the level, or a side-scroller's
 depth row, to cast in; every one by default). A shape the ray
 starts inside is not reported.
+## Rigid bodies from scripts
+
+Physics owns the position of a `Dynamic` body, so writing its pose does nothing.
+Use the component's methods, applied at the next physics step:
+
+| `self.object.rigidbody` | Effect |
+|---|---|
+| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
+Fields that make small, fast things such as balls behave:
+
+- **`physics.step_rate`** in the project's settings
+  (`"settings": {"physics": {"step_rate": 1920}}`): physics steps a second, 60 by default. Collisions are found once a step. A small body that moves a large
+  part of its own size in one step leaves in a wrong direction, or passes through
+  what it should hit: raise the rate until it moves less than a tenth of its size.
+  The cost grows with the rate.

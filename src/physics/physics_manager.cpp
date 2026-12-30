@@ -57,12 +57,15 @@ namespace {
 
 // Box2D docs' own recommended pattern (matches hello.html's own loop):
 // a fixed sub-step, decoupled from the render framerate.
-constexpr float kFixedTimeStep = 1.0f / 60.0f;
+/// Steps a second without a `"physics.step_rate"`, and the rates it may have.
+constexpr int32_t kDefaultStepRate = 60;
+constexpr int32_t kMinStepRate = 30;
+constexpr int32_t kMaxStepRate = 7680;
 constexpr int kSubStepCount = 4;
-// Caps how many fixed steps one tick() call may take, so a long stall (a
+// Caps how much time one tick() call may simulate, so a long stall (a
 // debugger pause, a slow frame) doesn't force a burst of catch-up steps
 // that itself takes even longer -- the classic "spiral of death."
-constexpr int kMaxStepsPerTick = 5;
+constexpr float kMaxSecondsPerTick = 5.0f / 60.0f;
 
 // genie's world is Y-down, matching screen space (see
 // view_2d::to_screen() and spec/07_rendering/DESIGN.md's "Clip-space orientation",
@@ -1722,6 +1725,8 @@ struct physics_manager::impl {
   /// the stepping thread included; 1 (the default) is serial, 0 picks
   /// `auto_workers()`. Read when the first world state is created.
   std::optional<int32_t> workers;
+  /// `"physics.step_rate"`, or `set_step_rate()`: fixed steps a second.
+  std::optional<int32_t> step_rate;
   /// Declared before `worlds`: outlives every world using it.
   std::unique_ptr<physics_task_pool> pool;
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
@@ -1795,6 +1800,16 @@ void physics_manager::set_workers(int32_t workers) {
   impl_->pool.reset();
 }
 
+void physics_manager::set_step_rate(int32_t steps_per_second) {
+  impl_->step_rate = std::clamp(steps_per_second, kMinStepRate, kMaxStepRate);
+}
+
+int32_t physics_manager::step_rate() {
+  if (!impl_->step_rate)
+    set_step_rate(config::get_as<int32_t>("physics.step_rate", kDefaultStepRate));
+  return *impl_->step_rate;
+}
+
 std::size_t physics_manager::worker_count() {
   physics_task_pool* pool = impl_->task_pool();
   return pool ? pool->thread_count() + 1 : 1;
@@ -1812,10 +1827,13 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
+  const int32_t rate = step_rate();
+  const float time_step = 1.0f / static_cast<float>(rate);
+  const int max_steps = static_cast<int>(std::lround(std::ceil(kMaxSecondsPerTick * static_cast<float>(rate) - 1e-3f)));
   int steps = 0;
-  while (state.accumulator >= kFixedTimeStep && steps < kMaxStepsPerTick) {
-    run_one_step(state, events_.get(), sc, kFixedTimeStep, /*first_of_tick=*/steps == 0);
-    state.accumulator -= kFixedTimeStep;
+  while (state.accumulator >= time_step && steps < max_steps) {
+    run_one_step(state, events_.get(), sc, time_step, /*first_of_tick=*/steps == 0);
+    state.accumulator -= time_step;
     ++steps;
   }
   state.last_steps = steps;

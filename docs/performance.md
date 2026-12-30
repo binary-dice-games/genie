@@ -112,6 +112,7 @@ Project settings or the `--config` file:
 | `render.stream_textures` | `true` | An image no scene load brought (a spawned prefab's, one set by a script) is decoded in the background and appears some frames later; off, it is decoded on the spot, which can stall a frame. Always off with `--exit_after_frames`. |
 | `render.keep_textures` | `false` | Keep every texture once loaded. |
 | `render.texture_idle_seconds` | `10` | A texture nothing drew for this long, and no loaded scene lists, is released; it is loaded again when used. |
+| `physics.step_rate` | `60` | Physics steps a second (30 to 7680). Small, fast bodies need more ([scripting.md](scripting.md#rigid-bodies-from-scripts)); the cost of physics grows with it. |
 | `physics.workers` | `1` | Threads that solve each physics step, the main one included (0: min(cores - 1, 4)). Pays only for worlds of many thousands of awake bodies; results are identical with any count. |
 | `perf.advice.*` | | `draw_calls` 200, `batch_breaks` 50, `overdraw` 4, `particles` 5000, `top_cost_share` 0.2, `script_ms` 2, `hitch_ratio` 2, `hitch_min_ms` 4, `present_share` 0.5. |
 
