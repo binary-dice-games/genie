@@ -350,6 +350,13 @@ physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 caster), `include_triggers` and `level` (the level, or a side-scroller's
 depth row, to cast in; every one by default). A shape the ray
 starts inside is not reported.
+
+`genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
+circle instead of a point: the path of a ball. It takes the same keywords and
+returns the same fields; `distance` is how far the circle got, and `centre_x`,
+`centre_y` are its centre there. A shape it touches at the start is a hit at
+distance 0 if the circle moves into it, and none if it moves away.
+
 ## Rigid bodies from scripts
 
 Physics owns the position of a `Dynamic` body, so writing its pose does nothing.

@@ -50,6 +50,11 @@ struct ray_cast_hit {
   float distance = 0.0f; ///< From the ray's start.
 };
 
+/// @brief The first hit of a moving circle; `distance` is how far it moved.
+struct circle_cast_hit : ray_cast_hit {
+  vec2 centre; ///< Of the circle when it hits.
+};
+
 /**
  * @brief Per-session singleton that simulates every `rigidbody_component`
  * in a scene using Box2D (spec/11_physics/DESIGN.md's "`physics_manager`"
@@ -263,6 +268,15 @@ class physics_manager : public bison::dynamic {
    */
   std::optional<ray_cast_hit> ray_cast(
       scene& sc, vec2 from, vec2 to, const ray_cast_options& options = {}) const;
+
+  /**
+   * @brief The first shape a circle of @p radius meets when its centre moves
+   *        from @p from to @p to: the path of a ball. Same rules as
+   *        `ray_cast()`, except that a shape the circle touches at the start
+   *        is a hit at distance 0 if it moves into it.
+   */
+  std::optional<circle_cast_hit> circle_cast(
+      scene& sc, vec2 from, vec2 to, float radius, const ray_cast_options& options = {}) const;
 
   /// @brief True if any body's shape in @p sc overlaps a small AABB
   ///        (`point` +/- `radius` on each axis) -- used by

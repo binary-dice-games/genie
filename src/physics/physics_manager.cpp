@@ -160,6 +160,42 @@ float ray_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fractio
   return fraction; // clip the ray: later hits must be closer
 }
 
+// circle_cast()'s b2World_CastShape callback state.
+struct circle_query {
+  const ray_cast_options* options = nullptr;
+  vec2 from;
+  vec2 direction; ///< Unit length.
+  float radius = 0.0f;
+  std::optional<circle_cast_hit> hit;
+  float fraction = 1.0f;
+};
+
+float circle_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fraction, void* context) {
+  auto* query = static_cast<circle_query*>(context);
+  const key_t id = unpack_id(b2Shape_GetUserData(shape_id));
+  if (query->hit && fraction >= query->fraction)
+    return query->fraction;
+  if ((query->options->ignore_object.id != 0U && id.id == query->options->ignore_object.id) ||
+      (b2Shape_IsSensor(shape_id) && !query->options->include_triggers))
+    return -1.0f; // filter out and carry on
+  const vec2 at{static_cast<float>(point.x), static_cast<float>(point.y)};
+  vec2 n{normal.x, normal.y};
+  if (fraction == 0.0f) {
+    // It starts on this shape. One it only touches stops it when it moves into
+    // it; one it is deep inside of, or leaves, does not.
+    n = query->from - at;
+    const float distance = std::sqrt(n.x * n.x + n.y * n.y);
+    if (distance < 0.9f * query->radius)
+      return -1.0f;
+    n = n * (1.0f / distance);
+    if (n.x * query->direction.x + n.y * query->direction.y > -1e-3f)
+      return -1.0f;
+  }
+  query->fraction = fraction;
+  query->hit = circle_cast_hit{{id, at, n}, {}};
+  return fraction; // clip the cast: later hits must be closer
+}
+
 // atan2(m10, m00) recovers the rotation angle from a transform2d built by
 // from_trs()/compose() (both only ever combine rotation + scale, never an
 // independent shear) -- see extract_scale()'s sibling doc note.
@@ -2013,6 +2049,33 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
   return query.hit;
 }
 
+std::optional<circle_cast_hit> physics_manager::circle_cast(
+    scene& sc, vec2 from, vec2 to, float radius, const ray_cast_options& options) const {
+  if (impl_->reset_generation.load(std::memory_order_acquire) != impl_->applied_reset_generation)
+    return std::nullopt;
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  const vec2 d = to - from;
+  const float length = std::sqrt(d.x * d.x + d.y * d.y);
+  if (world_it == impl_->worlds.end() || !(length > 0.0f) || !(radius > 0.0f))
+    return std::nullopt;
+  circle_query query;
+  query.options = &options;
+  query.from = from;
+  query.direction = d * (1.0f / length);
+  query.radius = radius;
+  const b2Vec2 centre{0.0f, 0.0f};
+  const b2ShapeProxy proxy = b2MakeProxy(&centre, 1, radius);
+  for (const auto& [slice, sw] : world_it->second.slices)
+    if (!options.slice || *options.slice == slice)
+      b2World_CastShape(
+          sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, b2DefaultQueryFilter(), circle_callback, &query);
+  if (query.hit) {
+    query.hit->distance = query.fraction * length;
+    query.hit->centre = from + d * query.fraction;
+  }
+  return query.hit;
+}
+
 bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const {
   auto world_it = impl_->worlds.find(scene_key(sc));
   if (world_it == impl_->worlds.end())
@@ -2036,6 +2099,17 @@ bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, 
 
 // ── registration ──────────────────────────────────────────────────────────────
 
+/// @brief The optional parameters of the cast methods.
+static ray_cast_options cast_options(const dynamic& p) {
+  ray_cast_options options;
+  if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
+    options.ignore_object = ignore->id();
+  options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
+  if (p.findField("level"_key))
+    options.slice = p.get_as<int32_t>("level"_key, 0);
+  return options;
+}
+
 void register_physics_manager() {
   auto proto = dynamic_ptr{"__GeniePhysicsManager"_rkey, {}};
   proto->addMethod(
@@ -2055,12 +2129,7 @@ void register_physics_manager() {
             auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
             if (!sc)
               return result;
-            ray_cast_options options;
-            if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
-              options.ignore_object = ignore->id();
-            options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
-            if (p.findField("level"_key))
-              options.slice = p.get_as<int32_t>("level"_key, 0);
+            const ray_cast_options options = cast_options(p);
             const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
             const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
             if (auto hit = static_cast<physics_manager&>(self).ray_cast(*sc, from, to, options)) {
@@ -2083,6 +2152,43 @@ void register_physics_manager() {
                             "\"include_triggers\" (bool) and \"level\" (int: a floor-plane scene's level or "
                             "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
+  proto->addMethod(
+      "circle_cast"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["hit"_key] = false;
+            result["object_id"_key] = key_t{0U};
+            for (key_t name : {"x"_key, "y"_key, "normal_x"_key, "normal_y"_key, "distance"_key, "centre_x"_key,
+                     "centre_y"_key})
+              result[name] = 0.0f;
+            auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
+            if (!sc)
+              return result;
+            const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
+            const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
+            if (auto hit = static_cast<physics_manager&>(self).circle_cast(
+                    *sc, from, to, p.as<float>("radius"_key), cast_options(p))) {
+              result["hit"_key] = true;
+              result["object_id"_key] = hit->object_id;
+              result["x"_key] = hit->point.x;
+              result["y"_key] = hit->point.y;
+              result["normal_x"_key] = hit->normal.x;
+              result["normal_y"_key] = hit->normal.y;
+              result["distance"_key] = hit->distance;
+              result["centre_x"_key] = hit->centre.x;
+              result["centre_y"_key] = hit->centre.y;
+            }
+            return result;
+          },
+          attr<DisplayName>("circle_cast"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{
+              "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float", "radius:float"}),
+          attr<Description>("The first physics shape a circle meets when it moves along a segment: the path of a "
+                            "ball. Params as ray_cast, and \"radius\" (float). Result: as ray_cast, where "
+                            "\"distance\" is how far the circle got, and \"centre_x\", \"centre_y\": its centre "
+                            "there.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session Box2D simulation driver: steps every scene's physics world in "

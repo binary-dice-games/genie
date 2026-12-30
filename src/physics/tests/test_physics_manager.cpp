@@ -1768,6 +1768,65 @@ TEST_F(BallTest, RestitutionCombineCanChangeWhilePlaying) {
   EXPECT_NEAR(ball.velocity().x, -30.0f, 0.5f);
 }
 
+TEST_F(BallTest, CircleCastStopsWhereTheCirclesTouch) {
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  add_wall(40.0f);
+  step(1);
+  const auto hit = physics->circle_cast(*sc, {-30.0f, 2.0f}, {60.0f, 2.0f}, 2.0f);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, target.obj->id());
+  EXPECT_NEAR(hit->centre.x, -std::sqrt(12.0f), 0.02f);
+  EXPECT_NEAR(hit->centre.y, 2.0f, 1e-4f);
+  EXPECT_NEAR(hit->distance, 30.0f - std::sqrt(12.0f), 0.02f);
+  EXPECT_NEAR(hit->normal.x, -std::cos(30.0f / 57.29578f), 0.01f);
+  EXPECT_NEAR(hit->normal.y, 0.5f, 0.01f);
+
+  // A ray passes above it where the circle does not.
+  EXPECT_FALSE(physics->ray_cast(*sc, {-30.0f, 2.5f}, {30.0f, 2.5f}));
+  EXPECT_TRUE(physics->circle_cast(*sc, {-30.0f, 2.5f}, {30.0f, 2.5f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {-30.0f, 4.5f}, {30.0f, 4.5f}, 2.0f));
+
+  genie::ray_cast_options options;
+  options.ignore_object = target.obj->id();
+  const auto wall = physics->circle_cast(*sc, {-30.0f, 0.0f}, {60.0f, 0.0f}, 2.0f, options);
+  ASSERT_TRUE(wall);
+  EXPECT_NEAR(wall->centre.x, 38.0f, 0.02f);
+  EXPECT_NEAR(wall->normal.x, -1.0f, 1e-3f);
+}
+
+TEST_F(BallTest, CircleCastFromATouchingShapeHitsItOnlyWhenMovingIntoIt) {
+  auto target = add_ball("Target", 0.0f, 0.0f);
+  step(1);
+  const auto into = physics->circle_cast(*sc, {-4.0f, 0.0f}, {10.0f, 0.0f}, 2.0f);
+  ASSERT_TRUE(into);
+  EXPECT_NEAR(into->distance, 0.0f, 0.01f); // within Box2D's slop
+  EXPECT_NEAR(into->normal.x, -1.0f, 1e-3f);
+  // Overlapping a little, as resting bodies do.
+  const auto pressed = physics->circle_cast(*sc, {-3.98f, 0.0f}, {10.0f, 0.0f}, 2.0f);
+  ASSERT_TRUE(pressed);
+  EXPECT_FLOAT_EQ(pressed->distance, 0.0f);
+  EXPECT_NEAR(pressed->normal.x, -1.0f, 1e-3f);
+  EXPECT_FALSE(physics->circle_cast(*sc, {-3.98f, 0.0f}, {-20.0f, 0.0f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {-4.0f, 0.0f}, {-20.0f, 0.0f}, 2.0f));
+  EXPECT_FALSE(physics->circle_cast(*sc, {0.5f, 0.0f}, {20.0f, 0.0f}, 2.0f)); // starts inside
+}
+
+TEST_F(BallTest, CircleCastBisonMethodReportsTheCentre) {
+  add_ball("Target", 0.0f, 0.0f);
+  step(1);
+  dynamic params;
+  params["scene"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(sc)};
+  params["from_x"_key] = -30.0f;
+  params["from_y"_key] = 0.0f;
+  params["to_x"_key] = 30.0f;
+  params["to_y"_key] = 0.0f;
+  params["radius"_key] = 2.0f;
+  dynamic result = physics->call("circle_cast"_key, params);
+  EXPECT_TRUE(result.as<bool>("hit"_key));
+  EXPECT_NEAR(result.as<float>("centre_x"_key), -4.0f, 0.02f);
+  EXPECT_NEAR(result.as<float>("x"_key), -2.0f, 0.02f);
+}
+
 // ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────
 
 namespace {

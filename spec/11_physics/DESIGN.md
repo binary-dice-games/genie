@@ -251,8 +251,15 @@ std::optional<ray_cast_hit> ray_cast(scene& sc, vec2 from, vec2 to,
   (object) and `include_triggers`; the result always holds `hit`, `object_id`,
   `x`, `y`, `normal_x`, `normal_y` and `distance`.
 
-Not included: returning every hit, shape casts, and per-category collision
-filtering (see "Known limitations").
+**`circle_cast(scene, from, to, radius, options)`** is the same query for a
+moving circle (`b2World_CastShape()`), for the path of a ball or a character. The
+result adds `centre`, where the circle stops. Box2D reports a shape touched at the
+start without a normal; the callback derives it, and counts the shape only if the
+circle moves into it, so a cast can start at the end of the last one. Scripts and
+RMI: method `circle_cast`, with `centre_x`/`centre_y`.
+
+Not included: returning every hit, casts of other shapes, and per-category
+collision filtering (see "Known limitations").
 
 ## Collision events
 
