@@ -1,0 +1,289 @@
+--- a/src/imgui/shadow_pass.cpp
++++ b/src/imgui/shadow_pass.cpp
+@@ -11,11 +11,11 @@
+ #include "src/scene/sprite_component.hpp"
+ #include "src/scene/tilemap_component.hpp"
+ 
+-
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+ #include <cstddef>
++#include <cstdlib>
+ #include <optional>
+ #include <span>
+ #include <string>
+@@ -417,6 +417,12 @@
+   return (base - light.position).length() / shadow::point_height(light);
+ }
+ 
++// Prototype switches (BLOCK_PROTO bits), to compare in one binary: 1 = the grid also for receivers along other
++// directions, 4 = one strip where the projection is affine and the shadow does not fade, 8 = faces of solids
++// rejected by their corners before projecting.
++const int kProto = std::getenv("BLOCK_PROTO") ? std::atoi(std::getenv("BLOCK_PROTO")) : 13;
++const bool kGridAll = (kProto & 1) != 0;
++
+ /// The casters of one light by where their shadows can reach a receiver's
+ /// card, so a receiver looks at those near its feet line instead of at all of
+ /// them (spec/66 LGT-2). A caster whose base line is not along x is returned
+@@ -427,6 +433,7 @@
+   void build(const std::vector<const shadow_caster*>& casters, const shadow::light_desc& light, float below) {
+     casters_ = &casters;
+     seen_.assign(casters.size(), 0);
++    box_of_.assign(casters.size(), rect{});
+     query_ = 0;
+     always_.clear();
+     boxes_.clear();
+@@ -435,7 +442,7 @@
+     bool empty = true;
+     for (uint32_t i = 0; i < casters.size(); ++i) {
+       const shadow_caster& c = *casters[i];
+-      if (c.axis.y != 0.0f) {
++      if (c.axis.y != 0.0f && !kGridAll) {
+         always_.push_back(i);
+         continue;
+       }
+@@ -446,9 +453,12 @@
+           std::min(max_len, std::max(c.z_top + below, 0.0f) * travel_per_height(light, c.base));
+       const float x0 = c.base.x + c.axis.x * c.u0, x1 = c.base.x + c.axis.x * c.u1;
+       const float deep = c.solid ? c.u1 : 0.0f;
+-      const rect box{{std::min(x0, x1) + std::min(0.0f, a.x * reach), c.base.y - deep + std::min(0.0f, a.y * reach)},
+-          {std::max(x0, x1) + std::max(0.0f, a.x * reach), c.base.y + deep + std::max(0.0f, a.y * reach)}};
++      const float y0 = c.base.y + c.axis.y * c.u0, y1 = c.base.y + c.axis.y * c.u1;
++      const rect box{
++          {std::min(x0, x1) + std::min(0.0f, a.x * reach), std::min(y0, y1) - deep + std::min(0.0f, a.y * reach)},
++          {std::max(x0, x1) + std::max(0.0f, a.x * reach), std::max(y0, y1) + deep + std::max(0.0f, a.y * reach)}};
+       boxes_.push_back({i, box});
++      box_of_[i] = box;
+       grow(all, box.min, empty);
+       grow(all, box.max, empty);
+     }
+@@ -474,18 +484,44 @@
+         plane_y > origin_.y + cell_ * static_cast<float>(rows_))
+       return;
+     ++query_;
+-    const int row = row_of(plane_y);
+-    for (int x = col_of(x0); x <= col_of(x1); ++x) {
+-      for (const uint32_t i : cells_[static_cast<size_t>(row * cols_ + x)]) {
+-        if (seen_[i] == query_)
+-          continue;
+-        seen_[i] = query_;
+-        fn(*(*casters_)[i]);
+-      }
+-    }
++    visit(x0, x1, plane_y, plane_y, fn);
++  }
++
++  /// @brief for_each() for a card whose feet are on a line of any direction:
++  ///        @p feet bounds that line.
++  template <class Fn>
++  void for_each(const rect& feet, Fn&& fn) {
++    for (const uint32_t i : always_)
++      fn(*(*casters_)[i]);
++    if (cols_ == 0 || feet.max.x < origin_.x || feet.max.y < origin_.y ||
++        feet.min.x > origin_.x + cell_ * static_cast<float>(cols_) ||
++        feet.min.y > origin_.y + cell_ * static_cast<float>(rows_))
++      return;
++    ++query_;
++    visit(feet.min.x, feet.max.x, feet.min.y, feet.max.y, [&](const shadow_caster& c) {
++      // The grid's cells are coarse: the caster's own box decides.
++      const rect& box = box_of_[static_cast<size_t>(last_)];
++      if (box.min.x <= feet.max.x && box.max.x >= feet.min.x && box.min.y <= feet.max.y && box.max.y >= feet.min.y)
++        fn(c);
++    });
+   }
+ 
+  private:
++  template <class Fn>
++  void visit(float x0, float x1, float y0, float y1, Fn&& fn) {
++    for (int y = row_of(y0); y <= row_of(y1); ++y)
++      for (int x = col_of(x0); x <= col_of(x1); ++x)
++        for (const uint32_t i : cells_[static_cast<size_t>(y * cols_ + x)]) {
++          if (seen_[i] == query_)
++            continue;
++          seen_[i] = query_;
++          last_ = i;
++          fn(*(*casters_)[i]);
++        }
++  }
++
++  std::vector<rect> box_of_; ///< By caster; unset for those in `always_`.
++  uint32_t last_ = 0;
+   static constexpr float kSide = 64.0f;
+   int col_of(float x) const { return std::clamp(static_cast<int>((x - origin_.x) / cell_), 0, cols_ - 1); }
+   int row_of(float y) const { return std::clamp(static_cast<int>((y - origin_.y) / cell_), 0, rows_ - 1); }
+@@ -584,6 +620,11 @@
+     group.clear();
+   };
+ 
++  // Travel per height of a sun is the same for every caster.
++  std::vector<float> sun_cot;
++  for (const shadow_light& l : lights)
++    sun_cot.push_back(l.desc.directional ? travel_per_height(l.desc, {}) : 0.0f);
++
+   // Projects a caster card from a light onto the floor (receiver == nullptr)
+   // or onto a receiver's card plane, and appends its strips to the writer.
+   auto emit_caster = [&](const shadow_layer& layer, const shadow_light& light, const shadow_caster& c,
+@@ -628,49 +669,100 @@
+         return;
+     }
+ 
+-    const int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
+-    rows.assign(static_cast<size_t>(n) + 1, stamp_row{});
++    if (receiver && c.solid && (kProto & 8)) {
++      // The same corners as below, with what they share worked out once.
++      const vec2 a = shadow::light_facing_axis(desc, caster_base);
++      const float cot = desc.directional ? sun_cot[static_cast<size_t>(&light - lights.data())]
++                                         : travel_per_height(desc, caster_base);
++      if (std::fabs(a.y) < 1e-3f || cot < 1e-4f)
++        return;
++      const float inv_y = 1.0f / a.y, inv_cot = 1.0f / cot;
++      const float far = std::max(desc.max_length, 1e-3f);
++      rect reach{{1e30f, 1e30f}, {-1e30f, -1e30f}};
++      int ahead = 0, faded = 0;
++      for (size_t i = 0; i < 4; ++i) {
++        const vec2 foot = caster_base + solid_at[i];
++        const float t = (plane_y - foot.y) * inv_y;
++        ahead += t > 0.0f;
++        faded += t >= far;
++        const float x = foot.x + a.x * t, y = plane_y - c.z[i] + t * inv_cot;
++        reach.min = {std::min(reach.min.x, x), std::min(reach.min.y, y)};
++        reach.max = {std::max(reach.max.x, x), std::max(reach.max.y, y)};
++      }
++      // A face partly behind the receiver goes on to the strips.
++      if (ahead == 0 || faded == 4 || (ahead == 4 && !reach.intersects(*receiver_bounds)))
++        return;
++    }
++
++    // Every projection moves a point along one direction by an amount linear in
++    // its height, up to the soft cap of the ground's: one strip is exact unless
++    // opacity changes on the way (or part of a face lies behind the receiver).
++    int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
++    if (n > 1 && (kProto & 4) &&
++        (receiver ? true
++                  : c.z_top * travel_per_height(light.desc, c.base) <= 0.5f * std::max(light.desc.max_length, 1e-3f)))
++      n = -n; // tried with one strip first
+     rect bounds{};
+     bool bounds_empty = true;
+-    for (int k = 0; k <= n; ++k) {
+-      const float t = static_cast<float>(k) / static_cast<float>(n);
+-      const float z = c.z_bottom + (c.z_top - c.z_bottom) * t;
+-      stamp_row& row = rows[static_cast<size_t>(k)];
+-      row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
+-      shadow::card_point a;
+-      shadow::card_point b;
+-      if (c.solid) {
+-        // The points of its left and right edges, at the same share of each.
+-        const auto project = [&](size_t bottom, size_t top) {
+-          const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
+-          const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
+-          const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
+-          if (!receiver)
+-            return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
+-          shadow::card_point p = shadow::project_to_card_plane(desc, caster_base, u, height, plane_y, way, false);
+-          p.pos.y = plane_y - p.pos.y;
+-          return p;
+-        };
+-        a = project(3, 0);
+-        b = project(2, 1);
+-      } else if (!receiver) {
+-        a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
+-        b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
+-      } else {
+-        a = shadow::project_to_card_plane(desc, caster_base, c.u0, z, plane_y, caster_axis);
+-        b = shadow::project_to_card_plane(desc, caster_base, c.u1, z, plane_y, caster_axis);
+-        a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
+-        b.pos.y = plane_y - b.pos.y;
++    for (bool again = true; again;) {
++      const bool probe = n < 0;
++      const int full = std::abs(n);
++      if (probe)
++        n = 1;
++      rows.assign(static_cast<size_t>(n) + 1, stamp_row{});
++      bounds = {};
++      bounds_empty = true;
++      for (int k = 0; k <= n; ++k) {
++        const float t = static_cast<float>(k) / static_cast<float>(n);
++        const float z = c.z_bottom + (c.z_top - c.z_bottom) * t;
++        stamp_row& row = rows[static_cast<size_t>(k)];
++        row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
++        shadow::card_point a;
++        shadow::card_point b;
++        if (c.solid) {
++          // The points of its left and right edges, at the same share of each.
++          const auto project = [&](size_t bottom, size_t top) {
++            const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
++            const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
++            const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
++            if (!receiver)
++              return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
++            shadow::card_point p = shadow::project_to_card_plane(desc, caster_base, u, height, plane_y, way, false);
++            p.pos.y = plane_y - p.pos.y;
++            return p;
++          };
++          a = project(3, 0);
++          b = project(2, 1);
++        } else if (!receiver) {
++          a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
++          b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
++        } else {
++          a = shadow::project_to_card_plane(desc, caster_base, c.u0, z, plane_y, caster_axis);
++          b = shadow::project_to_card_plane(desc, caster_base, c.u1, z, plane_y, caster_axis);
++          a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
++          b.pos.y = plane_y - b.pos.y;
++        }
++        row.valid = a.valid && b.valid;
++        if (!row.valid)
++          continue;
++        row.p0 = a.pos;
++        row.p1 = b.pos;
++        row.a0 = a.alpha;
++        row.a1 = b.alpha;
++        grow(bounds, a.pos, bounds_empty);
++        grow(bounds, b.pos, bounds_empty);
++      }
++      again = false;
++      if (probe) {
++        const stamp_row &r0 = rows[0], &r1 = rows[1];
++        if (!r0.valid && !r1.valid && !c.solid)
++          return;
++        const bool same = r0.a0 == r1.a0 && r0.a1 == r1.a1; // along the height
++        if (!r0.valid || !r1.valid || !same || (c.solid && r0.a0 != r0.a1)) {
++          n = full;
++          again = true;
++        }
+       }
+-      row.valid = a.valid && b.valid;
+-      if (!row.valid)
+-        continue;
+-      row.p0 = a.pos;
+-      row.p1 = b.pos;
+-      row.a0 = a.alpha;
+-      row.a1 = b.alpha;
+-      grow(bounds, a.pos, bounds_empty);
+-      grow(bounds, b.pos, bounds_empty);
+     }
+     if (bounds_empty)
+       return;
+@@ -835,11 +927,17 @@
+           if (c.owner != cell.owner || c.part != cell.part)
+             emit_caster(layer, lights[k], c, &cell, &cell_bounds);
+         };
+-        // A wall along another direction is projected in turned coordinates:
+-        // try every caster.
++        // The base line of a wall along another direction is not a row.
+         if (cell.axis.y != 0.0f) {
+-          for (const shadow_caster* c : active[li][k])
+-            emit(*c);
++          const vec2 a = cell.world.apply({0.0f, 0.0f}) + cell.axis * cell.local.min.x;
++          const vec2 b = cell.world.apply({0.0f, 0.0f}) + cell.axis * cell.local.max.x;
++          if (!kGridAll) {
++            for (const shadow_caster* c : active[li][k])
++              emit(*c);
++            continue;
++          }
++          grids[k].for_each(
++              rect{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}}, emit);
+         } else {
+           grids[k].for_each(cell_bounds.min.x, cell_bounds.max.x, cell.world.ty, emit);
+         }
