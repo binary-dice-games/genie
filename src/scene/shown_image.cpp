@@ -6,11 +6,14 @@
 #include "src/math/view_2d.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 
 #include <algorithm>
 #include <utility>
 
 namespace bdg::genie {
+
+using namespace bdg::bison;
 
 namespace {
 
@@ -105,6 +108,21 @@ std::optional<rect> shown_bounds(sprite_component& sprite) {
     out->max = {std::max(out->max.x, quad.max.x), std::max(out->max.y, quad.max.y)};
   }
   return out;
+}
+
+int directions_shown(const object& obj) {
+  int most = 0;
+  if (auto* sprite = obj.component_as<sprite_component>()) {
+    const atlas_ref& source = sprite->last_source();
+    if (const int32_t set = source.handle().set; set >= 0)
+      most = source.atlas()->direction_set(set).directions;
+  }
+  if (const auto* map = dynamic_cast<const tilemap_component*>(obj.find_component("TileSpriteComponent"_key)))
+    most = std::max(most, map->directions_shown());
+  if (const auto* children = obj.findField<bison::dynamic_ptr>("children"_key); children && *children)
+    (*children)->forEachChild<object>(
+        [&](bison::key_t, object& child) { most = std::max(most, directions_shown(child)); });
+  return most;
 }
 
 } // namespace bdg::genie

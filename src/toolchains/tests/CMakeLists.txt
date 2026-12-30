@@ -20,6 +20,7 @@ add_executable(genie_toolchains_tests
   test_cursor_toolchain.cpp
   test_strings_toolchain.cpp
   test_world_toolchain.cpp
+  test_atlas_naming.cpp
   test_texture_atlas_toolchain.cpp
   test_tileset_toolchain.cpp
   test_thumbnail.cpp

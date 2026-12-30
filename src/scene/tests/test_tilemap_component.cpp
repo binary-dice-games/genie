@@ -777,6 +777,18 @@ TEST_F(TilemapComponentTest, ATileSpritesPageNamesASetOfDirections) {
   EXPECT_EQ(tm->shown_page(genie::view_heading::south), "car-down") << "left, filled with its neighbour";
   EXPECT_EQ(tm->active_page(), "car-right");
 
+  EXPECT_EQ(tm->directions_shown(), 8);
+  // face() turns to a page between two eighths once there is one.
+  pose->face(0.4f, 1.0f);
+  EXPECT_EQ(pose->facing(), genie::facing::south_east);
+  tm->add_page("car-down-by-right");
+  EXPECT_EQ(tm->directions_shown(), 16);
+  pose->face(0.4f, 1.0f);
+  EXPECT_EQ(pose->facing(), genie::facing::south_south_east);
+  EXPECT_EQ(tm->active_page(), "car-down-by-right");
+  tm->remove_page("car-down-by-right");
+  pose->set_facing(genie::facing::east);
+
   // The table follows the list of pages.
   tm->add_page("car-left");
   EXPECT_EQ(tm->shown_page(genie::view_heading::south), "car-left");

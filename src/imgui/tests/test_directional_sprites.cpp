@@ -65,7 +65,7 @@ std::string manifest() {
     images += (images.empty() ? "" : ",") + ("{\"name\": \"" + name + "\", \"page\": 0, \"x\": " + std::to_string(x)) +
         ", \"y\": " + std::to_string(y) + ", \"w\": " + std::to_string(w) + ", \"h\": " + std::to_string(h) + more + "}";
   };
-  for (int slot = 0; slot < 8; ++slot) {
+  for (int slot = 0; slot < genie::kDirectionSlots; ++slot) {
     const std::string direction{genie::kDirectionNames[static_cast<size_t>(slot)]};
     add("tree-" + direction, slot * 8, 0, 8, 8);
     for (int frame = 1; frame <= 2; ++frame)
@@ -203,7 +203,7 @@ TEST_F(DirectionalSpriteTest, EveryViewShowsItsSideOfTheObject) {
   build("tree");
   for (const view_pitch pitch : {view_pitch::top, view_pitch::isometric, view_pitch::side})
     for (const view_heading direction : kQuarters)
-      for (int f = 0; f < 8; ++f) {
+      for (int f = 0; f < genie::kDirectionSlots; ++f) {
         pose().set_facing(static_cast<facing>(f));
         const auto quads = render(direction, pitch);
         ASSERT_EQ(quads.size(), 1u);
@@ -219,8 +219,34 @@ TEST_F(DirectionalSpriteTest, AMemberIsTheSameInEveryView) {
   for (const view_heading direction : kQuarters) {
     const auto quads = render(direction);
     ASSERT_EQ(quads.size(), 1u);
-    EXPECT_EQ(slot_of(quads[0]), 2);
+    EXPECT_EQ(slot_of(quads[0]), 4);
   }
+}
+
+// face() turns by sixteenths only for art that shows them.
+TEST_F(DirectionalSpriteTest, FaceTurnsAsFinelyAsTheArt) {
+  build("tree"); // sixteen directions
+  pose().face(1.0f, 0.3f);
+  EXPECT_EQ(pose().facing(), facing::east_south_east);
+  EXPECT_EQ(slot_of(render(view_heading::north).at(0)), 3);
+  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 11);
+  EXPECT_EQ(slot_of(render(view_heading::north, view_pitch::isometric).at(0)), 1);
+
+  build("car"); // two
+  EXPECT_EQ(genie::directions_shown(*thing_), 8);
+  pose().face(1.0f, 0.3f);
+  EXPECT_EQ(pose().facing(), facing::east);
+
+  build("tree-down"); // none, but a child with sixteen turns with it
+  EXPECT_EQ(genie::directions_shown(*thing_), 0);
+  auto child = genie::object::create("Child");
+  attach<genie::pose_component>(*child, "PoseComponent");
+  attach<genie::sprite_component>(*child, "SpriteComponent")->set_image("textures/d.atlas#tree");
+  thing_->add_child("Child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  genie::sync_image_pivots(*scene_, *gs_->asset_manager);
+  EXPECT_EQ(genie::directions_shown(*thing_), 16);
+  pose().face(1.0f, 0.3f);
+  EXPECT_EQ(pose().facing(), facing::east_south_east);
 }
 
 TEST_F(DirectionalSpriteTest, FlatAndScreenSpaceSpritesIgnoreTheView) {
@@ -231,18 +257,18 @@ TEST_F(DirectionalSpriteTest, FlatAndScreenSpaceSpritesIgnoreTheView) {
     sprite_->note_field_write("ground_orientation"_key);
   };
   stand("Flat"_key);
-  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 2);
+  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 4);
   stand("Upright"_key);
-  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 6);
+  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 12);
   (*layer_)["screen_space"_key] = true;
-  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 2);
+  EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 4);
 }
 
 TEST_F(DirectionalSpriteTest, AMirroredObjectTurnsTheRightWay) {
   build("tree");
   pose().set_facing(facing::east);
   pose().set_scale(-1.0f, 1.0f); // drawn mirrored: it looks west
-  EXPECT_EQ(slot_of(render(view_heading::north).at(0)), 2);
+  EXPECT_EQ(slot_of(render(view_heading::north).at(0)), 4);
   // Looking east, west is towards the viewer: down.
   EXPECT_EQ(slot_of(render(view_heading::east).at(0)), 0);
 }
@@ -254,8 +280,8 @@ TEST_F(DirectionalSpriteTest, SceneViewsOfDifferentHeadingsAreBothRightInOneFram
   const auto east = render_viewport([](wish::ui_element& vp) { vp["view"_key] = int32_t{2}; });
   const auto isometric = render_viewport([](wish::ui_element& vp) { vp["view"_key] = int32_t{3}; });
   EXPECT_EQ(slot_of(top.at(0)), 0);
-  EXPECT_EQ(slot_of(east.at(0)), 2);
-  EXPECT_EQ(slot_of(isometric.at(0)), 7);
+  EXPECT_EQ(slot_of(east.at(0)), 4);
+  EXPECT_EQ(slot_of(isometric.at(0)), 14);
 }
 
 TEST_F(DirectionalSpriteTest, AMirroredSlotFlipsTheImageItsNormalsAndItsPivot) {
@@ -360,7 +386,7 @@ TEST_F(DirectionalSpriteTest, TurningKeepsTheAnimationRunning) {
   gs_->animation_manager->debug_step(*scene_, 1.0f);
   const auto shown = [&] { return genie::shown_image(*thing_, *sprite_, gs_->asset_manager.get()).entry->name; };
   EXPECT_EQ(shown(), "hero_walk-down_02");
-  EXPECT_EQ(slot_of(render(view_heading::east).at(0)), 2);
+  EXPECT_EQ(slot_of(render(view_heading::east).at(0)), 4);
 
   int events = 0;
   gs_->event_manager->subscribe("animation_start"_key, [&](const auto&...) { ++events; });

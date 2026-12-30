@@ -128,12 +128,17 @@ class PlanningTest(unittest.TestCase):
         front = np.array([[0.0, -1.0, 0.0]])
         for direction in glb.DIRECTIONS:
             x, y, _ = glb.turned(front, glb.yaw_of(direction))[0]
-            words = (["down"] if y < -0.1 else ["up"] if y > 0.1 else []) + (
-                ["right"] if x > 0.1 else ["left"] if x < -0.1 else [])
-            self.assertEqual("-".join(words), direction)
+            words = [(abs(y), "down" if y < 0 else "up"), (abs(x), "right" if x > 0 else "left")]
+            words = [word for word in words if word[0] > 0.1]
+            if len(words) == 2 and abs(words[0][0] - words[1][0]) > 0.1:
+                words = [(0, "-by-".join(word for _, word in sorted(words, reverse=True)))]
+            self.assertEqual("-".join(word for _, word in words), direction)
         self.assertEqual(glb.directions_of("isometric", 1), ["down-left"])
         self.assertEqual(set(glb.directions_of("isometric", 4)), {"down-left", "down-right", "up-right", "up-left"})
         self.assertEqual(glb.directions_of("top", 4), ["down", "right", "up", "left"])
+        self.assertEqual(glb.directions_of("top", 8),
+                         ["down", "down-right", "right", "up-right", "up", "up-left", "left", "down-left"])
+        self.assertEqual(glb.directions_of("isometric", 16), glb.DIRECTIONS)
 
     def test_a_loop_leaves_out_its_repeated_last_pose(self):
         self.assertEqual(glb.frame_times(0, 24, 4, 24, True), [0, 6, 12, 18])

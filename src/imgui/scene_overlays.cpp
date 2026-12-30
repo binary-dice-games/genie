@@ -835,21 +835,6 @@ void draw_view_compass(const view_2d& view) {
   dl->AddText(ImVec2(tip.x - 3.5f, tip.y - 6.5f), IM_COL32(255, 255, 255, 255), "N");
 }
 
-/// @brief Whether @p obj, or a child that follows its facing, shows another
-///        image per direction (spec/64_directional_sprites).
-bool shows_directions(const object& obj) {
-  if (auto* sprite = obj.component_as<sprite_component>();
-      sprite && sprite->last_source().handle().set >= 0)
-    return true;
-  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TileSpriteComponent"_key));
-      map && map->directional())
-    return true;
-  bool any = false;
-  if (const auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children)
-    (*children)->forEachChild<object>([&](key_t, object& child) { any = any || shows_directions(child); });
-  return any;
-}
-
 /// @brief An arrow on the ground from @p obj's origin the way it faces.
 void draw_facing_arrow(ImDrawList& dl, const view_2d& view, const object& obj) {
   constexpr float kLength = 36.0f, kHead = 9.0f;
@@ -883,7 +868,7 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     if (lyr) {
       const view_2d view = standing_view(object_view(base, *obj), *obj);
       draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj), view.heading))));
-      if (shows_directions(*obj))
+      if (directions_shown(*obj) > 0)
         draw_facing_arrow(*dl, view, *obj);
     }
     auto bounds = object_local_bounds(*obj, lyr ? layer_view(base, *lyr) : base);

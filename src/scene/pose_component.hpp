@@ -27,7 +27,8 @@ namespace bdg::genie {
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
  *  - `"facing"` (key, `"South"` (default), `"SouthEast"`, `"East"`,
- *    `"NorthEast"`, `"North"`, `"NorthWest"`, `"West"` or `"SouthWest"`) --
+ *    `"NorthEast"`, `"North"`, `"NorthWest"`, `"West"`, `"SouthWest"` or
+ *    one of the eight between them, `"SouthSouthEast"`, ...) --
  *    where the object looks, relative to its parent: directional sprites show
  *    the matching image in every view (spec/64_directional_sprites). Does not
  *    depend on `"rotation"`.
@@ -111,8 +112,10 @@ class pose_component : public component {
   void set_facing(genie::facing value);
 
   /// @brief Look along the vector (@p x, @p y) in the parent's space: sets
-  ///        `"facing"` to the nearest of the eight directions. A zero vector
-  ///        keeps the current one, so a stopped mover does not turn.
+  ///        `"facing"` to the nearest of eight directions, or of sixteen when
+  ///        the object or a child has art for them (`directions_shown()`). A
+  ///        zero vector keeps the current one, so a stopped mover does not
+  ///        turn.
   void face(float x, float y);
 
   /// @brief `"position"` (default `{0, 0, 0}`), read without writing.

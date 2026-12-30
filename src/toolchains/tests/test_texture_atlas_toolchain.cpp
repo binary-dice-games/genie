@@ -3,6 +3,7 @@
 
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/math/direction_set.hpp"
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/tests/test_support.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
@@ -264,12 +265,12 @@ bdg::genie::baked::atlas_data read_atlas(const std::filesystem::path& output_dir
   return bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
 }
 
-/// The names of the images the eight slots of @p set show at @p frame; a
-/// mirrored one starts with "~".
+/// The names of the images the eight whole directions of @p set show at
+/// @p frame; a mirrored one starts with "~".
 std::vector<std::string> slots_of(
     const bdg::genie::baked::atlas_data& data, const bdg::genie::baked::atlas_set_record& set, int32_t frame = 0) {
   std::vector<std::string> names;
-  for (size_t slot = 0; slot < 8; ++slot)
+  for (size_t slot = 0; slot < set.first.size(); slot += 2)
     names.push_back((set.mirrored >> slot & 1 ? "~" : "") + data.images[static_cast<size_t>(set.first[slot] + frame)].name);
   return names;
 }
@@ -319,6 +320,60 @@ TEST_F(TextureAtlasToolchainTest, DeclaredSetsMirrorAndClaimTheirMembers) {
   EXPECT_EQ(slots_of(data, data.sets[0]),
       (std::vector<std::string>{"cube_go-up-down_01", "~cube_go-up-left_01", "~cube_go-up-left_01", "cube_go-up-up_01",
           "cube_go-up-up_01", "cube_go-up-left_01", "cube_go-up-left_01", "cube_go-up-down_01"}));
+}
+
+TEST_F(TextureAtlasToolchainTest, SixteenDirectionsFillEverySlot) {
+  for (const std::string_view direction : bdg::genie::kDirectionNames)
+    write_solid_png(images_dir / ("ship-" + std::string{direction} + "_color.png"), 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "boat-down_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "boat-right_color.png", 8, 8, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  const auto data = read_atlas(output_dir);
+  ASSERT_EQ(data.sets.size(), 2u);
+  EXPECT_EQ(data.sets[0].name, "boat");
+  EXPECT_EQ(data.sets[0].directions, 8);
+  const auto& ship = data.sets[1];
+  EXPECT_EQ(ship.name, "ship");
+  EXPECT_EQ(ship.directions, 16);
+  for (size_t slot = 0; slot < ship.first.size(); ++slot)
+    EXPECT_EQ(data.images[static_cast<size_t>(ship.first[slot])].name,
+        "ship-" + std::string{bdg::genie::kDirectionNames[slot]});
+}
+
+TEST_F(TextureAtlasToolchainTest, NamePatternReadsOtherFileNames) {
+  // Compass names clockwise from the front, as many art packs have them.
+  for (const char* direction : {"S", "E", "N", "W"})
+    for (const char* frame : {"0", "1"})
+      write_solid_png(images_dir / (std::string{"knight_go-up_"} + direction + "_" + frame + ".png"), 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "knight_go-up_S_0_normal.png", 8, 8, 128, 128, 255, 255);
+  write_solid_png(images_dir / "tree_S.png", 8, 16, 1, 2, 3, 255);
+  write_solid_png(images_dir / "crate.png", 8, 16, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, R"(,
+      "name_pattern": ["{name}_{animation}_{direction}_{frame}[_{channel}]", "{name}[_{direction}]"],
+      "direction_names": ["S", "E", "N", "W"],
+      "pivots": [{"image": "knight", "pivot": [0.5, 1.0]}, {"image": "tree-down", "pivot": [0.5, 1.0]}])"),
+      outputs, error))
+      << error;
+  const auto data = read_atlas(output_dir);
+  // A set per {direction}, also of one image and of a clip that reads like one.
+  ASSERT_EQ(data.sets.size(), 2u);
+  EXPECT_EQ(data.sets[0].name, "knight_go-up");
+  EXPECT_EQ(data.sets[0].count, 2);
+  EXPECT_EQ(slots_of(data, data.sets[0], 1)[2], "knight_go-up-right_01");
+  EXPECT_EQ(data.sets[1].name, "tree");
+  EXPECT_EQ(slots_of(data, data.sets[1])[4], "tree-down");
+  EXPECT_EQ(data.normal_pages, 1);
+
+  // A file that fits no pattern stops the bake.
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, R"(, "name_pattern": "{name}_{animation}_{direction}_{frame}")"), outputs, error));
+  EXPECT_NE(error.find("does not match \"name_pattern\""), std::string::npos) << error;
 }
 
 TEST_F(TextureAtlasToolchainTest, RealNamesAndUnequalFramesFormNoSet) {

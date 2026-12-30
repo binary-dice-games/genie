@@ -68,4 +68,9 @@ shown_sprite_image shown_image(
 ///        in any view, or `std::nullopt` when that is its own quad.
 std::optional<rect> shown_bounds(sprite_component& sprite);
 
+/// @brief How many facings tell the directional art of @p obj, or of a child
+///        that turns with it, apart: 8 or 16, or 0 without any. An atlas not
+///        loaded yet does not count.
+int directions_shown(const object& obj);
+
 } // namespace bdg::genie
