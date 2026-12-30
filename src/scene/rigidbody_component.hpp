@@ -42,6 +42,9 @@ namespace bdg::genie {
  *    touching bodies' restitutions make one: `"Maximum"_key`/`"Average"_key`/
  *    `"Multiply"_key`/`"Minimum"_key`. When the two differ, the later one in
  *    that list is used, so any choice beats the default.
+ *  - `"linear_friction"` (`float`, default `0.0`) -- speed lost each second,
+ *    in world units per second, whatever the speed: a body rolling or sliding
+ *    on the ground of a top-down scene. Damping takes a share instead.
  *  - `"fixed_rotation"` (`bool`, default `false`) -- maps to
  *    `b2BodyDef::motionLocks.angularZ`.
  *  - `"gravity_scale"` (`float`, default `1.0`).
@@ -127,6 +130,10 @@ class rigidbody_component : public component {
   float linear_damping() const {
     return cached_field_or<float>(*this, linear_damping_field_, bison::key_t{"linear_damping"}, 0.0f);
   }
+  /// @brief Cached `get_as<float>("linear_friction"_key, 0.0f)`.
+  float linear_friction() const {
+    return cached_field_or<float>(*this, linear_friction_field_, bison::key_t{"linear_friction"}, 0.0f);
+  }
   /// @brief Cached `get_as<key_t>("restitution_combine"_key, "Maximum"_key)`.
   bison::key_t restitution_combine() const {
     return cached_field_or<bison::key_t>(
@@ -175,6 +182,7 @@ class rigidbody_component : public component {
   mutable bison::field_cache velocity_request_id_field_;
   mutable bison::field_cache pending_impulse_field_;
   mutable bison::field_cache impulse_request_id_field_;
+  mutable bison::field_cache linear_friction_field_;
   mutable bison::field_cache restitution_combine_field_;
 };
 

@@ -31,8 +31,12 @@ the origin is an image pivot rather than the sprite centre), box
 `"width"`/`"height"` or circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
 (defaulted to match Box2D's own `b2DefaultShapeDef()` values — `1.0`/`0.6`/
 `0.0` — rather than inventing new defaults), `"fixed_rotation"`,
-`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`
-and `"restitution_combine"`.
+`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`,
+`"linear_friction"` and `"restitution_combine"`.
+
+**`"linear_friction"`** is a constant deceleration, which Box2D does not have:
+`apply_linear_friction()` takes it off every awake `Dynamic` body's speed before
+each step, so a ball rolling on a top-down table stops at a definite point.
 
 **`"restitution_combine"`** is stored as the shape's user material and read by
 the world's restitution callback. Box2D takes the larger value; the rules are

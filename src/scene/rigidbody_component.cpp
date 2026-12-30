@@ -144,6 +144,14 @@ void register_rigidbody_component() {
           attr<Description>("Reduces linear velocity over time."),
           attr<Category>("Body"), attr<Order>(3)});
   proto->addField(
+      "linear_friction"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Linear Friction"),
+          attr<Description>("Speed lost each second (world units per second), the same at any speed, until the "
+                            "body stops: rolling or sliding on the ground of a top-down scene."),
+          attr<Category>("Body"), attr<Order>(3)});
+  proto->addField(
       "angular_damping"_rkey,
       field{
           float{0.0f},

@@ -367,6 +367,8 @@ Use the component's methods, applied at the next physics step:
 | `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
 Fields that make small, fast things such as balls behave:
 
+- **`linear_friction`**: speed lost each second, the same at any speed, until the
+  body stops. `linear_damping` takes a share instead, so a body creeps for long.
 - **`restitution_combine`**: how the restitutions of two touching bodies make one:
   `Maximum` (the default), `Average`, `Multiply` or `Minimum`. When the two differ,
   the later one in this list is used. With `Minimum` on a ball, a soft wall stays

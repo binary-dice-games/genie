@@ -776,6 +776,24 @@ void write_back(world_state& state, tracked_body& tb) {
   ++state.bodies_written;
 }
 
+/// @brief Takes `"linear_friction"` off every moving `Dynamic` body's speed,
+///        for a step of @p dt.
+void apply_linear_friction(world_state& state, float dt) {
+  for (auto& [id, tb] : state.bodies) {
+    if (!tb.rb || tb.remote || tb.type != b2_dynamicBody)
+      continue;
+    const float friction = tb.rb->linear_friction();
+    if (friction <= 0.0f || !b2Body_IsAwake(tb.body))
+      continue;
+    const b2Vec2 v = b2Body_GetLinearVelocity(tb.body);
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y);
+    if (speed == 0.0f)
+      continue;
+    const float keep = std::max(0.0f, 1.0f - friction * dt / speed);
+    b2Body_SetLinearVelocity(tb.body, {v.x * keep, v.y * keep});
+  }
+}
+
 // Whether the pose of @p tb's object still holds what write_back() last put
 // there (false before the first write).
 bool pose_as_written(const world_state& state, const tracked_body& tb) {
@@ -1719,6 +1737,7 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
     sync_step(state);
   if (events)
     events->dispatch({"before_physics"_key});
+  apply_linear_friction(state, dt);
   sync_companions(state);
   sync_agent_feet(sc, state);
   for (const auto& [slice, sw] : state.slices)

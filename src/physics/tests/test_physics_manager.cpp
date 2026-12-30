@@ -1768,6 +1768,20 @@ TEST_F(BallTest, RestitutionCombineCanChangeWhilePlaying) {
   EXPECT_NEAR(ball.velocity().x, -30.0f, 0.5f);
 }
 
+TEST_F(BallTest, LinearFrictionTakesTheSameSpeedEachSecondAndStops) {
+  auto ball = add_ball("Ball", 0.0f, 0.0f);
+  (*ball.rb)["linear_friction"_key] = 32.0f;
+  step(1);
+  ball.rb->set_linear_velocity(48.0f, 64.0f); // speed 80
+  step(60);
+  EXPECT_NEAR(std::hypot(ball.velocity().x, ball.velocity().y), 48.0f, 0.1f);
+  EXPECT_NEAR(ball.velocity().x / ball.velocity().y, 0.75f, 1e-3f);
+  step(95);
+  EXPECT_FLOAT_EQ(ball.velocity().x, 0.0f);
+  EXPECT_FLOAT_EQ(ball.velocity().y, 0.0f);
+  EXPECT_NEAR(std::hypot(ball.at().x, ball.at().y), 100.0f, 1.0f); // v * v / (2 * friction)
+}
+
 TEST_F(BallTest, CircleCastStopsWhereTheCirclesTouch) {
   auto target = add_ball("Target", 0.0f, 0.0f);
   add_wall(40.0f);
