@@ -378,7 +378,7 @@ tiles** brings them back). Pick a shape and a color and paint with the usual too
 **Painting.** A block shows the tiles of its cell's faces: the north, south, east and
 west walls of its level, and its top, the floor one level up. Each face of a
 shape is given one of them, the same in every view: the slope of a wedge takes
-the top's tile, a cylinder's round side the four walls'. In **Tiles** mode the
+the top's tile, a cylinder's round side the four walls', and a dome's cap the top's. In **Tiles** mode the
 faces that share the tile under the pointer light up, and painting sets it.
 Reshaping a block keeps its tiles, and painting keeps its shape. A wall painted
 where there is no block is a thin wall, as in maps made before blocks.

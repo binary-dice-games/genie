@@ -88,7 +88,8 @@ A shape is data, built in code, with a stable id that maps store:
 - **footprint**: a circle or convex polygons, for physics, light occlusion and
   navigation; **silhouette**: the same seen from the south and from the east,
   for vertical-plane scenes;
-- **height** and `height_at(x, y)` for what stands on it, and **walkable**;
+- **height** and `height_at(x, y)` for what stands on it, and **walkable** (not a Dome:
+  its low edge would let anyone climb it);
 - **covers**: the cell sides it fills completely. Two blocks that cover their
   shared side do not draw it, and ambient occlusion treats it as a wall.
 
@@ -162,6 +163,8 @@ view moves the corners, and the texture follows.
    shown follows the radius, so each quarter of a cone is one triangle of its
    tile, as a side of a pyramid is. Art keeps its size instead of being pinched
    at the tip. The tiles meet exactly at the base and less so toward the tip.
+   The Dome's flatter cap (from 60 degrees up) shows the top tile from straight
+   above instead: four sides reaching its middle squeezed theirs into a star.
 5. **Slopes** take the top tile, its top edge uphill, spread over the slope as
    ramps do now. It turns with the shape. Level tops stay aligned with the map,
    so terrain continues over them.
@@ -171,7 +174,7 @@ view moves the corners, and the texture follows.
 No pixel of a tile shows in two places of a shape, so what is painted for one face
 never appears on another. That also makes reference tiles possible (7.1).
 
-A shape with no `top` face (Pyramid, Cone, Dome) leaves the floor above it as a flat
+A shape with no `top` face (Pyramid, Cone) leaves the floor above it as a flat
 floor; for the others the top slot is that floor, drawn on the shape.
 
 ![Brick and roof tiles projected onto shapes](images/scene_isometric.png)

@@ -277,8 +277,32 @@ TEST(BlockShape, TheTopTileLiesOnShapesThatShowIt) {
   EXPECT_TRUE(takes("wedge"));
   EXPECT_TRUE(takes("cylinder"));
   EXPECT_FALSE(takes("cone"));
+  EXPECT_TRUE(takes("dome"));
   EXPECT_FALSE(takes("pyramid"));
   EXPECT_FALSE(takes("wedge", true));
+}
+
+TEST(BlockShape, ADomeShowsTheTopTileOnItsCap) {
+  for (uint8_t turns = 0; turns < 4; ++turns) {
+    const genie::block_shape& dome = genie::shape_of({*genie::parse_block_shape("dome"), turns});
+    int cap = 0;
+    for (const genie::block_face& f : dome.parts[0]) {
+      if (f.normal.z < -0.5f)
+        continue; // the bottom
+      ASSERT_TRUE(f.side);
+      EXPECT_EQ(*f.side == genie::tile_face::floor, f.normal.z > 0.9f);
+      if (*f.side != genie::tile_face::floor)
+        continue;
+      ++cap;
+      for (size_t i = 0; i < 4; ++i) { // from straight above, whichever way it is turned
+        EXPECT_NEAR(f.uv[i].x, f.p[i].x, 1e-5f);
+        EXPECT_NEAR(f.uv[i].y, f.p[i].y, 1e-5f);
+      }
+    }
+    EXPECT_EQ(cap, 16);
+    EXPECT_FLOAT_EQ(dome.top, 0.5f);
+    EXPECT_FALSE(dome.walkable) << "it stays an obstacle";
+  }
 }
 
 TEST(BlockShape, SilhouettesAreConvexAndSmall) {
