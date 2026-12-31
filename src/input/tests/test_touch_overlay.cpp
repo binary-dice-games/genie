@@ -6,6 +6,7 @@
 #include "src/config/config.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_config.hpp"
+#include "src/input/input_injector.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/input/touch_overlay.hpp"
 #include "src/server/genie_registry.hpp"
@@ -187,4 +188,72 @@ TEST(TouchOverlayTest, DrivesInputActionsBesideTheirBindings) {
   input->set_touch_controls_visible(false);
   tick({at(5, 900, 400)});
   EXPECT_FALSE(input->action_pressed("Jump"));
+}
+
+// ── The controls of the game's UI (more in game_ui/tests/test_ui_touch.cpp) ──
+
+namespace {
+
+genie::touch_target ui_button(uint32_t id, float x, float y, float size, const std::string& action) {
+  genie::touch_target t;
+  t.id = id;
+  t.area = {{x - size / 2, y - size / 2}, {x + size / 2, y + size / 2}};
+  t.action = action;
+  return t;
+}
+
+} // namespace
+
+TEST(TouchOverlayTest, AFingerTakesTheFrontTargetUnderItElseTheClosestBesideIt) {
+  genie::touch_overlay overlay{dynamic{}};
+  const auto press = [&](std::vector<genie::touch_target> targets, float x, float y) {
+    overlay.set_targets({}, {1000.0f, 500.0f});
+    std::vector<genie::touch_point> none;
+    overlay.update(none);
+    overlay.set_targets(std::move(targets), {1000.0f, 500.0f});
+    std::vector<genie::touch_point> touches{at(1, x, y)};
+    overlay.update(touches);
+    return touches.empty();
+  };
+  const auto a = ui_button(1, 100, 100, 100, "A"), b = ui_button(2, 140, 100, 100, "B");
+  EXPECT_TRUE(press({a, b}, 120, 100));
+  EXPECT_TRUE(overlay.held_target(2));
+  EXPECT_FALSE(overlay.held_target(1));
+  EXPECT_FALSE(press({a, ui_button(3, 100, 100, 50, "")}, 100, 100)) << "covered";
+  EXPECT_TRUE(press({a}, 45, 100)) << "just beside it";
+  EXPECT_FALSE(press({a}, 30, 100));
+}
+
+TEST(TouchOverlayTest, InjectedFingersAreFingers) {
+  genie::register_engine_classes();
+  auto input = genie::input_manager::instantiate(genie::event_manager::instantiate(), std::filesystem::temp_directory_path());
+  for (auto& map : genie::parse_action_maps_json(R"({"action_maps": [{"name": "Player", "actions": [
+        {"name": "Jump", "kind": "button", "bindings": [{"device": "keyboard", "control": "space"}]},
+        {"name": "Fire", "kind": "button", "bindings": [{"device": "touch", "control": "touch0_down"}]}]}]})"))
+    input->add_action_map(map);
+  input->enable_action_map("Player");
+  auto overlay = make_overlay();
+  input->set_touch_overlay(overlay);
+  auto injector = std::make_shared<genie::input_injector>();
+  input->set_injector(injector);
+  const auto finger = [&](int number, bool down, float x = 0.0f, float y = 0.0f) {
+    genie::injected_step s;
+    s.what = genie::injected_step::kind::touch;
+    s.ms = number;
+    s.down = down;
+    s.x = x;
+    s.y = y;
+    injector->submit({s});
+    injector->next_frame(); // the end of the submission before
+    show(*overlay);
+    input->tick();
+  };
+  finger(0, true, 0.9f, 0.8f);
+  EXPECT_TRUE(input->action_pressed("Jump"));
+  finger(3, true, 0.5f, 0.2f);
+  EXPECT_TRUE(input->action_pressed("Fire"));
+  EXPECT_TRUE(injector->busy());
+  finger(0, false);
+  EXPECT_FALSE(input->action_pressed("Jump"));
+  EXPECT_TRUE(input->action_pressed("Fire"));
 }

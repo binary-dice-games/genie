@@ -78,6 +78,11 @@ the full build fills the window.
 
 ## Touch controls
 
+This is the quick way: plain controls from the settings, in every scene. To give them
+your own pictures and place them in the game's interface, use the
+[touch controls of the game UI](game_ui.md#touch-controls); do not use both for the
+same action.
+
 On-screen sticks and buttons that drive [input actions](../spec/12_input/DESIGN.md),
 so a game made for keyboard or gamepad works on a phone without changes:
 

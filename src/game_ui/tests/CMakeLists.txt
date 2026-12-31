@@ -8,4 +8,5 @@ genie_add_test(genie_ui_tests
   test_ui_panels.cpp
   test_ui_values.cpp
   test_ui_complex.cpp
+  test_ui_touch.cpp
 )

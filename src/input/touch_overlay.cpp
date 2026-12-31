@@ -16,6 +16,8 @@ namespace {
 constexpr float kStickDeadzone = 0.15f;
 /// Fingers are not precise: a control takes them a little outside its edge.
 constexpr float kReach = 1.2f;
+/// The same for the UI's controls, as a part of their short side.
+constexpr float kTargetReach = 0.1f;
 
 /// A number, written with a decimal point or without.
 float number(const dynamic& d, key_t key, float dflt) {
@@ -94,11 +96,90 @@ touch_overlay::placed touch_overlay::place(size_t control) const {
 }
 
 bool touch_overlay::taken(uint64_t finger) const {
-  return std::any_of(held_.begin(), held_.end(), [&](const hold& h) { return h.finger == finger; });
+  return std::any_of(held_.begin(), held_.end(), [&](const hold& h) { return h.finger == finger; }) ||
+      std::any_of(target_holds_.begin(), target_holds_.end(), [&](const auto& h) { return h.second.finger == finger; });
 }
 
 bool touch_overlay::any_held() const {
-  return std::any_of(held_.begin(), held_.end(), [](const hold& h) { return h.finger.has_value(); });
+  return !target_holds_.empty() ||
+      std::any_of(held_.begin(), held_.end(), [](const hold& h) { return h.finger.has_value(); });
+}
+
+// ── The game UI's controls ──────────────────────────────────────────────────
+
+void touch_overlay::set_targets(std::vector<touch_target> targets, vec2 window) {
+  targets_ = std::move(targets);
+  target_window_ = window;
+  targets_on_screen_ = window.x > 0.0f && window.y > 0.0f;
+}
+
+std::optional<touch_hold> touch_overlay::held_target(uint32_t id) const {
+  const auto it = target_holds_.find(id);
+  return it == target_holds_.end() ? std::nullopt : std::optional<touch_hold>{it->second.state};
+}
+
+void touch_overlay::follow(const touch_target& target, vec2 point, touch_hold& hold) const {
+  if (!target.stick || target.travel <= 0.0f)
+    return;
+  if (!target.floating)
+    hold.center = target.center;
+  vec2 knob = (point - hold.center) / target.travel;
+  if (target.axes == touch_axes::horizontal)
+    knob.y = 0.0f;
+  else if (target.axes == touch_axes::vertical)
+    knob.x = 0.0f;
+  const float length = std::hypot(knob.x, knob.y);
+  hold.knob = length > 1.0f ? knob / length : knob;
+}
+
+/// The control a finger that goes down at @p point takes: the front one under
+/// it, else the closest one just beside it.
+const touch_target* touch_overlay::target_at(vec2 point) const {
+  for (auto it = targets_.rbegin(); it != targets_.rend(); ++it)
+    if (it->area.contains(point))
+      return it->action.empty() ? nullptr : &*it;
+  const touch_target* best = nullptr;
+  float best_distance = 0.0f;
+  for (const touch_target& t : targets_) {
+    const float dx = std::max({t.area.min.x - point.x, 0.0f, point.x - t.area.max.x});
+    const float dy = std::max({t.area.min.y - point.y, 0.0f, point.y - t.area.max.y});
+    const float distance = std::hypot(dx, dy);
+    const float reach = kTargetReach * std::min(t.area.max.x - t.area.min.x, t.area.max.y - t.area.min.y);
+    if (!t.action.empty() && distance <= reach && (!best || distance < best_distance)) {
+      best = &t;
+      best_distance = distance;
+    }
+  }
+  return best;
+}
+
+void touch_overlay::update_targets(const std::vector<touch_point>& touches, bool active) {
+  if (!active) {
+    target_holds_.clear();
+    return;
+  }
+  const auto pixels = [&](const touch_point& t) { return vec2{t.x * target_window_.x, t.y * target_window_.y}; };
+  std::erase_if(target_holds_, [&](auto& entry) {
+    auto& [id, h] = entry;
+    const auto finger = std::find_if(touches.begin(), touches.end(), [&](const auto& t) { return t.id == h.finger; });
+    const auto target = std::find_if(
+        targets_.begin(), targets_.end(), [&](const auto& t) { return t.id == id && !t.action.empty(); });
+    if (finger == touches.end() || target == targets_.end())
+      return true;
+    follow(*target, pixels(*finger), h.state);
+    return false;
+  });
+  for (const touch_point& t : touches) {
+    if (std::find(known_.begin(), known_.end(), t.id) != known_.end() || taken(t.id))
+      continue;
+    const vec2 point = pixels(t);
+    const touch_target* target = target_at(point);
+    if (!target || target_holds_.count(target->id) != 0)
+      continue;
+    target_hold h{t.id, {target->floating ? point : target->center, {0.0f, 0.0f}}};
+    follow(*target, point, h.state);
+    target_holds_.emplace(target->id, h);
+  }
 }
 
 void touch_overlay::follow(size_t control, vec2 point) {
@@ -169,6 +250,9 @@ void touch_overlay::update(std::vector<touch_point>& touches, bool enabled) {
     }
   }
 
+  update_targets(touches, enabled && targets_on_screen_);
+  targets_on_screen_ = false;
+
   known_.clear();
   for (const touch_point& t : touches)
     known_.push_back(t.id);
@@ -179,22 +263,40 @@ void touch_overlay::update(std::vector<touch_point>& touches, bool enabled) {
 
 std::optional<touch_action> touch_overlay::action(const std::string& map, const std::string& name) const {
   std::optional<touch_action> out;
-  for (size_t i = 0; i < controls_.size(); ++i) {
-    const touch_control& c = controls_[i];
-    if (!held_[i].finger || (c.action != name && c.action != map + "/" + name))
-      continue;
+  const auto hold = [&](const std::string& path) {
+    if (path != name && path != map + "/" + name)
+      return false;
     if (!out)
       out.emplace();
-    if (c.stick) {
-      const vec2 knob = held_[i].knob;
-      if (std::hypot(knob.x, knob.y) >= kStickDeadzone) {
-        out->x += knob.x;
-        out->y += knob.y;
-      }
-    } else {
-      out->pressed = true;
-      out->x += c.value;
+    return true;
+  };
+  const auto add_stick = [&](vec2 knob, float deadzone) {
+    if (std::hypot(knob.x, knob.y) >= deadzone) {
+      out->x += knob.x;
+      out->y += knob.y;
     }
+  };
+  const auto add_button = [&](float value) {
+    out->pressed = true;
+    out->x += value;
+  };
+  for (size_t i = 0; i < controls_.size(); ++i) {
+    const touch_control& c = controls_[i];
+    if (!held_[i].finger || !hold(c.action))
+      continue;
+    if (c.stick)
+      add_stick(held_[i].knob, kStickDeadzone);
+    else
+      add_button(c.value);
+  }
+  for (const touch_target& t : targets_) {
+    const auto held = target_holds_.find(t.id);
+    if (held == target_holds_.end() || t.action.empty() || !hold(t.action))
+      continue;
+    if (t.stick)
+      add_stick(held->second.state.knob, t.deadzone);
+    else
+      add_button(t.value);
   }
   return out;
 }

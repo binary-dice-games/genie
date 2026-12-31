@@ -39,6 +39,12 @@ void apply(injected_state& s, const injected_step& step) {
   case kind::gesture:
     s.gestures[step.name] = step.gesture_value;
     break;
+  case kind::touch:
+    if (step.down)
+      s.fingers[step.ms] = {step.x, step.y};
+    else
+      s.fingers.erase(step.ms);
+    break;
   case kind::release_all:
     s = {};
     break;
@@ -110,7 +116,8 @@ injected_state input_injector::state() const {
 
 bool input_injector::busy() const {
   return data_.withRLock([](const data& d) {
-    return !d.queue.empty() || !d.state.controls.empty() || !d.state.actions.empty();
+    return !d.queue.empty() || !d.state.controls.empty() || !d.state.actions.empty() ||
+        !d.state.fingers.empty();
   });
 }
 

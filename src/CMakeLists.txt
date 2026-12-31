@@ -579,12 +579,15 @@ add_library(genie_core STATIC
   game_ui/ui_value_widgets.cpp
   game_ui/ui_complex_widgets.hpp
   game_ui/ui_complex_widgets.cpp
+  game_ui/ui_touch_controls.hpp
+  game_ui/ui_touch_controls.cpp
   game_ui/ui_scroll.hpp
   game_ui/ui_scroll.cpp
   game_ui/ui_text_edit.hpp
   game_ui/ui_text_edit.cpp
   game_ui/ui_manager_detail.hpp
   game_ui/ui_manager_widgets.cpp
+  game_ui/ui_manager_touch.cpp
   game_ui/ui_widget_recipes.hpp
   game_ui/ui_widget_recipes.cpp
   logging/genie_log.hpp

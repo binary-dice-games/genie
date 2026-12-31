@@ -1066,6 +1066,30 @@ TEST_F(McpInputTest, KeysLeftDownAreReleasedUnlessKept) {
   EXPECT_TRUE(ok("send_input", {{"events", {{{"type", "release_all"}}}}})["held"].empty());
 }
 
+TEST_F(McpInputTest, FingersTouchTheWindowAndAreLiftedUnlessKept) {
+  const json r = ok("send_input",
+      {{"keep_held", true},
+          {"events",
+              {{{"type", "touch_down"}, {"x", 100}, {"y", 50}},
+                  {{"type", "touch_down"}, {"finger", 1}, {"x", 200}, {"y", 100}},
+                  {{"type", "touch_move"}, {"x", 200}, {"y", 50}}}}});
+  EXPECT_EQ(r["held"], json::array({"finger_0", "finger_1"}));
+  ASSERT_EQ(played_.size(), 3u);
+  EXPECT_EQ(played_[0].what, kind::touch);
+  EXPECT_TRUE(played_[0].down);
+  EXPECT_FLOAT_EQ(played_[0].x, 0.25f);
+  EXPECT_FLOAT_EQ(played_[0].y, 0.25f);
+  EXPECT_EQ(played_[1].ms, 1);
+  EXPECT_FLOAT_EQ(played_[2].x, 0.5f);
+  const json lift = {{"keep_held", true}, {"events", {{{"type", "touch_up"}}}}};
+  EXPECT_EQ(ok("send_input", lift)["held"], json::array({"finger_1"}));
+  ok("send_input", {{"events", {{{"type", "release_all"}}}}});
+  played_.clear();
+  EXPECT_TRUE(ok("send_input", {{"events", {{{"type", "touch_down"}, {"x", 1}, {"y", 1}}}}})["held"].empty());
+  ASSERT_EQ(played_.size(), 2u);
+  EXPECT_FALSE(played_[1].down);
+}
+
 TEST_F(McpInputTest, RejectsBadEventsBeforePlayingAnything) {
   const auto code = [&](json event) { return fail("send_input", {{"events", json::array({event})}})["code"]; };
   EXPECT_EQ(code({{"type", "wave"}}), "invalid_argument");
@@ -1074,6 +1098,8 @@ TEST_F(McpInputTest, RejectsBadEventsBeforePlayingAnything) {
   EXPECT_EQ(code({{"type", "move"}, {"x", 401}, {"y", 1}}), "out_of_range");
   EXPECT_EQ(code({{"type", "move"}, {"world", {0, 0}}}), "invalid_argument");
   EXPECT_EQ(code({{"type", "gamepad"}, {"control", "space"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "touch_down"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "touch_up"}, {"finger", 10}}), "out_of_range");
   EXPECT_EQ(code({{"type", "wait"}, {"ms", 60000}}), "out_of_range");
   EXPECT_EQ(code({{"type", "click"}, {"count", "two"}}), "invalid_argument");
   EXPECT_EQ(fail("send_input", {{"events", json::array()}})["code"], "invalid_argument");

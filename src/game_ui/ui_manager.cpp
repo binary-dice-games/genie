@@ -13,6 +13,7 @@
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_panel.hpp"
+#include "src/game_ui/ui_touch_controls.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/game_ui/ui_widgets.hpp"
@@ -331,6 +332,7 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
   auto& clips = clips_[sc.serial()];
   clips.clear();
   sync_panels(sc);
+  show_touch_controls(sc);
   pass p{measure, stats_};
   p.offsets = &slide_offsets_;
   p.extra = &layout_offsets_;
@@ -1661,6 +1663,8 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
         if (!it->widget && !it->rect->blocks_input())
           continue;
+        if (dynamic_cast<ui_touch_control*>(it->widget))
+          continue; // a finger's, not the pointer's
         if (const rect* clip = clip_of(sc, *it->obj); clip && !clip->contains(point))
           continue;
         const vec2 local = it->obj->world_transform().inverse().apply(point);
@@ -1685,6 +1689,13 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       break;
     }
 
+  {
+    std::vector<ui_element_ref> back_to_front;
+    for (auto it = per_canvas.rbegin(); it != per_canvas.rend(); ++it)
+      back_to_front.insert(back_to_front.end(), it->second.begin(), it->second.end());
+    sync_touch_controls(sc, base, back_to_front);
+  }
+
   // Pointer use hides the focus highlight.
   if (pointer.inside && last_pointer_screen_ &&
       (std::fabs(pointer.screen.x - last_pointer_screen_->x) > 0.5f ||
@@ -1705,7 +1716,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     s.root = root;
     for (const ui_element_ref& e : per_canvas[c].second) {
       if (!e.widget || !e.widget->interactable() || e.widget->nav_mode() == ui_nav_mode::none ||
-          !is_under(*e.obj, root->id().id))
+          dynamic_cast<ui_touch_control*>(e.widget) || !is_under(*e.obj, root->id().id))
         continue;
       const rect r = e.rect->laid_out_rect();
       const vec2 centre = e.obj->world_transform().apply((r.min + r.max) * 0.5f);
@@ -1885,8 +1896,11 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     if (!e.widget)
       continue;
     ui_state state = ui_state::normal;
-    if (!e.widget->interactable())
+    const auto* touch = dynamic_cast<ui_touch_control*>(e.widget);
+    if (!e.widget->interactable() || (touch && !touch->usable))
       state = ui_state::disabled;
+    else if (touch && touch->held)
+      state = ui_state::pressed;
     else if (captured == e.obj && captured_over && captured_.id)
       state = ui_state::pressed;
     else if (hovered_.id && e.obj->id().id == hovered_.id)

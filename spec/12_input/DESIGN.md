@@ -339,6 +339,14 @@ can turn them on without touching a scene.
 - SDL makes the first finger down the mouse. While that finger is on a
   control, `owns_pointer()` keeps the mouse button and the pointer from the
   game, including the frame in which it lifts.
+- The touch controls of the game UI (`spec/44_game_ui/DESIGN.md` section 6.15)
+  use the same fingers and the same path to the actions: every frame
+  `ui_manager` hands over where they are with `set_targets()` and reads back
+  how they are held with `held_target()`. Targets are matched by object id, so
+  they may move while held. Without settings, `require_touch_overlay()` makes
+  an overlay that has no controls of its own.
+- Injected fingers (`injected_step::kind::touch`) join the sampled ones before
+  the overlay takes its own. They do not act as the mouse.
 
 ## Mouse cursors (`cursor_manager.hpp/.cpp`)
 

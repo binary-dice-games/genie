@@ -144,6 +144,8 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
         },
         [](const std::string& text) { ImGui::SetClipboardText(text.c_str()); });
   const ui_text_entry text = editing ? read_text_entry() : ui_text_entry{};
+  const ImGuiViewport* window = ImGui::GetMainViewport();
+  gs.ui_manager->set_window({to_vec(window->Pos), to_vec(window->Pos) + to_vec(window->Size)});
   const bool consumed = gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav, text);
   // Typing in a field must not drive gameplay actions (DESIGN 6.10).
   const bool now_editing = gs.ui_manager->wants_text_input();

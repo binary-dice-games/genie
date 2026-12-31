@@ -37,6 +37,7 @@ Language selector switches it).
 | `UiTextInputComponent` | Single- or multi-line text entry (IME, clipboard). |
 | `UiInputPromptComponent` | Shows the key or button bound to an input action for the current device. |
 | `UiTooltipComponent` | A delayed popup on hover or focus. |
+| `UiTouchControlsComponent`, `UiTouchButtonComponent`, `UiTouchStickComponent` | On-screen buttons and analog sticks for touch screens ([below](#touch-controls)). |
 
 Text is a `TextComponent`; images and nine-sliced frames are a
 `SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
@@ -101,6 +102,43 @@ panel blocks everything below it and traps focus. `ui_cancel` closes the top
 panel when it has *Close On Back*, but not with the press that opened it, so
 Escape can be a game's pause key too.
 
+## Touch controls
+
+Buttons and analog sticks on the screen, like those of other phone games. They
+drive [input actions](../spec/12_input/DESIGN.md), so the game's scripts stay as they are.
+
+1. **Create > UI > Touch Controls** makes the usual set: a stick at the left and two
+   buttons at the right. *Touch Stick* and *Touch Button* add one more.
+2. Set the **Action** of each: `Player/Move`, `Player/Jump`, ...
+3. Give them your pictures: a stick is a *Base* and a *Knob* in it, a button one image
+   and a label. Their *Pressed* and *Disabled* looks work like those of a button.
+4. Try it with `--platform=android`: the mouse is one finger then.
+
+| Component | Field | Meaning |
+|---|---|---|
+| `UiTouchControlsComponent` | `show` | `Touch`: on touch screens, unless a gamepad is in use; a computer shows them once its screen is touched. `Always`: on every device. |
+| Button and stick | `action` | `"<map>/<action>"`, or an action's name in any map. The control is *Disabled* while no enabled map has it. |
+| `UiTouchButtonComponent` | `value` | What an axis action gets while it is held, e.g. -1 for left. |
+| `UiTouchStickComponent` | `axes` | `Both`, `Horizontal` or `Vertical`. |
+| | `floating` | The base jumps to where the finger goes down. Make the stick's rect large, e.g. the left half of the screen. |
+| | `travel` | The knob's way to full tilt; 1 is the radius of the base. |
+| | `dead_zone` | The tilt that counts as none. |
+
+- A finger takes a control where it goes down in the control's rect, and keeps it
+  wherever it moves until it lifts. Several fingers hold several controls.
+- What a finger holds is no touch, gesture or click for the rest of the game. A
+  widget drawn in front of a control keeps its own touches.
+- The group shows and hides its object while the game runs, so set `visible` on a
+  control in it and not on the group. It also hides while a panel is open in front of it,
+  and after `genie.input.show_touch_controls(False)`.
+- The canvas keeps them out of notches (*Respect Safe Area*).
+- The system makes only the first finger the pointer. While that one holds a control,
+  another cannot press a `UiButtonComponent`: use a touch button for what is needed in
+  the middle of the action, such as the pause.
+
+A game that needs no look of its own can have plain controls from its settings alone:
+[platforms.md](platforms.md#touch-controls).
+
 ## Scripts and events
 
 Scripts receive `on_ui_click`, `on_value_changed`, `on_value_committed`,
@@ -114,7 +152,7 @@ and `is_pointer_over_ui`. See [scripting.md](scripting.md).
 - **Create > UI**: Canvas and the built-in widgets (Panel, Text, Image,
   Button, Toggle, Switch, Radio Group, Tabs, Selector, Dropdown, Slider,
   Scrollbar, Scroll Views, Progress Bar, Text Input, Input Prompt, Tooltip,
-  Modal Dialog). They are untextured, tinted meshes: restyle them, then save
+  Modal Dialog, Touch Controls, Touch Button, Touch Stick). They are untextured, tinted meshes: restyle them, then save
   your skin as prefabs.
 - **Rect tool** (`T`): edge, corner and body handles; Ctrl rounds to whole
   units; one undo step per drag. Diamonds mark the anchors.

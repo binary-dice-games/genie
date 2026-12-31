@@ -762,7 +762,8 @@ functions.
 The project ships **built-in widgets** for: Panel, Text, Image, Button,
 Toggle, Switch, Radio group, Tabs, Selector, Dropdown, Slider, Scrollbar,
 Scroll view (vertical, horizontal), Progress bar, Text input, Input
-prompt, Tooltip, Modal dialog (title, message, OK/Cancel). The editor's
+prompt, Tooltip, Modal dialog (title, message, OK/Cancel), Touch controls (a
+stick and two buttons), Touch button, Touch stick. The editor's
 Create menu gets a **UI** submenu that instantiates them (spec 21
 section 15 templates), and creates a `UI` screen-space layer with a
 canvas when the scene has none. Games copy and restyle them.
@@ -781,6 +782,33 @@ one, else under the first canvas of a screen-space layer, else in a new
 canvas (in the given layer when it is screen-space, else in a new `UI`
 layer). The whole creation is one undo step (`insert_object_command`).
 Textured skins come with the demo's generated `ui.atlas` (step 13).
+
+### 6.15 Touch controls
+
+On-screen buttons and analog sticks (`ui_touch_controls.{hpp,cpp}`,
+`ui_manager_touch.cpp`; fields in docs/game_ui.md). They are widgets so that a
+game gives them its own art, place and prefab; the plain controls of
+`"controls"` in the project's settings remain for games that need none.
+
+- **They stand for input actions**, not for events of their own: scripts read
+  the same action from a key, a gamepad or a finger. The way from a finger to
+  an action is `touch_overlay`'s (spec/12_input "Touch controls"), not
+  `process_input()`'s pointer, which is only one.
+- `process_input()` hands the overlay every control's rect in window pixels,
+  and in draw order the rects of the other widgets and `"blocks_input"`
+  elements, which cover the controls behind them. `input_manager` gives the
+  fingers to them on the next tick, so a control works one frame after it
+  shows. Elements below a modal panel are not handed over: their fingers let
+  go.
+- The mouse pointer passes through them and the focus skips them, for a
+  control that shows as pressed without doing anything would be wrong.
+- The knob and a floating base move by layout offsets, as scroll contents do
+  (6.13), so the authored rects are never written.
+- **`UiTouchControlsComponent`** decides when they show and owns `"visible"` of
+  its object while the game runs, as a panel does. It is a component of a
+  parent and not a field of each control because a set appears as one, and so
+  that a script can still hide a single control. In the editor they stay
+  visible for authoring (`set_running()`).
 
 ## 7. Localization
 
@@ -1158,6 +1186,7 @@ prefabs, editable in the Inspector, reachable over RMI and MCP:
 `UiDropdownComponent`, `UiSliderComponent`, `UiScrollbarComponent`,
 `UiScrollViewComponent`, `UiProgressBarComponent`,
 `UiTextInputComponent`, `UiInputPromptComponent`, `UiTooltipComponent`,
+`UiTouchControlsComponent`, `UiTouchButtonComponent`, `UiTouchStickComponent`,
 `StringTable`. Managers: `ui_manager` (`"__GenieUiManager"`),
 `localization_manager` (`"__GenieLocalizationManager"`), found by RMI like
 the other managers.
@@ -1249,6 +1278,8 @@ existing field tools.
   Scroll views clone every item; fine for hundreds.
 - **Theme asset** for runtime restyling (3.4).
 - **Rich text** (inline colours, bold, icons other than input prompts).
+- **A second finger on the UI**: while the first one holds a touch control, no
+  other presses an ordinary widget, since only the first is the pointer.
 - **Split-screen**: a canvas follows the session's one game camera.
 - **Non-rectangular masks** (3.6).
 - **Plural rules in wish**: if wish adopts plurals, move the rule table
