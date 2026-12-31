@@ -27,7 +27,7 @@
   "platforms": {
     "mobile": {
       "video": {
-        "fit": "keep"
+        "fit": "expand"
       }
     },
     "touch": {

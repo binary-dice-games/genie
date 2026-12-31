@@ -1,11 +1,11 @@
 """Plays the game like a person: real keys and clicks in a real window, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the hero is.
 
-    python3 play.py <genie app> <project folder> <levels|hero|results|touch> [renderer]
+    python3 play.py <genie app> <project folder> <levels|hero|results|touch|wide> [renderer]
 
 levels starts all nine from the menu. hero runs, jumps, collects, stomps and pauses in the
 first one. results starts with a save and looks at the marks of the level buttons. touch plays
-as on a phone, with two fingers on the controls. Exits with 0 when everything went as
+as on a phone, with fingers on the controls. wide looks at the camera on such a screen. Exits with 0 when everything went as
 expected, 1 when not, and 77 when this computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
 """
 import base64
@@ -231,13 +231,21 @@ def touch(game):
     game.until(lambda: not game.shown('TouchControls'), 'the pause to hide the controls')
     x = game.place()
     game.send({'type': 'wait', 'ms': 300}, keep=True)
-    check(game.place() == x, 'a third finger pauses')
+    check(game.place() == x, 'a third finger presses an ordinary button, the pause')
     game.send({'type': 'release_all'})
     game.click(RESUME)
     game.until(lambda: game.shown('TouchControls'), 'the controls to come back')
     x = game.place()[0]
     time.sleep(0.4)
     check(abs(game.place()[0] - x) < 0.2, 'nothing is held after the pause')
+
+
+def wide(game):
+    """A phone's screen is wider than the game's 16:9 and shows more of the level, but nothing beside it."""
+    game.start(2)       # its button is in the middle, so at the same place on every screen
+    camera = game.fields('Camera', 'PoseComponent')['position'][0]
+    check(abs(camera - 240 * 1600 / 720 / 2) < 1, 'the picture begins where the level does: %.1f' % camera)
+    game.picture('wide')
 
 
 def results(game):
@@ -262,10 +270,10 @@ def results(game):
 
 def main():
     app, project, name = sys.argv[1:4]
-    flags = ['--platform=android'] if name == 'touch' else []
-    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', flags)
+    flags = {'touch': ['--platform=android'], 'wide': ['--platform=android', '--width=1600', '--height=720']}
+    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', flags.get(name, ()))
     try:
-        {'levels': levels, 'hero': hero, 'results': results, 'touch': touch}[name](game)
+        {'levels': levels, 'hero': hero, 'results': results, 'touch': touch, 'wide': wide}[name](game)
         for line in game.output().splitlines():
             if 'script' in line and ('error' in line or 'stopped' in line):
                 raise Failure('the log has: ' + line)

@@ -424,7 +424,8 @@ endif()
 
 # The platformer example: all nine levels start from the menu; the hero runs,
 # jumps and collects, and the pause stops the game; the level buttons show the
-# results of a save; two fingers play on the touch controls.
+# results of a save; fingers play on the touch controls; a wide screen shows
+# nothing beside a level.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   add_custom_target(genie_platformer_assets ALL
       COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/platformer/resources
@@ -432,7 +433,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/platformer/resources
       VERBATIM)
   add_dependencies(genie_platformer_assets genie_asset_processor)
-  foreach(game levels hero results touch)
+  foreach(game levels hero results touch wide)
     add_test(NAME example_platformer_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/platformer/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/platformer ${game})

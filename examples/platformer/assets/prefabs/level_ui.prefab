@@ -3220,9 +3220,9 @@
                     "fields": {
                       "name": "Knob"
                     },
-                    "id": "#3ba55b06",
-                    "key": "#45b455cc",
-                    "node": "#fbfe9351"
+                    "id": "#0687250c",
+                    "key": "#230ac520",
+                    "node": "#297a8532"
                   }
                 ],
                 "class": "Object",
@@ -3263,9 +3263,9 @@
                 "fields": {
                   "name": "Base"
                 },
-                "id": "#e1a916ca",
-                "key": "#49e505bb",
-                "node": "#1c6ce887"
+                "id": "#53ef01c2",
+                "key": "#e2e55576",
+                "node": "#4ef2e041"
               }
             ],
             "class": "Object",
@@ -3297,9 +3297,9 @@
                 "fields": {
                   "action": "Platformer/Move",
                   "axes": "Horizontal",
-                  "base": "#e1a916ca",
+                  "base": "#53ef01c2",
                   "floating": true,
-                  "knob": "#3ba55b06",
+                  "knob": "#0687250c",
                   "transition": "None"
                 }
               }
@@ -3307,8 +3307,8 @@
             "fields": {
               "name": "MoveStick"
             },
-            "key": "#56e99670",
-            "node": "#eb538dcc"
+            "key": "#330b1490",
+            "node": "#b6ccd5a2"
           },
           {
             "children": [
@@ -3350,8 +3350,8 @@
                     "fields": {
                       "name": "Icon"
                     },
-                    "key": "#0f464d2d",
-                    "node": "#ad86156d"
+                    "key": "#5120f8ee",
+                    "node": "#2370eabe"
                   }
                 ],
                 "class": "Object",
@@ -3388,9 +3388,9 @@
                 "fields": {
                   "name": "Look"
                 },
-                "id": "#07e6f770",
-                "key": "#b1225ba9",
-                "node": "#3a31dd66"
+                "id": "#6e51a31a",
+                "key": "#272970bd",
+                "node": "#d1f8c418"
               }
             ],
             "class": "Object",
@@ -3423,7 +3423,7 @@
                   "action": "Platformer/Jump",
                   "normal_image": "textures/touch.atlas#button",
                   "pressed_image": "textures/touch.atlas#button-pressed",
-                  "target": "#07e6f770"
+                  "target": "#6e51a31a"
                 }
               }
             ],
@@ -3431,50 +3431,8 @@
               "name": "JumpButton",
               "sibling_order": 1
             },
-            "key": "#730308c4",
-            "node": "#cf5790ea"
-          },
-          {
-            "children": [],
-            "class": "Object",
-            "components": [
-              {
-                "class": "AgentInfoComponent",
-                "fields": {
-                  "authored_by": "#c424f79f",
-                  "description": "Over the pause button of the HUD: works while other fingers hold the stick"
-                }
-              },
-              {
-                "class": "PoseComponent",
-                "fields": {
-                  "position": [324.992, -145.04675, 0.0]
-                }
-              },
-              {
-                "class": "UiRectComponent",
-                "fields": {
-                  "anchor_max": [1.0, 0.0],
-                  "anchor_min": [1.0, 0.0],
-                  "offset_max": [0.0, 40.0],
-                  "offset_min": [-48.0, 0.0]
-                }
-              },
-              {
-                "class": "UiTouchButtonComponent",
-                "fields": {
-                  "action": "Platformer/Pause",
-                  "press_sound": "audio/sfx/click.wav",
-                  "transition": "None"
-                }
-              }
-            ],
-            "fields": {
-              "name": "TouchPause",
-              "sibling_order": 2
-            },
-            "key": "#c8e26d93",
-            "node": "#3d5e3750"
+            "key": "#00a702d2",
+            "node": "#759007b0"
           }
         ],
         "class": "Object",
@@ -3508,8 +3466,8 @@
           "name": "TouchControls",
           "sibling_order": 5
         },
-        "key": "#86881fe7",
-        "node": "#8c6c5055"
+        "key": "#3344d371",
+        "node": "#672e9cc9"
       }
     ],
     "class": "Object",
