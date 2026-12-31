@@ -129,7 +129,8 @@ it sends mouse, keyboard and gamepad input, or input actions, to the game.
 (WebAssembly), not a library; layered runtime configuration. A player-only
 build (`GENIE_PLAYER_ONLY`, the browser's default) has game mode alone.
 Tagged releases ship the engine for Linux and Windows, ready to make games
-with, and publish the browser player on GitHub Pages.
+with. [Play the example games](https://binary-dice-games.github.io/genie/)
+in the browser: GitHub Pages serves them from `main`.
 [Releases](docs/releases.md), [building](docs/building.md),
 [configuration](docs/examples.md#global-runtime-configuration)
 

@@ -23,6 +23,25 @@ Builds on `spec/01_core_architecture/DESIGN.md` (client/server layout,
 renderer scope) and `spec/07_rendering/DESIGN.md` (`sdl3_gl_renderer`,
 `deferred_capable_renderer`).
 
+## The games site
+
+GitHub Pages serves the player with every game of `examples/`
+(`tools/wasm/build_site.py`, `.github/workflows/pages.yml`).
+
+- **The root is built from `main`, not from the latest release.** The examples
+  live in this repository and need the engine of their commit; building both
+  together is the only pairing that always matches. Released players stay
+  under `/vX.Y.Z/` for games hosted elsewhere.
+- **Games are found, not listed:** a folder of `examples/` with a
+  `genie.project` is published with the name and description of its manifest.
+- **Tested as Pages serves it,** under a sub-path without COOP/COEP headers
+  (`tests/wasm/games_test.cjs`), before deploying; the same run takes the
+  pictures of the list.
+- **Quitting** (`genie.app.quit()`) has no process to end. The render loop
+  stops, a pthread joins the client and stops the server (the browser main
+  thread must stay free: closing audio and writing saves run on it), and the
+  page's `Module.onGameEnded` offers to play again or go back to the list.
+
 ## Player-only build
 
 The browser (and, later, Android) genie only plays games, so it is built with
@@ -171,8 +190,8 @@ its first call and `teardown()` once the server stops; `stop()` tears down
 too if called from the `run_frame()` thread after setup. Native builds
 keep today's behaviour by default; the wasm `main()` calls `run_frame()`
 from `emscripten_set_main_loop()`. Shutdown (`should_quit()`, window
-closed) becomes `emscripten_cancel_main_loop()` plus joining the client
-thread, instead of code after `client.run()` returns.
+closed) becomes `emscripten_cancel_main_loop()` plus a pthread that joins the client
+thread ("The games site"), instead of code after `client.run()` returns.
 
 Rejected alternative: `-sPROXY_TO_PTHREAD` + `-sOFFSCREENCANVAS_SUPPORT`,
 which keeps the render thread as is and moves the canvas to a worker. SDL3
