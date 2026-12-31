@@ -32,6 +32,7 @@ How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
   tiles in view), *Perspective* 0.4, *Horizon* 3, *Level Cull* `All` for the rows in front.
   Its y is 16, the front face of the play row, which is then drawn exactly 1:1.
 - `"physics": {"step_rate": 240, "units_per_meter": 16, "layers": ["Hero", "Enemy"]}`; the scene's *Gravity* is 600.
+- `"platforms"`: a phone fills its screen (`video.fit` `expand`), and a touch screen has no cursor.
 - `"input_maps": ["input/platformer.inputmap"]`, `"folders": ["../shared"]`, one startup package.
 
 | Movement | Tiles | Units |
@@ -148,6 +149,10 @@ It is decided in one place, `Hero.on_contact`.
 
 - Actions: `Move` (axis1d), `Jump`, `Pause` (buttons), for keyboard and gamepad. Menus use the
   engine's `ui_navigate`, `ui_submit`, `ui_cancel`.
+- Touch screens: `TouchControls` in the prefab `level_ui`, a *UI Touch Controls* that the engine shows and
+  hides. `MoveStick` drives `Move`, `JumpButton` `Jump` and `TouchPause` `Pause`, so no script knows of
+  them. `TouchPause` has no picture of its own: it lies over the HUD's pause button, which a second
+  finger could not press.
 - Interface: a canvas of 640 x 360, so that the kit's 17-pixel buttons appear at a whole scale;
   panels and buttons are `Sliced` with 5-pixel borders; buttons use the kit's raised image for
   *Normal* and its flat one for *Pressed*.
@@ -202,7 +207,7 @@ How each was found is in [NOTES](NOTES.md).
 ## 10. Testing
 
 - **With real input:** `tests/play.py` over MCP, run by ctest: the menu to all nine levels, jump heights
-  against section 2, running, coins, pause, and the marks of a saved result. Still to write: a stomp and a side
+  against section 2, running, coins, pause, the marks of a saved result, and two fingers on the touch controls. Still to write: a stomp and a side
   hit for each enemy, each trap, a level from start to flag.
 - **By eye:** screenshots of both levels on both renderers.
 - **By hand:** feel, difficulty, sound, by the user.

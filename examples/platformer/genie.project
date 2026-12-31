@@ -24,6 +24,18 @@
       "height": 720
     }
   },
+  "platforms": {
+    "mobile": {
+      "video": {
+        "fit": "expand"
+      }
+    },
+    "touch": {
+      "cursor": {
+        "mode": "None"
+      }
+    }
+  },
   "info": {
     "description": "A side-scrolling platformer in perspective: run, jump, collect coins and stars, stomp enemies, reach the flag. An example for users of the engine: art and Tiled maps imported from their own files, a world of blocks seen from the side, with the editor and Python scripts only.",
     "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",

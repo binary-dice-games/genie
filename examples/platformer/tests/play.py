@@ -1,12 +1,14 @@
 """Plays the game like a person: real keys and clicks in a real window, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the hero is.
 
-    python3 play.py <genie app> <project folder> <levels|hero|results> [renderer]
+    python3 play.py <genie app> <project folder> <levels|hero|results|touch> [renderer]
 
 levels starts all nine from the menu. hero runs, jumps, collects, stomps and pauses in the
-first one. results starts with a save and looks at the marks of the level buttons. Exits with 0 when everything went as expected, 1 when not, and 77 when this
-computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
+first one. results starts with a save and looks at the marks of the level buttons. touch plays
+as on a phone, with two fingers on the controls. Exits with 0 when everything went as
+expected, 1 when not, and 77 when this computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
 """
+import base64
 import json
 import os
 import re
@@ -26,6 +28,9 @@ WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PLAY = (640, 300)
 PAUSE = (1236, 40)
 PAUSE_TO_MENU = (640, 498)
+RESUME = (640, 296)
+JUMP = (1144, 596)
+STICK = (200, 560)          # anywhere in the lower left corner
 
 
 def level_button(number):
@@ -43,14 +48,14 @@ def check(condition, text):
 
 
 class Game:
-    def __init__(self, app, project, renderer):
+    def __init__(self, app, project, renderer, flags=()):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
         self.folder = tempfile.mkdtemp(prefix='platformer_')     # the saves go here
         self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
         self.command = [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
-                        '--mcp_port=%d' % self.port]
+                        '--mcp_port=%d' % self.port, *flags]
         self.open()
 
     def open(self):
@@ -78,14 +83,16 @@ class Game:
         with open(self.log.name, errors='replace') as f:
             return f.read()
 
-    def call(self, tool, **arguments):
+    def answer(self, tool, **arguments):
         body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                            'params': {'name': tool, 'arguments': arguments}}).encode()
         request = urllib.request.Request('http://127.0.0.1:%d/mcp' % self.port, body,
                                          {'Content-Type': 'application/json'})
         with WEB.open(request, timeout=30) as answer:
-            result = json.load(answer)['result']
-        for part in result['content']:
+            return json.load(answer)['result']['content']
+
+    def call(self, tool, **arguments):
+        for part in self.answer(tool, **arguments):
             if part['type'] == 'text':
                 return json.loads(part['text'])
 
@@ -107,6 +114,15 @@ class Game:
         pose = self.fields(name, 'PoseComponent')
         return (pose['position'][0] / 16, pose['position'][2] / 16) if pose else None
 
+    def picture(self, name):
+        """Kept when PLATFORMER_SCREENSHOTS names a folder."""
+        folder = os.environ.get('PLATFORMER_SCREENSHOTS')
+        if folder:
+            for part in self.answer('get_screenshot', target='game'):
+                if part['type'] == 'image':
+                    with open(os.path.join(folder, name + '.png'), 'wb') as f:
+                        f.write(base64.b64decode(part['data']))
+
     def text(self, name):
         found = self.fields(name, 'TextComponent')
         return found['text'] if found else None
@@ -124,8 +140,15 @@ class Game:
             time.sleep(0.05)
         raise Failure('waited in vain for ' + what)
 
-    def send(self, *events):
-        self.call('send_input', target='game', events=list(events))
+    def send(self, *events, keep=False):
+        self.call('send_input', target='game', events=list(events), keep_held=keep)
+
+    def shown(self, name):
+        """Is the object on screen? False too when there is none."""
+        found = [o['id'] for o in self.call('find_objects', name=name, limit=100)['objects'] if o['name'] == name]
+        if not found:
+            return False
+        return self.call('get_object', object=found[0], include_hidden=True)['fields'].get('visible', True)
 
     def click(self, at):
         self.send({'type': 'click', 'x': at[0], 'y': at[1]})
@@ -163,6 +186,7 @@ def levels(game):
 
 def hero(game):
     game.start(1)
+    check(not game.shown('TouchControls'), 'no touch controls without a touch screen')
     tap, full = game.highest(60), game.highest(600)
     check(3.7 < full < 4.5, 'a full jump is about 4.25 tiles: %.2f' % full)
     check(0.8 < tap < full - 1, 'a tap jumps lower: %.2f' % tap)
@@ -179,6 +203,41 @@ def hero(game):
         game.send({'type': 'key', 'key': 'escape', 'hold_ms': 50})
         time.sleep(0.4)
         check(walker != game.place('Walker'), 'escape goes on')
+
+
+def finger(number, at, dx=0, event='touch_down'):
+    return {'type': event, 'finger': number, 'x': at[0] + dx, 'y': at[1]}
+
+
+def touch(game):
+    """Two fingers at once, which a mouse cannot do."""
+    game.start(1)
+    game.until(lambda: abs(game.place()[1] - 4) < 0.05, 'the ground')
+    check(game.shown('TouchControls'), 'the controls show')
+    x = game.place()[0]
+    game.send(finger(0, STICK), finger(0, STICK, 70, 'touch_move'), {'type': 'wait', 'ms': 400}, keep=True)
+    running = game.place()[0]
+    check(running > x + 1.5, 'the stick runs to the right')
+    game.send(finger(1, JUMP), {'type': 'wait', 'ms': 250}, keep=True)
+    game.picture('touch')
+    there = game.place()
+    check(there[1] > 5.5 and there[0] > running + 1, 'the other finger jumps on the way: %.1f, %.1f' % there)
+    game.send({'type': 'touch_up', 'finger': 1}, finger(0, STICK, -70, 'touch_move'), {'type': 'wait', 'ms': 300},
+              keep=True)
+    x = game.place()[0]
+    game.send({'type': 'wait', 'ms': 300}, keep=True)
+    check(game.place()[0] < x - 1, 'the stick runs to the left')
+    game.send(finger(2, PAUSE), {'type': 'touch_up', 'finger': 2}, keep=True)
+    game.until(lambda: not game.shown('TouchControls'), 'the pause to hide the controls')
+    x = game.place()
+    game.send({'type': 'wait', 'ms': 300}, keep=True)
+    check(game.place() == x, 'a third finger pauses')
+    game.send({'type': 'release_all'})
+    game.click(RESUME)
+    game.until(lambda: game.shown('TouchControls'), 'the controls to come back')
+    x = game.place()[0]
+    time.sleep(0.4)
+    check(abs(game.place()[0] - x) < 0.2, 'nothing is held after the pause')
 
 
 def results(game):
@@ -203,9 +262,10 @@ def results(game):
 
 def main():
     app, project, name = sys.argv[1:4]
-    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl')
+    flags = ['--platform=android'] if name == 'touch' else []
+    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', flags)
     try:
-        {'levels': levels, 'hero': hero, 'results': results}[name](game)
+        {'levels': levels, 'hero': hero, 'results': results, 'touch': touch}[name](game)
         for line in game.output().splitlines():
             if 'script' in line and ('error' in line or 'stopped' in line):
                 raise Failure('the log has: ' + line)

@@ -3177,6 +3177,339 @@
         },
         "key": "SettingsPanel",
         "node": "#841bb193"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [],
+                    "class": "Object",
+                    "components": [
+                      {
+                        "class": "AgentInfoComponent",
+                        "fields": {
+                          "authored_by": "#c424f79f",
+                          "description": "Follows the finger"
+                        }
+                      },
+                      {
+                        "class": "PoseComponent",
+                        "fields": {}
+                      },
+                      {
+                        "class": "SpriteComponent",
+                        "fields": {
+                          "emissive": 1.0,
+                          "height": 38.0,
+                          "image": "textures/touch.atlas#knob",
+                          "size_mode": "Manual",
+                          "width": 38.0
+                        }
+                      },
+                      {
+                        "class": "UiRectComponent",
+                        "fields": {
+                          "offset_max": [19.0, 19.0],
+                          "offset_min": [-19.0, -19.0]
+                        }
+                      }
+                    ],
+                    "fields": {
+                      "name": "Knob"
+                    },
+                    "id": "#3ba55b06",
+                    "key": "#45b455cc",
+                    "node": "#fbfe9351"
+                  }
+                ],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The ring"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [-52.0, 49.0, 0.0]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "height": 84.0,
+                      "image": "textures/touch.atlas#base",
+                      "size_mode": "Manual",
+                      "width": 84.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.0, 1.0],
+                      "anchor_min": [0.0, 1.0],
+                      "offset_max": [120.0, -24.0],
+                      "offset_min": [36.0, -108.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Base"
+                },
+                "id": "#e1a916ca",
+                "key": "#49e505bb",
+                "node": "#1c6ce887"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Runs. It comes to where the finger goes down in this corner"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-218.992, 50.046753, 0.0]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 1.0],
+                  "anchor_min": [0.0, 1.0],
+                  "offset_max": [260.0, 0.0],
+                  "offset_min": [0.0, -230.0]
+                }
+              },
+              {
+                "class": "UiTouchStickComponent",
+                "fields": {
+                  "action": "Platformer/Move",
+                  "axes": "Horizontal",
+                  "base": "#e1a916ca",
+                  "floating": true,
+                  "knob": "#3ba55b06",
+                  "transition": "None"
+                }
+              }
+            ],
+            "fields": {
+              "name": "MoveStick"
+            },
+            "key": "#56e99670",
+            "node": "#eb538dcc"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [],
+                    "class": "Object",
+                    "components": [
+                      {
+                        "class": "AgentInfoComponent",
+                        "fields": {
+                          "authored_by": "#c424f79f",
+                          "description": "Arrow"
+                        }
+                      },
+                      {
+                        "class": "PoseComponent",
+                        "fields": {}
+                      },
+                      {
+                        "class": "SpriteComponent",
+                        "fields": {
+                          "emissive": 1.0,
+                          "height": 34.0,
+                          "image": "textures/touch.atlas#icon-jump",
+                          "size_mode": "Manual",
+                          "width": 34.0
+                        }
+                      },
+                      {
+                        "class": "UiRectComponent",
+                        "fields": {
+                          "offset_max": [17.0, 17.0],
+                          "offset_min": [-17.0, -17.0]
+                        }
+                      }
+                    ],
+                    "fields": {
+                      "name": "Icon"
+                    },
+                    "key": "#0f464d2d",
+                    "node": "#ad86156d"
+                  }
+                ],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Picture of the button"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "height": 64.0,
+                      "image": "textures/touch.atlas#button",
+                      "size_mode": "Manual",
+                      "width": 64.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "offset_max": [32.0, 32.0],
+                      "offset_min": [-32.0, -32.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Look"
+                },
+                "id": "#07e6f770",
+                "key": "#b1225ba9",
+                "node": "#3a31dd66"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Jumps. Larger than its picture"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [280.992, 103.04675, 0.0]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [1.0, 1.0],
+                  "offset_max": [-20.0, -14.0],
+                  "offset_min": [-116.0, -110.0]
+                }
+              },
+              {
+                "class": "UiTouchButtonComponent",
+                "fields": {
+                  "action": "Platformer/Jump",
+                  "normal_image": "textures/touch.atlas#button",
+                  "pressed_image": "textures/touch.atlas#button-pressed",
+                  "target": "#07e6f770"
+                }
+              }
+            ],
+            "fields": {
+              "name": "JumpButton",
+              "sibling_order": 1
+            },
+            "key": "#730308c4",
+            "node": "#cf5790ea"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Over the pause button of the HUD: works while other fingers hold the stick"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [324.992, -145.04675, 0.0]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 0.0],
+                  "anchor_min": [1.0, 0.0],
+                  "offset_max": [0.0, 40.0],
+                  "offset_min": [-48.0, 0.0]
+                }
+              },
+              {
+                "class": "UiTouchButtonComponent",
+                "fields": {
+                  "action": "Platformer/Pause",
+                  "press_sound": "audio/sfx/click.wav",
+                  "transition": "None"
+                }
+              }
+            ],
+            "fields": {
+              "name": "TouchPause",
+              "sibling_order": 2
+            },
+            "key": "#c8e26d93",
+            "node": "#3d5e3750"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Stick and buttons for touch screens; hidden elsewhere, and while a panel is open"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, 0.0],
+              "offset_min": [0.0, 0.0]
+            }
+          },
+          {
+            "class": "UiTouchControlsComponent",
+            "fields": {}
+          }
+        ],
+        "fields": {
+          "name": "TouchControls",
+          "sibling_order": 5
+        },
+        "key": "#86881fe7",
+        "node": "#8c6c5055"
       }
     ],
     "class": "Object",

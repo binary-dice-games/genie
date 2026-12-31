@@ -138,6 +138,21 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
   girder, the elephant turns and stays on its feet, a walker with *Starts Right* does.
 - **Learned:** a level is 0.36 MB instead of 2.4 MB. A map says "256 times nothing" in one word now.
 
+## Controls for touch screens
+
+![](images/11_touch.png)
+
+- **Did:** asked for by the user, in the engine first: *UI Touch Controls*, *UI Touch Button* and *UI Touch Stick*
+  ([docs/game_ui.md](../../../docs/game_ui.md#touch-controls)). Then `TouchControls` in `level_ui`, its art, and
+  `"platforms"` in `genie.project`.
+- **By hand:** open an instance of `level_ui`, *Create > UI > Touch Controls* on it, set each *Action*, drag the
+  images in, move *Button B* over the pause, *Apply All Overrides*. Start the game with `--platform=android`: the mouse is
+  one finger.
+- **Check:** `tests/play.py ... touch` holds the stick with one finger, jumps with another and pauses with a third.
+  By hand on a real phone: open.
+- **Learned:** no script changed, since the controls stand for the same input actions as the keys. A floating stick is
+  easier to hit without looking than one that stays in its place.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing (1 to 8), building (9 to 19) and closing those (20). Not worked around: the user decides (see
