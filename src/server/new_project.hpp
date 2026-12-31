@@ -26,7 +26,7 @@ inline constexpr const char* kNewProjectPackage = "main";
  * package @ref kNewProjectPackage), `assets/main.package.meta` declaring
  * that package over all of `assets/`, an empty startup scene with one
  * layer (`assets/scenes/main.scene` and its `copy` toolchain `.meta`), and
- * a `.gitignore` for the baked `resources/` and the `build/` output. The
+ * a `.gitignore` for the baked `resources/`, the `build/` output and `.genie/`. The
  * editor bakes the rest on first open.
  *
  * Registers the engine classes it needs (register_engine_classes()).

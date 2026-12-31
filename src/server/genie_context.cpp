@@ -406,11 +406,18 @@ scene_ptr context::begin_scene_frame() {
 void context::reload_built_assets() {
   if (!package_manager || !asset_manager)
     return;
-  const auto since = package_manager->take_built_since();
-  if (!since)
+  if (const auto since = package_manager->take_built_since()) {
+    // Some file systems keep times to 2 seconds only.
+    if (asset_manager->reload_all(*since - std::chrono::seconds(2)) != 0)
+      dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+    prefabs_built = true;
+  }
+  // Prefabs stay as they are while the game plays: Stop brings back the
+  // edited scene, whose instances follow then.
+  if (!prefabs_built || !prefab_manager || simulation_now() != simulation_state::stopped)
     return;
-  // Some file systems keep times to 2 seconds only.
-  if (asset_manager->reload_all(*since - std::chrono::seconds(2)) != 0)
+  prefabs_built = false;
+  if (prefab_manager->sync_all() != 0)
     dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
 }
 #endif // GENIE_PLAYER_ONLY

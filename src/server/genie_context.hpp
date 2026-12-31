@@ -407,9 +407,12 @@ class context : public wish::context {
   scene_ptr begin_scene_frame();
 #ifndef GENIE_PLAYER_ONLY
   /// @brief After a package build: reloads the loaded assets it baked anew, so
-  ///        the editor shows them. No-op until the next build ends. Needs the
-  ///        session write lock.
+  ///        the editor shows them, and brings the loaded scenes' instances of
+  ///        a changed prefab up to date, after Stop if the game is playing.
+  ///        No-op until the next build ends. Needs the session write lock.
   void reload_built_assets();
+  /// @brief Assets were built since the instances were last synced.
+  bool prefabs_built = false;
 #endif // GENIE_PLAYER_ONLY
 
   /// @brief Typed view of `simulation`.

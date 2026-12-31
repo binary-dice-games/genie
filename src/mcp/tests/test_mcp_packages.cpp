@@ -8,6 +8,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/baked/baked_prefab.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
@@ -15,6 +16,7 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/package_manager.hpp"
+#include "src/server/prefab_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 #include "src/toolchains/asset_processor.hpp"
 
@@ -145,6 +147,36 @@ TEST_F(McpPackagesTest, BuildPackagesReloadsTheAssetsItBaked) {
   json r = call("build_packages", json::object(), is_error);
   ASSERT_FALSE(is_error) << r.dump();
   EXPECT_EQ(tileset->definition().tiles.size(), 2U);
+}
+
+TEST_F(McpPackagesTest, BuildPackagesBringsInstancesOfABakedPrefabUpToDate) {
+  auto write_prefab = [](genie::context& gs, const std::string& tags) {
+    const auto doc = genie::baked::prefab_document_from_text(
+        R"({"genie_prefab": 1, "root": {"class": "Object", "node": "#00000007", "fields": {"name": "Crate", "tags": ")" +
+        tags + R"("}}})");
+    const auto bytes = genie::baked::encode_prefab(doc);
+    std::ofstream(gs.resource_dir / "crate.prefab", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  };
+  genie::scene_ptr scene;
+  genie::object* crate = nullptr;
+  with_context([&](genie::context& gs) {
+    write_prefab(gs, "old");
+    auto made = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    made->add_layer("Layer"_key, dynamic::create_instance("genie"_key, "Layer"_key));
+    made->save("level.scene", gs.resource_dir);
+    gs.scene_manager->load("level.scene", "Level"_key);
+    scene = gs.scene_manager->find("Level"_key);
+    ASSERT_TRUE(scene);
+    crate = gs.prefab_manager->instantiate_prefab("crate.prefab", "Level"_key, "Layer"_key, nullptr, "", std::nullopt).get();
+    ASSERT_NE(crate, nullptr);
+    EXPECT_EQ(crate->get_as<std::string>("tags"_key), "old");
+    write_prefab(gs, "new"); // as the bake step does
+  });
+  bool is_error = true;
+  json r = call("build_packages", json::object(), is_error);
+  ASSERT_FALSE(is_error) << r.dump();
+  EXPECT_EQ(crate->get_as<std::string>("tags"_key), "new");
 }
 
 TEST_F(McpPackagesTest, BuildPackagesIsRefusedWhilePlaying) {

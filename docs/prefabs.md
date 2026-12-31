@@ -46,8 +46,9 @@ Rules:
 
 A scene saved with instances loads and runs even if a prefab file is
 missing. A scene loaded after its prefabs changed is brought up to date on
-load; editing a `.prefab` outside the editor and rebuilding assets updates
-loaded instances.
+load; editing a `.prefab` outside the editor, or importing its map again, and
+rebuilding assets updates the instances of the open scenes. While the game
+plays they wait for Stop.
 
 ## The `.prefab` file
 
