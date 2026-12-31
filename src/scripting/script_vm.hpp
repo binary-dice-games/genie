@@ -31,6 +31,15 @@ struct script_limits {
   int callback_ms = 20; ///< CPU budget per VM entry.
   int frame_ms = 50; ///< Budget per frame for the whole VM.
   int load_ms = 1000; ///< Budget to load one script and what it imports.
+  /// How many times over a CPU budget a script may run before it is stopped.
+  /// `genie.time.left` still counts down the plain budget. Above 1 in the
+  /// browser: scripts run slower there, on machines the author never sees, and
+  /// a stopped script never comes back.
+#ifdef __EMSCRIPTEN__
+  int overrun = 10;
+#else
+  int overrun = 1;
+#endif
   std::int64_t heap_bytes = 64ll << 20; ///< Soft heap cap.
   int max_coroutines = 64; ///< Live coroutines per instance.
   int max_subscriptions = 64; ///< Event subscriptions per instance.
@@ -38,7 +47,7 @@ struct script_limits {
   std::size_t storage_bytes = 1u << 20; ///< Largest genie.storage save.
 
   /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
-  ///        `scripting.load_ms`,
+  ///        `scripting.load_ms`, `scripting.overrun`,
   ///        `scripting.heap_mb`, ... falling back to the defaults above.
   static script_limits from_config();
 };
@@ -191,10 +200,11 @@ class script_vm {
 
   /// @brief Reset the per-frame CPU budget. Called once per tick.
   void begin_frame();
-  /// @brief Remaining per-frame budget in milliseconds.
+  /// @brief Milliseconds left before the frame's scripts are stopped
+  ///        (`frame_ms` times `overrun`).
   double frame_budget_remaining_ms() const;
-  /// @brief Milliseconds the running callback may still use before the
-  ///        watchdog ends it; 0 when none runs.
+  /// @brief Milliseconds left of the running callback's budget, not counting
+  ///        the allowed overrun; 0 when none runs.
   double callback_remaining_ms() const;
   bool frame_budget_exhausted() const {
     return frame_budget_remaining_ms() <= 0.0;
@@ -324,6 +334,7 @@ class script_vm {
   double frame_used_ms_ = 0.0;
   int depth_ = 0;
   std::int64_t entry_start_ns_ = 0;
+  std::int64_t overrun_ns_ = 0; ///< The part of the running entry's deadline beyond its budget.
 #if GENIE_ENABLE_SCRIPT_DEBUGGER
   debug_hook* debug_hook_ = nullptr;
   std::int64_t paused_at_ns_ = 0;
