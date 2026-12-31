@@ -17,6 +17,7 @@
 #include "src/i18n/localization_manager.hpp"
 #include "src/imgui/render_settings.hpp"
 #include "src/imgui/post_processing.hpp"
+#include "src/imgui/touch_controls.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/logging/genie_log.hpp"
@@ -76,6 +77,12 @@ static vec2 reference_size(const wish::ui_element& node) {
   return read_vec2_or(node.findField("reference_size"_key), {});
 }
 
+/// @brief The Viewport's `"reference_expand"`: the view fills the space it has
+///        and frames at least the reference size (docs/platforms.md).
+static bool reference_expand(const wish::ui_element& node) {
+  return node.get_as<bool>("reference_expand"_key, false);
+}
+
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
   int32_t height = node.get_as<int32_t>("height"_key, 0);
@@ -93,7 +100,8 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
     }
     // "reference_size" keeps the view at the game's ratio: the rest is black,
     // so the camera never shows more than it frames.
-    if (const vec2 ref = reference_size(node); width < 0 && height < 0 && ref.x > 0.0f && ref.y > 0.0f) {
+    if (const vec2 ref = reference_size(node); width < 0 && height < 0 && ref.x > 0.0f && ref.y > 0.0f &&
+        !reference_expand(node)) {
       const ImVec2 min = ImGui::GetCursorScreenPos();
       ImGui::GetWindowDrawList()->AddRectFilled(
           min, ImVec2(min.x + avail.x, min.y + avail.y), IM_COL32(0, 0, 0, 255));
@@ -211,7 +219,9 @@ std::shared_ptr<const post::post_plan> plan_camera_post(camera_component& cam, a
     deferred_capable_renderer& gpu, uint64_t key, int scene_w, int scene_h, int view_w, int view_h,
     bool internal_resolution, bool force_resolve, int32_t solo_slot = -1) {
   std::vector<post::resolved_slot> slots;
-  int32_t count = cam.effect_count();
+  // "render.post_processing" off (weak devices): no effects. HDR, tone mapping
+  // and the internal resolution stay, as the picture is made for them.
+  int32_t count = config::get_as<bool>("render.post_processing", true) ? cam.effect_count() : 0;
   if (solo_slot >= 0) // the editor's "solo up to here" debug view
     count = std::min(count, solo_slot + 1);
   slots.reserve(static_cast<size_t>(count));
@@ -286,14 +296,23 @@ void resolve_camera_and_chain(viewport_frame& f, const wish::ui_element& node, c
   const int32_t solo_slot = gs.editor_manager && !f.offscreen ? gs.editor_manager->post_solo_slot() : -1;
 #endif
   if (f.game_view) {
-    cam = resolve_game_camera(f.sc, float(f.width), float(f.height), reference_size(node));
+    const bool expand = reference_expand(node);
+    cam = resolve_game_camera(f.sc, float(f.width), float(f.height), reference_size(node), expand);
     if (cam.found && cam.component) {
       const vec2 internal = cam.component->internal_resolution();
       const bool has_internal = internal.x >= 1.0f && internal.y >= 1.0f;
       if (has_internal) {
         f.rw = static_cast<int>(internal.x);
         f.rh = static_cast<int>(internal.y);
-        cam = resolve_game_camera(f.sc, float(f.rw), float(f.rh));
+        if (expand) {
+          // Grow the longer axis to the view's shape: the pixels stay square.
+          const float ratio = float(f.width) / float(std::max(f.height, 1));
+          if (ratio > internal.x / internal.y)
+            f.rw = static_cast<int>(std::lround(internal.y * ratio));
+          else
+            f.rh = static_cast<int>(std::lround(internal.x / ratio));
+        }
+        cam = resolve_game_camera(f.sc, float(f.rw), float(f.rh), expand ? internal : vec2{}, expand);
       }
       // A tinted camera with a layer drawn after post-processing runs a
       // resolve-only chain so that layer is never tinted (DESIGN 3.9).
@@ -662,6 +681,15 @@ void draw_view_overlays(viewport_frame& f, const wish::ui_element& node, key_t s
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(f.sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
 #endif // GENIE_PLAYER_ONLY
+  if (game_view) {
+    ui::edges4 insets{};
+    if (const auto ui_view = gs.ui_manager ? gs.ui_manager->last_viewport(f.sc) : std::nullopt) {
+      const float sx = float(f.width) / float(std::max(f.rw, 1)), sy = float(f.height) / float(std::max(f.rh, 1));
+      const ui::edges4& safe = ui_view->safe_insets;
+      insets = {safe[0] * sx, safe[1] * sy, safe[2] * sx, safe[3] * sy};
+    }
+    draw_touch_controls(gs, insets);
+  }
   const bool ui_consumed = game_view && route_ui_input(s, screen_view, f.sc);
   publish_pointer_events(f.gpu, node, s, screen_view, f.sc, ui_consumed);
 #ifndef GENIE_PLAYER_ONLY

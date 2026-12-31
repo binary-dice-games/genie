@@ -47,6 +47,9 @@ struct project {
   std::vector<source_folder> folders;
   std::vector<std::string> input_maps; ///< `"input_maps"`, resource-relative.
   bison::dynamic_ptr settings;         ///< `"settings"`, a `genie::config` layer (never null).
+  /// `"platforms"`: settings by platform tag, merged over @ref settings where
+  /// the tag applies (`platform::settings_layers()`, docs/platforms.md).
+  bison::dynamic_ptr platforms;
   /// `"startup_package"`: package mounted at launch (spec/36_asset_packages
   /// section 6.3); required to build packages, empty otherwise.
   std::string startup_package;
@@ -72,7 +75,7 @@ struct project {
    * @param path  The project directory or its `genie.project` file.
    * @throws std::runtime_error naming the file (and key, where one is at
    *         fault) when the manifest is missing or not a JSON object, a
-   *         key has the wrong type, `"format"` is newer than
+   *         key has the wrong type, `"platforms"` names an unknown tag, `"format"` is newer than
    *         `kProjectFormat`, `"startup_scene"` is missing, a `"folders"`
    *         entry is invalid (see parse_source_folders()), or the startup
    *         scene exists neither as a source asset nor as a baked resource

@@ -157,6 +157,7 @@ click or key press (browsers keep it suspended until then).
 | `--build`, `--clean_build` | | Bake and build the project's packages into its `build_dir`, then exit ([packages.md](packages.md)). |
 | `--version` | | Print the engine and project format versions. |
 | `--font_size` | `16` | UI font size. |
+| `--platform` | the machine's | Run as on another platform, e.g. `android` or `browser,mobile,low` ([platforms.md](platforms.md)). |
 | `--config` | `./genie.json` | Runtime config file (below). |
 | `--mcp_port`, `--mcp_bind`, `--mcp_token` | off | MCP server for AI agents ([mcp.md](mcp.md)). |
 | `--net_host[=port]` | off | Host a multiplayer session (port: config `net.port`, 27015); implies `--mode=game` ([networking.md](networking.md)). |
@@ -197,6 +198,9 @@ The `genie` app itself uses this for its own `--width`/`--height` defaults
 (`main()` calls it right after parsing flags); after that, `get_as()` is
 safe to call concurrently from any thread with no locking, since the loaded
 tree is never mutated again.
+
+The project's `"settings"` lie below this file, and its `"platforms"` between
+the two: settings for phones, weak devices and so on ([platforms.md](platforms.md)).
 
 ### Editor DPI scaling
 

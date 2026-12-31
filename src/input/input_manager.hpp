@@ -26,6 +26,8 @@ namespace bdg::genie {
 /// @brief A device family (`input_manager::last_device()`).
 enum class input_device { keyboard_mouse, gamepad, touch };
 
+class touch_overlay;
+
 /// @brief A control bound to an action (`input_manager::action_controls()`).
 struct input_control_ref {
   input_device device = input_device::keyboard_mouse;
@@ -229,6 +231,23 @@ class input_manager : public bison::dynamic {
    *        set_text_input_active(), but not set_captured().
    */
   void set_injector(std::shared_ptr<const input_injector> injector);
+
+  /**
+   * @brief On-screen sticks and buttons (docs/platforms.md): the fingers on
+   *        them are not touches, gestures or the mouse for the bindings; what
+   *        they hold is added to their actions. Null: none.
+   */
+  void set_touch_overlay(std::shared_ptr<touch_overlay> overlay);
+  const std::shared_ptr<touch_overlay>& get_touch_overlay() const;
+
+  /// @brief Whether the game wants its touch controls shown (scripts hide them
+  ///        in menus and cutscenes). True at first.
+  void set_touch_controls_visible(bool visible);
+  bool touch_controls_visible() const;
+
+  /// @brief Does an enabled map hold @p path, `"<map>/<action>"` or a bare
+  ///        action name?
+  bool has_enabled_action(const std::string& path) const;
 
   /// @brief Test-only: set gamepad_family() without a gamepad.
   void debug_set_gamepad_family(const std::string& family);

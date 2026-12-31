@@ -8,6 +8,8 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
+#include "src/config/config.hpp"
+#include "src/platform/platform.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
 #include "src/baked/world_definition.hpp"
@@ -423,6 +425,37 @@ class Quitter(Behaviour):
   frames(2);
   EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(quit_requests_, 1);
+}
+
+TEST_F(ScriptManagerTest, ScriptsSeeThePlatformAndItsSettings) {
+  genie::platform::set_current(genie::platform::with_tags(genie::platform::detect(), "android,low"));
+  genie::config::load_layers({extensions::from_json(
+      R"({"game": {"enemies": 12, "ratio": 0.5, "name": "x"}, "mcp": {"token": "secret"}})")});
+  write("scripts/platform.py", R"(
+import genie
+from genie import Behaviour
+p = genie.platform
+class Reader(Behaviour):
+    def on_start(self):
+        assert p.os == 'android' and p.mobile and p.touch and p.quality == 'low'
+        assert p.tags == ['mobile', 'android', 'touch', 'low']
+        assert p.has('touch') and not p.has('browser')
+        assert p.setting('game.enemies') == 12 and p.setting('game.ratio') == 0.5
+        assert p.setting('game.name') == 'x' and p.setting('game.none', 7) == 7
+        for bad in [lambda: p.has('phone'), lambda: p.setting('mcp.token')]:
+            try:
+                bad()
+            except ValueError:
+                continue
+            assert False
+        genie.app.quit()
+)");
+  auto obj = add_object("Reader", 0, 0, {"scripts/platform.py"});
+  frames(2);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(quit_requests_, 1);
+  genie::config::load_layers({});
+  genie::platform::set_current(genie::platform::detect());
 }
 
 TEST_F(ScriptManagerTest, OpenUrlTakesWebAddressesOnly) {

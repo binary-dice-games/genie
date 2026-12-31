@@ -321,6 +321,25 @@ which are explicit. An injected action skips deadzones and clamping.
 
 `list_actions()` describes every loaded action for `list_input_actions`.
 
+## Touch controls (`touch_overlay.hpp/.cpp`)
+
+On-screen sticks and buttons from the settings group `"controls"`
+(docs/platforms.md). They are settings, not scene components, so a platform
+can turn them on without touching a scene.
+
+- `touch_overlay` is free of SDL and ImGui: it lays the controls out, keeps
+  each finger that went down on one until it lifts, and sums what they hold
+  per action. `input_manager` hands it the sampled fingers first; those it
+  keeps never reach the `touchN` controls or the gestures.
+- Its values are *added* to what the bindings resolve to (injected actions
+  replace), after the action's deadzone; a stick has its own.
+- `src/imgui/touch_controls.cpp` draws them over a Game view and calls
+  `set_view()`. A frame without that call releases everything, so each reason
+  to hide them (paused, captured, open panel, gamepad in use) is in one place.
+- SDL makes the first finger down the mouse. While that finger is on a
+  control, `owns_pointer()` keeps the mouse button and the pointer from the
+  game, including the frame in which it lifts.
+
 ## Mouse cursors (`cursor_manager.hpp/.cpp`)
 
 What the pointer looks like over the game ([docs/cursors.md](../../docs/cursors.md)).
@@ -418,6 +437,8 @@ this same frame, not one frame late.
     DevTools sensor overrides) to verify live; only the wire
     protocol/`input_manager`/`gesture_recognizer` layers have automated
     tests.
+12. **No second pointer** — while the finger SDL turns into the mouse holds a
+    touch control, another finger cannot click the game UI.
 
 ## Testing
 

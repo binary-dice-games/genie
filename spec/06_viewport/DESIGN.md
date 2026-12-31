@@ -43,6 +43,9 @@ from a `"wish"`-namespace class.
   for: it keeps that ratio with black around it and frames the same world
   area at every size (`spec/20_webassembly/DESIGN.md` "Player-only build");
   `(0, 0)` is the same as unset.
+- `"reference_expand"` (`bool`, default `false`; the player's `video.fit`
+  `"expand"`, docs/platforms.md) — the view fills its space instead and frames
+  at least what a view of `"reference_size"`'s ratio does.
 - `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
   post-process multiply applied at composite time (`spec/07_rendering/DESIGN.md`).
 - There is no render-mode field: every `Viewport` renders through the one

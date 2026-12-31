@@ -3,7 +3,7 @@
 /// @brief Implementation of the player-only GameShell (player_shell.hpp).
 #include "src/player/player_shell.hpp"
 
-#include "src/config/config.hpp"
+#include "src/player/view_fit.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -48,12 +48,10 @@ void player_shell::on_init() {
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
   if (auto it = sess().ui_objects.find(internal_root_key_); it != sess().ui_objects.end())
     gs.player_window = it->second; // sized by the renderer
-  // The game keeps the framing and ratio of its configured resolution.
-  const auto width = config::get_as<int32_t>("video.width", 1280);
-  const auto height = config::get_as<int32_t>("video.height", 720);
-  if (auto it = sess().ui_objects.find(internal_root_key_ + ".view");
-      it != sess().ui_objects.end() && width > 0 && height > 0)
-    (*it->second)["reference_size"_key] = std::vector<float>{static_cast<float>(width), static_cast<float>(height)};
+  // The game keeps the framing and ratio of its configured resolution, unless
+  // "video.fit" says otherwise.
+  if (auto it = sess().ui_objects.find(internal_root_key_ + ".view"); it != sess().ui_objects.end())
+    apply_view_fit(*it->second, "keep");
 }
 
 dynamic player_shell::on_set(const dynamic& patch) {

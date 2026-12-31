@@ -15,6 +15,7 @@
 #include "src/i18n/localization_manager.hpp"
 #include "src/input/cursor_manager.hpp"
 #include "src/input/input_manager.hpp"
+#include "src/input/touch_overlay.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/vision/vision_manager.hpp"
@@ -174,6 +175,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   cull_volume_fader = std::make_shared<genie::cull_volume_fader>();
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   input_manager->set_injector(injected_input);
+  input_manager->set_touch_overlay(touch_overlay::from_config());
   cursor_manager = cursor_manager::instantiate(asset_manager);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
