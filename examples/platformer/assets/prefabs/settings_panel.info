@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Volumes and fullscreen, for the menu and the game.",
+  "tags": [
+    "ui"
+  ],
+  "notes": "Everything is bound to settings of the engine; there is no script.",
+  "authored_by": "ai"
+}

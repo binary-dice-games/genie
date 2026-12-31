@@ -99,7 +99,8 @@ of 30 to 60 seconds, `.ogg`, quieter than the effects.
 |---|---|---|---|
 | Characters, enemies, objects, traps, tiles, backgrounds, interface, 4 Tiled maps | `art/craftpix/` | [CraftPix, Free Simple Platformer Game Kit](https://craftpix.net/freebies/free-simple-platformer-game-kit-pixel-art/); its `License.txt` only points to [craftpix.net/file-licenses](https://craftpix.net/file-licenses/) | **license to be read by the user, below** |
 | Tops of ground, blocks and planks | `art/own/floors.png` | Made for this game with `tools/make_art.py` | done |
-| Sounds, music | game | Made for this game | to do |
+| Sounds, music | `assets/audio` | Made for this game with `tools/make_audio.py` | done |
+| Dot of the particles | `assets/textures/effects` | Made for this game with `tools/make_art.py` | done |
 | GenieSpritePx | game | The engine's demo | there |
 
 **License.** `examples/` may only hold assets we may publish. As quoted by others, CraftPix allows

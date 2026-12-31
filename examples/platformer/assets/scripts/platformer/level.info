@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The rules of a level: coins, stars, lives, checkpoint, winning and losing. Only this script changes them; the interface and the sounds listen to its events.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

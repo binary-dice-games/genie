@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A button of the level selection. Set its Level Number and its caption.",
+  "tags": [
+    "ui"
+  ],
+  "authored_by": "ai"
+}

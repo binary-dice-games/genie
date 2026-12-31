@@ -1,7 +1,7 @@
 # Platformer — Game Design Document
 
-What the game is; [TDD.md](TDD.md) says how it is built. Status: **waiting for
-approval**. Numbers are starting values, to be tuned by playing.
+What the game is; [TDD.md](TDD.md) says how it is built. Status: **approved,
+first version built**. Numbers are starting values, to be tuned by playing.
 
 ## 1. Summary
 

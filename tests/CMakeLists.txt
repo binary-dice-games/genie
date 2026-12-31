@@ -421,6 +421,24 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   endforeach()
 endif()
 
+# The platformer example: all nine levels start from the menu; the hero runs,
+# jumps and collects, and the pause stops the game.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  add_custom_target(genie_platformer_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/platformer/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/platformer/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/platformer/resources
+      VERBATIM)
+  add_dependencies(genie_platformer_assets genie_asset_processor)
+  foreach(game levels hero)
+    add_test(NAME example_platformer_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/platformer/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/platformer ${game})
+    set_tests_properties(example_platformer_${game} PROPERTIES TIMEOUT 120 RESOURCE_LOCK genie_window
+                         SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)

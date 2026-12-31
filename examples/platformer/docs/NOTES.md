@@ -61,9 +61,74 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
     own log showed the sinking.
   - Scripts have no `'%.1f' % x`; use `round()`.
 
+## Step 1: the project and its art
+
+- **Goal:** the kit's files in the game without changing them.
+- **Did:** `./build/app/genie --new_project=examples/platformer`; the used files of the kit in `art/craftpix`. Each
+  `.meta` with an `"import"` section is one import: ten sheets, and `tilesets/levels.meta` for both Tiled maps.
+- **By hand:** write the `.meta` ([importing](../../../docs/importing.md)), then *Assets > Rebuild*. In
+  *Project Settings > Physics*: *Step Rate* 240, *Units per Meter* 16, *Layers* `Hero, Enemy`.
+- **Check:** 12 of 12 imports; the hero runs in the preview of `hero.atlas`.
+- **Learned:**
+  - The importer turns `_` in a sheet's name into `-`: `gem_green` is `gem-green` in the atlas. The gems were
+    invisible until the prefabs said so.
+  - Changing the hero to another of the kit's three characters is one path in `hero.meta`.
+
+## Step 2: hero, camera and level rules
+
+- **Goal:** a hero that feels like a platformer's.
+- **Did:** `hero.py`, `level.py`, `follow.py`; the test room `gallery.scene`.
+- **By hand:** *Create > Sprite*, image `textures/hero.atlas#hero`; add *Rigidbody*: `Dynamic`, `Box` 16 x 26,
+  *Offset* (0, -13), *Fixed Rotation*, *Friction* 0, *Collision Layer* `Hero`; add *Script*; drag the object
+  into `prefabs/`.
+- **Check:** a held button gives 4.25 tiles, 120 ms gives 2.7, a tap 1.7.
+- **Learned:**
+  - `level.now.hero = self` failed: the hero was made before the level, so `level.now` was `None`. A value at the top
+    of the module (`level.hero`) does not depend on the order.
+  - Letting go of the button did nothing at first. The event set a smaller speed, and `on_tick` of the same frame read the
+    old one and set it again. Now only `on_tick` sets speeds; events leave a note for it.
+  - The first jump of a level failed. The hero stood 8 units inside the wall, and being pushed out ate the jump.
+
+## Steps 3 to 5: pickups, enemies, traps
+
+![](images/05_gallery.png)
+
+- **Did:** one prefab each, all in the gallery. Pickups, spikes, saw, coil and flags have a *Trigger* that
+  *Collides With* `Hero`; enemies a *Rigidbody* in the layer `Enemy` that collides with `Default, Hero`.
+- **Check:** played one by one: stomp and side hit of the walker, stomp of the hopper, the charge, the cannon's ball, the
+  crusher from below and from the top, spring, spikes, saw, coil, plank, boxes, checkpoint, goal.
+- **Learned:** what a hit was is told by the *normal* of `on_contact`: up means the hero came from above.
+
+## Steps 6 and 7: the levels
+
+![](images/06_meadow.png)
+![](images/07_factory.png)
+
+- **Did:** scenes with the layers Sky, World and UI, an instance of the imported map, and the prefabs on it.
+- **By hand:** *Scene Settings*: *Physics Plane* `Vertical`, *Cell Size* 16, *Gravity* 600. Camera: *View Pitch* `Side`,
+  *Orthographic Size* 120, *Perspective* 0.4, *Horizon* 3, *Level Cull* `All`. Drag `prefabs/meadow` to (0, 0, 0). Objects
+  stand at y 8, the middle of the play row.
+- **Check:** each obstacle of both levels with timed keys. Not one run from start to flag yet.
+- **Learned:** the map's grid printed as text shows heights better than a picture. Two things had been put into solid crates.
+
+## Steps 8 and 9: interface and menu
+
+![](images/09_menu.png)
+
+- **Did:** `button`, `level_button`, `settings_panel` and `level_ui` as prefabs; `menu.scene`; levels 3 to 9.
+- **By hand:** *Create > UI > Canvas*, *Reference Resolution* 640 x 360; panels are *Sliced* images with a *UI Panel*; bind
+  the sliders to `{{settings:audio.music_volume}}` and `{{settings:audio.sfx_volume}}`.
+- **Check:** `tests/play.py levels` starts all nine levels by mouse and goes back to the menu by the pause.
+- **Learned:** settings need no script: the bindings save them.
+
+## Step 10: sound
+
+- **Did:** `tools/make_audio.py` makes 17 sounds and three loops; `sound.py` plays them on the game's events.
+- **Check:** they play without an error in the log. **Nobody has listened to them yet.**
+
 ## Engine gaps
 
-What the engine lacks or gets wrong, found while designing. Not worked around: the user decides (see
+What the engine lacks or gets wrong, found while designing (1 to 8) and building (9 to 19). Not worked around: the user decides (see
 [examples/CLAUDE.md](../../CLAUDE.md)). Suggestions are in the TDD's section 8, with the same numbers.
 
 | # | The game needs | What the engine does | How it was found | User's decision |
@@ -81,6 +146,12 @@ What the engine lacks or gets wrong, found while designing. Not worked around: t
 | 11 | A trigger whose object stands at its foot | A Trigger has no *Offset*; a Rigidbody has one | Fields of both components | |
 | 12 | An enemy that starts looking to the other side: *Scale* x -1 with a `Dynamic` Rigidbody | It is turned upside down and hangs below the floor. The body's angle is read from the mirrored transform as 180 degrees (`extract_rotation_radians()` in `src/physics/physics_manager.cpp`) | One sprite with a body and scale -1, played; also the elephant when it turns in its first frame | |
 | 13 | A project folder that can be committed | The `.gitignore` of a new project leaves out `.genie/`, where the editor keeps the saves of the played game | `git status` after playing | |
+| 14 | Stars and a check mark on each button of the level selection | A script cannot reach the children or the parent of its object: `self.object.children` is an empty reference. Only `genie.scene.find()` with a name that is unique in the scene is left | A script printed it. **The marks are left out until this is decided** | |
+| 15 | One function for the sounds of 17 events | `event['channel']` is a number such as `4263283546` and not the name that `docs/scripting.md` promises, when the name is only used by scripts | `KeyError` in `sound.py`. One line for each event does the same | |
+| 16 | A hero that slides down a wall it is pushed against | It **hangs in the air** at the seam of two collision shapes, also after the key is released: a solid tile and the strip under it are not merged. A body with round ends would slide over it, but a Rigidbody is only `Box`, `Circle` or `Sprite` | Level 2, left end of the upper girder (tile 69.5, height 12): run and jump against it. Rays show one shape from 188 to 192 and the next above | |
+| 17 | Reading back the speed a script has just set | `.velocity` is the old one until the next physics step. When a frame is shorter than a step, a jump is lost: the next frame reads 0 and sets it again | 30 steps a second and frames of 17 ms: two of three jumps lost. At the game's 240 steps it takes more than 240 frames a second | |
+| 18 | Escape opens the pause | The same press also closes it: `ui_cancel` is Escape too, and reaches the panel just opened. `P` and Start work | Escape and `P` sent to level 1 | |
+| 19 | A log without warnings | "tilemap: cell 32 x 32 does not divide the scene cell 16" for every map while its tileset is still loading | Opening any level in the editor | |
 
 ## Ideas for the tutorial
 

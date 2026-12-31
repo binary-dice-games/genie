@@ -286,7 +286,8 @@ python tools/import/sheet_import.py Idle.png Run.png --frame 32 32 --name hero -
 ```
 
 For images with the frames of an animation side by side, all of one size, as
-most asset packs have them. In a `.meta`:
+most asset packs have them. A `_` in a sheet's name becomes `-` in the atlas (`gem_green` is
+`textures/gems.atlas#gem-green`): `_` separates name, animation and frame number. In a `.meta`:
 
 ```json
 {

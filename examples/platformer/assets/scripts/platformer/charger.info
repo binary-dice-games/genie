@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The dynamite: walks until it sees the hero, then rushes; dazed when it hits a wall. It can only be defeated while dazed.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "What the player reached, kept between sessions. Import it; it is no component.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

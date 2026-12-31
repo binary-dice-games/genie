@@ -1,7 +1,8 @@
 """The hero: runs, jumps, stomps enemies and gets hurt.
 
 Physics moves the body; this script sets its speed. In a side view speeds are (x, -height):
-a jump is a negative y.
+a jump is a negative y. Only on_tick sets the speed: a speed that is set is read back only after
+the next physics step, so two that set it in one frame would undo each other.
 """
 import genie
 from genie import Behaviour, Param
@@ -28,6 +29,8 @@ class Hero(Behaviour):
         self.since_press = 9.0
         self.rising = False         # by a jump that can still be cut short
         self.on_ground = False
+        self.released = False       # the jump button, since it was pressed
+        self.kick = 0.0             # speed to be thrown up with in the next frame
 
     def on_start(self):
         p = self.object.pose.position
@@ -40,11 +43,9 @@ class Hero(Behaviour):
     def on_jump_button(self, event):
         if event['params']['pressed']:
             self.since_press = 0.0
-        elif self.rising and self.alive:
-            v = self.object.rigidbody.velocity
-            if v.y < 0:
-                self.object.rigidbody.set_linear_velocity(v.x, v.y * self.cut)
-            self.rising = False
+            self.released = False
+        else:
+            self.released = True
 
     def find_ground(self):
         """Whether something to stand on is right below the feet."""
@@ -79,6 +80,14 @@ class Hero(Behaviour):
             self.rising = True
             genie.publish('hero_jumped')
             self.dust()
+        elif self.kick:
+            y = -self.kick
+            self.rising = False
+            self.since_ground = 9.0
+        elif self.released and self.rising:
+            y *= self.cut
+            self.rising = False
+        self.kick = 0.0
         body.set_linear_velocity(x, y)
         self.show(move, x, y)
         if self.object.pose.position.z < -40:
@@ -100,9 +109,7 @@ class Hero(Behaviour):
 
     def launch(self, speed):
         """Thrown up, by a spring or an enemy; the button does not cut this short."""
-        self.object.rigidbody.set_linear_velocity(self.object.rigidbody.velocity.x, -speed)
-        self.rising = False
-        self.since_ground = 9.0
+        self.kick = speed
 
     # ── Enemies ──────────────────────────────────────────────────────────────
 

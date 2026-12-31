@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+  "tags": [
+    "ui"
+  ],
+  "authored_by": "ai"
+}

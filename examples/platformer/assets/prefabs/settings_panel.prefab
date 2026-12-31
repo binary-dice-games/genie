@@ -1,0 +1,894 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [1.0, 0.85, 0.35, 1.0],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 24.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "Settings",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [130.0, -68.0],
+                  "offset_min": [-130.0, -92.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Heading"
+            },
+            "key": "#5d00109f",
+            "node": "#eec8be65"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "Music",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [-50.0, -32.0],
+                  "offset_min": [-130.0, -52.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicLabel",
+              "sibling_order": 1
+            },
+            "key": "#f3294475",
+            "node": "#4924fd3a"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [145.0, -32.0],
+                  "offset_min": [99.0, -52.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicValue",
+              "sibling_order": 2
+            },
+            "id": "#0c61fe13",
+            "key": "#de3ef465",
+            "node": "#cbb83b7c"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The groove"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Sliced",
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-grey",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.5],
+                      "anchor_min": [0.0, 0.5],
+                      "offset_max": [0.0, 5.0],
+                      "offset_min": [0.0, -5.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Track"
+                },
+                "key": "#6824e4d8",
+                "node": "#af8faec6"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The filled part"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Sliced",
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-green",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.5],
+                      "anchor_min": [0.0, 0.5],
+                      "offset_max": [0.0, 5.0],
+                      "offset_min": [0.0, -5.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill",
+                  "sibling_order": 1
+                },
+                "id": "#94c52715",
+                "key": "#db3b44d2",
+                "node": "#79ce830b"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The knob"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-blue",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "offset_max": [8.5, 8.5],
+                      "offset_min": [-8.5, -8.5]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Handle",
+                  "sibling_order": 2
+                },
+                "id": "#d118dd1c",
+                "key": "#1764616b",
+                "node": "#0ca11200"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Bound to the engine setting audio.music_volume"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [83.0, -32.0],
+                  "offset_min": [-27.0, -52.0]
+                }
+              },
+              {
+                "class": "UiSliderComponent",
+                "fields": {
+                  "fill": "#94c52715",
+                  "handle": "#d118dd1c",
+                  "hover_image": "textures/ui.atlas#button-gold",
+                  "nav_step": 0.1,
+                  "pressed_image": "textures/ui.atlas#button-gold-pressed",
+                  "selected_image": "textures/ui.atlas#button-gold",
+                  "step": 0.05,
+                  "target": "#d118dd1c",
+                  "value_binding": "{{settings:audio.music_volume}}",
+                  "value_format": "percent",
+                  "value_label": "#0c61fe13"
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicSlider",
+              "sibling_order": 3
+            },
+            "key": "#8c58a67c",
+            "node": "#6027dbcb"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "Effects",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [-50.0, 0.0],
+                  "offset_min": [-130.0, -20.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsLabel",
+              "sibling_order": 4
+            },
+            "key": "#343a4758",
+            "node": "#1932eab1"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [145.0, 0.0],
+                  "offset_min": [99.0, -20.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsValue",
+              "sibling_order": 5
+            },
+            "id": "#10ea36c3",
+            "key": "#2ea2c1fe",
+            "node": "#b9740d79"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The groove"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Sliced",
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-grey",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.5],
+                      "anchor_min": [0.0, 0.5],
+                      "offset_max": [0.0, 5.0],
+                      "offset_min": [0.0, -5.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Track"
+                },
+                "key": "#3046db2b",
+                "node": "#212b55d5"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The filled part"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Sliced",
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-green",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.5],
+                      "anchor_min": [0.0, 0.5],
+                      "offset_max": [0.0, 5.0],
+                      "offset_min": [0.0, -5.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill",
+                  "sibling_order": 1
+                },
+                "id": "#cde1cdd5",
+                "key": "#7dcc33cc",
+                "node": "#b3c64b21"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The knob"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#button-blue",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "offset_max": [8.5, 8.5],
+                      "offset_min": [-8.5, -8.5]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Handle",
+                  "sibling_order": 2
+                },
+                "id": "#12603f06",
+                "key": "#857fecbf",
+                "node": "#cd8efc08"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Bound to the engine setting audio.sfx_volume"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [83.0, 0.0],
+                  "offset_min": [-27.0, -20.0]
+                }
+              },
+              {
+                "class": "UiSliderComponent",
+                "fields": {
+                  "fill": "#cde1cdd5",
+                  "handle": "#12603f06",
+                  "hover_image": "textures/ui.atlas#button-gold",
+                  "nav_step": 0.1,
+                  "pressed_image": "textures/ui.atlas#button-gold-pressed",
+                  "selected_image": "textures/ui.atlas#button-gold",
+                  "step": 0.05,
+                  "target": "#12603f06",
+                  "value_binding": "{{settings:audio.sfx_volume}}",
+                  "value_format": "percent",
+                  "value_label": "#10ea36c3"
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsSlider",
+              "sibling_order": 6
+            },
+            "key": "#2007d724",
+            "node": "#9444538d"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "Fullscreen",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [-10.0, 34.0],
+                  "offset_min": [-130.0, 14.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "FullscreenLabel",
+              "sibling_order": 7
+            },
+            "key": "#e75837fa",
+            "node": "#d0e9dc77"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Shown while it is on"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/ui.atlas#icon-check",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "offset_max": [8.5, 7.5],
+                      "offset_min": [-8.5, -9.5]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Check"
+                },
+                "id": "#4affee67",
+                "key": "#9bdc89f9",
+                "node": "#f8e36c2d"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Bound to the engine setting video.fullscreen"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-grey",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [20.0, 34.0],
+                  "offset_min": [0.0, 14.0]
+                }
+              },
+              {
+                "class": "UiToggleComponent",
+                "fields": {
+                  "checkmark": "#4affee67",
+                  "hover_image": "textures/ui.atlas#button-gold",
+                  "is_on_binding": "{{settings:video.fullscreen}}",
+                  "press_sound": "audio/sfx/click.wav",
+                  "selected_image": "textures/ui.atlas#button-gold"
+                }
+              }
+            ],
+            "fields": {
+              "name": "FullscreenBox",
+              "sibling_order": 8
+            },
+            "key": "#613ed03e",
+            "node": "#76f2692b"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [0.0, -1.0, 0.0]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 16.0,
+                      "height": 24.0,
+                      "shadow_color": [0.0, 0.0, 0.0, 0.6],
+                      "shadow_offset": [1.0, 1.0],
+                      "text": "Back",
+                      "vertical_align": "Middle",
+                      "width": 130.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, -2.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#64dfa745",
+                "node": "#6137baa3"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "A button of the kit"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#6137baa3 TextComponent font_size\n#6137baa3 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#6137baa3",
+                  "synced_revision": "7b074d7bcd89acab"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/platformer/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "height": 26.0,
+                  "image": "textures/ui.atlas#button-green",
+                  "size_mode": "Manual",
+                  "width": 130.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-grey",
+                  "hover_image": "textures/ui.atlas#button-gold",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-gold-pressed",
+                  "selected_image": "textures/ui.atlas#button-gold"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [50.0, 83.0],
+                  "offset_min": [-50.0, 57.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Back",
+              "sibling_order": 9
+            },
+            "key": "Back",
+            "node": "#bd351f03"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Frame of the panel"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "draw_mode": "Sliced",
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#panel-wood",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [160.0, 105.0],
+              "offset_min": [-160.0, -105.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "SettingsWindow"
+        },
+        "key": "#7ea63d2f",
+        "node": "#67428833"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Volumes and fullscreen"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "color": [0.03, 0.04, 0.08, 0.6],
+          "emissive": 1.0,
+          "image": "textures/effects.atlas#dot",
+          "size_mode": "Manual"
+        }
+      },
+      {
+        "class": "UiPanelComponent",
+        "fields": {
+          "hide_below": false,
+          "modal": true,
+          "transition": "Fade",
+          "transition_time": 0.12
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "anchor_max": [1.0, 1.0],
+          "anchor_min": [0.0, 0.0],
+          "offset_max": [0.0, 0.0],
+          "offset_min": [0.0, 0.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "SettingsPanel"
+    },
+    "node": "#255f2b7e"
+  }
+}

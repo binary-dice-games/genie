@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The ball of the cannon: flies straight until it meets the hero or a wall.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}
