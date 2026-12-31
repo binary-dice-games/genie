@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Tile images imported from meadow.tmx, factory.tmx.",
+  "tags": [
+    "kind:atlas",
+    "imported:tiled"
+  ],
+  "authored_by": "human"
+}

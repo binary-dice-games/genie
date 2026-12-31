@@ -1,0 +1,35 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "levels"
+    }
+  ],
+  "output_name": "levels",
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "kit",
+      "tile_size": [
+        16,
+        16
+      ]
+    },
+    {
+      "image": "frames",
+      "tile_size": [
+        16,
+        16
+      ]
+    },
+    {
+      "image": "floors",
+      "tile_size": [
+        16,
+        16
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "f3e432ab92526341",
+  "inputs": [
+    {"path":"art/craftpix/4 Enemies/5/Attack.png","hash":"fdc507236371c124"},
+    {"path":"art/craftpix/4 Enemies/5/Idle.png","hash":"46e2affb94cd97e7"}
+  ],
+  "outputs": [
+    {"path":"textures/crusher.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"crusher"}],"output_name":"crusher","filter":"nearest","padding":2,"pivots":[{"image":"crusher","pivot_px":[24.0,24.0]}]}},
+    {"path":"textures/crusher/crusher_color.png","hash":"5133fed9e48480ee"},
+    {"path":"textures/crusher/crusher_color_attack_01.png","hash":"5133fed9e48480ee"},
+    {"path":"textures/crusher/crusher_color_attack_02.png","hash":"cea25ac848911c0a"},
+    {"path":"textures/crusher/crusher_color_attack_03.png","hash":"248343db60063191"},
+    {"path":"textures/crusher/crusher_color_attack_04.png","hash":"120cd415a81c9fb6"},
+    {"path":"textures/crusher/crusher_color_attack_05.png","hash":"5284d9f61ae457db"},
+    {"path":"textures/crusher/crusher_color_attack_06.png","hash":"cff554f347fe075a"},
+    {"path":"textures/crusher/crusher_color_attack_07.png","hash":"47b1ecdee7d8cb0d"},
+    {"path":"textures/crusher/crusher_color_attack_08.png","hash":"b3f00bacfe13d39b"},
+    {"path":"textures/crusher/crusher_color_idle_01.png","hash":"5133fed9e48480ee"},
+    {"path":"textures/crusher/crusher_color_idle_02.png","hash":"cea25ac848911c0a"},
+    {"path":"textures/crusher/crusher_color_idle_03.png","hash":"248343db60063191"},
+    {"path":"textures/crusher/crusher_color_idle_04.png","hash":"62083c60f6ea4c8b"},
+    {"path":"textures/crusher/crusher_color_idle_05.png","hash":"c917f51fd4b4c834"},
+    {"path":"textures/crusher/crusher_color_idle_06.png","hash":"35d0433c671bfde0"}
+  ]
+}

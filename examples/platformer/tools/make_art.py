@@ -262,6 +262,10 @@ def main():
         for x, tile in enumerate(row):
             sheet.paste(tile.image, (x * T, y * T))
     sheet.save(os.path.join(out, "floors.png"))
+    # The dot of the particles: white, each particle has its own color.
+    dots = os.path.join(out, "..", "..", "assets", "textures", "effects")
+    os.makedirs(dots, exist_ok=True)
+    Image.new("RGBA", (4, 4), "#ffffff").save(os.path.join(dots, "dot_color.png"))
 
 
 if __name__ == "__main__":

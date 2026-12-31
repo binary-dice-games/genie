@@ -1,0 +1,64 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The ball of the cannon. Made by its script.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Shot",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/shot.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/shots.atlas#ball",
+          "pivot_source": "Image"
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "radius": 5.0,
+          "shape": "Circle"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Cannonball",
+      "sibling_order": 27
+    },
+    "node": "#e92f09c9"
+  }
+}

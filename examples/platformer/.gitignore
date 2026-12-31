@@ -1,0 +1,5 @@
+# Baked from assets/ by the editor, and the --build output.
+resources/
+build/
+# What a game played in the editor saved.
+.genie/

@@ -1,0 +1,87 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/3 Objects/Gems/1.png",
+      "../../art/craftpix/3 Objects/Gems/2.png",
+      "../../art/craftpix/3 Objects/Gems/3.png",
+      "../../art/craftpix/3 Objects/Gems/4.png",
+      "../../art/craftpix/3 Objects/Gems/5.png",
+      "../../art/craftpix/3 Objects/Gems/6.png"
+    ],
+    "options": {
+      "frame": [
+        16,
+        16
+      ],
+      "animations": [
+        "star/spin",
+        "coin/spin",
+        "gem_green/spin",
+        "gem_red/spin",
+        "gem_pink/spin",
+        "gem_blue/spin"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        8,
+        8
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "pickups"
+    }
+  ],
+  "output_name": "pickups",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "star",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "coin",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "gem-green",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "gem-red",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "gem-pink",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "gem-blue",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    }
+  ]
+}

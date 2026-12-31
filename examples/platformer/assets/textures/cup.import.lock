@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "3418c3e19678f0a2",
+  "inputs": [
+    {"path":"art/craftpix/3 Objects/Checkpoints/End_Idle.png","hash":"2377945da027dcab"}
+  ],
+  "outputs": [
+    {"path":"textures/cup.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"cup"}],"output_name":"cup","filter":"nearest","padding":2,"pivots":[{"image":"cup","pivot_px":[32.0,64.0]}]}},
+    {"path":"textures/cup/cup_color.png","hash":"14b6d30b7eb482b5"},
+    {"path":"textures/cup/cup_color_shine_01.png","hash":"14b6d30b7eb482b5"},
+    {"path":"textures/cup/cup_color_shine_02.png","hash":"c8f334e845791d7"},
+    {"path":"textures/cup/cup_color_shine_03.png","hash":"6263daf0dfec5a44"},
+    {"path":"textures/cup/cup_color_shine_04.png","hash":"899c378b202e83f7"},
+    {"path":"textures/cup/cup_color_shine_05.png","hash":"5b9306dfe3670382"},
+    {"path":"textures/cup/cup_color_shine_06.png","hash":"6dfddf8acca89f20"},
+    {"path":"textures/cup/cup_color_shine_07.png","hash":"4b80230123bc8909"}
+  ]
+}

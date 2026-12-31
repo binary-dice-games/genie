@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Tilemap imported from meadow.tmx: one child per Tiled layer.",
+  "tags": [
+    "kind:prefab",
+    "imported:tiled"
+  ],
+  "authored_by": "human"
+}

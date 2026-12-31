@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "sky-meadow"
+    }
+  ],
+  "output_name": "sky-meadow",
+  "page_size": 64,
+  "filter": "nearest",
+  "padding": 0
+}

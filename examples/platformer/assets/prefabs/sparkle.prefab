@@ -1,0 +1,68 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The flash of something collected.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "vanish",
+          "frame_rate": 20.0,
+          "image": "textures/appear.atlas#appear"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Effect",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "time": 0.34
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/effect.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/appear.atlas#appear",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Sparkle",
+      "sibling_order": 29
+    },
+    "node": "#8eb5a56d"
+  }
+}

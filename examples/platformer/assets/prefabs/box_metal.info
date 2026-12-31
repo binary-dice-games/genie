@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A box with metal edges: 3 hits, 5 coins. Hit it from below or land on it.",
+  "tags": [
+    "box"
+  ],
+  "authored_by": "ai"
+}

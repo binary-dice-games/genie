@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The dynamite: rushes at the hero; can only be defeated while it is dazed.",
+  "tags": [
+    "enemy"
+  ],
+  "notes": "The position is at the feet.",
+  "authored_by": "ai"
+}

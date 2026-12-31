@@ -1,0 +1,78 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The hero, a fox: runs, jumps, stomps enemies.",
+          "notes": "The position is at the feet. Its numbers are in docs/GDD.md, section 4.",
+          "tags": "hero, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 20.0,
+          "image": "textures/hero.atlas#hero"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collision_layer": "Hero",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 26.0,
+          "offset": [0.0, -13.0],
+          "width": 16.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Hero",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/hero.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/hero.atlas#hero",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Hero",
+      "sibling_order": 3,
+      "tags": "hero"
+    },
+    "node": "#01e3ebfa"
+  }
+}

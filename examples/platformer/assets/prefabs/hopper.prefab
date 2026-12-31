@@ -1,0 +1,83 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The cactus: walks, and jumps every 2 seconds.",
+          "notes": "The position is at the feet.",
+          "tags": "enemy, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "run",
+          "frame_rate": 20.0,
+          "image": "textures/enemies.atlas#hopper"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default, Hero",
+          "collision_layer": "Enemy",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 24.0,
+          "offset": [0.0, -12.0],
+          "width": 20.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Hopper",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "half": 11.0
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/hopper.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/enemies.atlas#hopper",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Hopper",
+      "sibling_order": 22,
+      "tags": "enemy"
+    },
+    "node": "#37a815ad"
+  }
+}

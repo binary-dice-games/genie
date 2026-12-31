@@ -1,0 +1,7 @@
+{
+  "description": "A box or a plank breaks.",
+  "tags": [
+    "sound"
+  ],
+  "notes": "Made by tools/make_audio.py."
+}

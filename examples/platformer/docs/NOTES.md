@@ -68,14 +68,19 @@ What the engine lacks or gets wrong, found while designing. Not worked around: t
 
 | # | The game needs | What the engine does | How it was found | User's decision |
 |---|---|---|---|---|
-| 1 | Animations from sprite sheets | One file per frame; slices are still images | `docs/animation.md`, "Names of the source files"; spec/13, "Slices" | |
-| 2 | Tiled maps in the side view; one tileset for several maps | Cells become floor faces; a tileset per map | Tried, above | |
-| 3 | Gravity, speeds and contacts that suit pixels | Gravity is the constant `kDefaultGravityY`; the scene's *Gravity* serves floor agents only; 400 units a second at most; sinking | Measured above; `src/physics/physics_manager.cpp` | |
-| 4 | Feet on the platform, not above it | The shape reaches from half of *Wall Thickness* below to half above | Measured above; `src/scene/tilemap_collision.cpp`, the `floor` case | |
-| 5 | `one_way` on front faces | Read for `floor` faces only | Read in the same function, not tried | |
-| 6 | Collision filters | None; spec/11 lists it under "Known limitations" | Two bodies, above; the Rigidbody's fields | |
-| 7 | *Backdrop* over MCP | "the layer tools cannot set 'backdrop'" | Tried `set_layer` and `create_layer` | |
-| 8 | A font from an image | TrueType only | `docs/`, not tried | |
+| 1 | Animations from sprite sheets | One file per frame; slices are still images | `docs/animation.md`, "Names of the source files"; spec/13, "Slices" | Approved, done in `44197a3a` |
+| 2 | Tiled maps in the side view; one tileset for several maps | Cells become floor faces; a tileset per map | Tried, above | Approved, done in `44197a3a` |
+| 3 | Gravity, speeds and contacts that suit pixels | Gravity is the constant `kDefaultGravityY`; the scene's *Gravity* serves floor agents only; 400 units a second at most; sinking | Measured above; `src/physics/physics_manager.cpp` | Approved, done in `315588b2` |
+| 4 | Feet on the platform, not above it | The shape reaches from half of *Wall Thickness* below to half above | Measured above; `src/scene/tilemap_collision.cpp`, the `floor` case | Approved, done in `315588b2` |
+| 5 | `one_way` on front faces | Read for `floor` faces only | Read in the same function, not tried | Approved, done in `315588b2` |
+| 6 | Collision filters | None; spec/11 lists it under "Known limitations" | Two bodies, above; the Rigidbody's fields | Approved, done in `315588b2` |
+| 7 | *Backdrop* over MCP | "the layer tools cannot set 'backdrop'" | Tried `set_layer` and `create_layer` | Approved, done in `d221bc62` |
+| 8 | A font from an image | TrueType only | `docs/`, not tried | Later |
+| 9 | A prefab made by an import to change in the open scene too | `docs/prefabs.md` says instances follow a changed prefab, but after a rebuild of the assets the scene keeps the old one until it is opened again: `reload_built_assets()` does not sync the prefabs | Changed `meadow.tmx`, imported again, looked at the open level | |
+| 10 | Nine levels that use two maps | A scene stores every tile of the map's prefab again: 1.7 MB for one *Meadow* | Size of `level_1.scene` | |
+| 11 | A trigger whose object stands at its foot | A Trigger has no *Offset*; a Rigidbody has one | Fields of both components | |
+| 12 | An enemy that starts looking to the other side: *Scale* x -1 with a `Dynamic` Rigidbody | It is turned upside down and hangs below the floor. The body's angle is read from the mirrored transform as 180 degrees (`extract_rotation_radians()` in `src/physics/physics_manager.cpp`) | One sprite with a body and scale -1, played; also the elephant when it turns in its first frame | |
+| 13 | A project folder that can be committed | The `.gitignore` of a new project leaves out `.genie/`, where the editor keeps the saves of the played game | `git status` after playing | |
 
 ## Ideas for the tutorial
 

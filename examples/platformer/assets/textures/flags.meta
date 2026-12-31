@@ -1,0 +1,73 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/3 Objects/Checkpoints/Checkpoint_No_Flag.png",
+      "../../art/craftpix/3 Objects/Checkpoints/Checkpoint_Flag_Out1.png",
+      "../../art/craftpix/3 Objects/Checkpoints/Checkpoint_Flag_Idle1.png",
+      "../../art/craftpix/3 Objects/Checkpoints/Checkpoint_Flag_Out2.png",
+      "../../art/craftpix/3 Objects/Checkpoints/Checkpoint_Flag_Idle2.png",
+      "../../art/craftpix/3 Objects/Checkpoints/Pointer_Idle.png"
+    ],
+    "options": {
+      "frame": [
+        48,
+        48
+      ],
+      "animations": [
+        "pole/still",
+        "checkpoint/unfurl",
+        "checkpoint/wave",
+        "goal/unfurl",
+        "goal/wave",
+        "sign/shine"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        24,
+        48
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "flags"
+    }
+  ],
+  "output_name": "flags",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "pole",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "checkpoint",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "goal",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "sign",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    }
+  ]
+}

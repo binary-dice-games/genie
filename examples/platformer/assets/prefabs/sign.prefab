@@ -1,0 +1,42 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A golden arrow that points the way. Decoration.",
+          "notes": "Scale x by -1 to point to the left.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "shine",
+          "frame_rate": 20.0,
+          "image": "textures/flags.atlas#sign"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/flags.atlas#sign",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Sign",
+      "sibling_order": 12
+    },
+    "node": "#a77af17a"
+  }
+}

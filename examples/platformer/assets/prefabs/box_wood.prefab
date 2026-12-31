@@ -1,0 +1,79 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A wooden box: 1 hit, 1 coin. Hit it from below or land on it.",
+          "tags": "box, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 20.0,
+          "image": "textures/boxes.atlas#wood"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 22.0,
+          "width": 22.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Box",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "coins": 1,
+                            "hits": 1
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/box.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/boxes.atlas#wood",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "BoxWood",
+      "sibling_order": 18,
+      "tags": "box"
+    },
+    "node": "#735c59aa"
+  }
+}

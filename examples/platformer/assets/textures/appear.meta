@@ -1,0 +1,44 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/1 Main Characters/Appearing.png",
+      "../../art/craftpix/1 Main Characters/Desappearing.png"
+    ],
+    "options": {
+      "frame": [
+        96,
+        96
+      ],
+      "animations": [
+        "appear",
+        "vanish"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        48,
+        48
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "appear"
+    }
+  ],
+  "output_name": "appear",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "appear",
+      "pivot_px": [
+        48.0,
+        48.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "shots"
+    }
+  ],
+  "output_name": "shots",
+  "page_size": 64,
+  "filter": "nearest",
+  "padding": 1
+}

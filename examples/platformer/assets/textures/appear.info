@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Sprites imported from Appearing.png, Desappearing.png.",
+  "tags": [
+    "kind:atlas",
+    "imported:sheet"
+  ],
+  "authored_by": "human"
+}

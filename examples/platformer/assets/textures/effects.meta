@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "effects"
+    }
+  ],
+  "output_name": "effects",
+  "page_size": 32,
+  "filter": "nearest",
+  "padding": 2
+}

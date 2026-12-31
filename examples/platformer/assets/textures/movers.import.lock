@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "2995fee96b713505",
+  "inputs": [
+    {"path":"art/craftpix/6 Traps/2.png","hash":"cbb2547267f524f6"},
+    {"path":"art/craftpix/6 Traps/5.png","hash":"eb2c98bdbad3690a"}
+  ],
+  "outputs": [
+    {"path":"textures/movers.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"movers"}],"output_name":"movers","filter":"nearest","padding":2,"pivots":[{"image":"saw","pivot_px":[24.0,24.0]},{"image":"plank","pivot_px":[24.0,24.0]}]}},
+    {"path":"textures/movers/plank_color.png","hash":"97babaeef1e7256a"},
+    {"path":"textures/movers/plank_color_break_01.png","hash":"97babaeef1e7256a"},
+    {"path":"textures/movers/plank_color_break_02.png","hash":"d5c317c42174a9f2"},
+    {"path":"textures/movers/plank_color_break_03.png","hash":"b4d2b9179975f72b"},
+    {"path":"textures/movers/plank_color_break_04.png","hash":"802a01eba1c6ce94"},
+    {"path":"textures/movers/plank_color_break_05.png","hash":"9f8b279ebac03161"},
+    {"path":"textures/movers/plank_color_break_06.png","hash":"840dca7aaca3467"},
+    {"path":"textures/movers/plank_color_break_07.png","hash":"7dd00369a6a312b9"},
+    {"path":"textures/movers/saw_color.png","hash":"af6404b84dbd4342"},
+    {"path":"textures/movers/saw_color_turn_01.png","hash":"af6404b84dbd4342"},
+    {"path":"textures/movers/saw_color_turn_02.png","hash":"51b92b36961181a5"},
+    {"path":"textures/movers/saw_color_turn_03.png","hash":"b5743bd4c46cb99d"},
+    {"path":"textures/movers/saw_color_turn_04.png","hash":"125415d3c11896ca"},
+    {"path":"textures/movers/saw_color_turn_05.png","hash":"5891bb4966c94401"},
+    {"path":"textures/movers/saw_color_turn_06.png","hash":"125415d3c11896ca"},
+    {"path":"textures/movers/saw_color_turn_07.png","hash":"2bf1b014f8311a32"}
+  ]
+}

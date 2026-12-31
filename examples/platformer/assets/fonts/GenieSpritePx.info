@@ -1,0 +1,7 @@
+{
+  "description": "Pixel font, 10 pixels an em: use sizes that are multiples of 10.",
+  "notes": "Copied from the engine's demo project, which made it.",
+  "tags": [
+    "ui"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "description": "Buttons (raised and pressed), white icons, level numbers and panel frames of the interface.",
+  "notes": "The images are copies of files of the CraftPix kit, renamed (docs/ART_GUIDE.md).",
+  "tags": [
+    "ui"
+  ]
+}

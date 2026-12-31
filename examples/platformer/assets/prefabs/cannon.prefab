@@ -1,0 +1,79 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The elephant: stands still and fires at the hero.",
+          "notes": "The position is at the feet.",
+          "tags": "enemy, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 20.0,
+          "image": "textures/enemies.atlas#cannon"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default, Hero",
+          "collision_layer": "Enemy",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 26.0,
+          "offset": [0.0, -13.0],
+          "width": 22.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Cannon",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/cannon.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/enemies.atlas#cannon",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Cannon",
+      "sibling_order": 24,
+      "tags": "enemy"
+    },
+    "node": "#34a6d419"
+  }
+}

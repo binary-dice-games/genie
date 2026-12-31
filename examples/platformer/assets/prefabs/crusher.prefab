@@ -1,0 +1,75 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The red press: slams down when the hero is below. Its top can be stood on.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 20.0,
+          "image": "textures/crusher.atlas#crusher"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 30.0,
+          "offset": [0.0, -6.0],
+          "width": 28.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Crusher",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/crusher.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/crusher.atlas#crusher",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Crusher",
+      "sibling_order": 26
+    },
+    "node": "#0d8a5115"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "sky-factory"
+    }
+  ],
+  "output_name": "sky-factory",
+  "page_size": 64,
+  "filter": "nearest",
+  "padding": 0
+}
