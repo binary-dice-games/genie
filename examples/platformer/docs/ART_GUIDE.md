@@ -37,21 +37,29 @@ Take colors from the kit's own `5 GUI/Palette.png`. Most used:
 ## 4. Tops and sides
 
 The kit is drawn flat: it has only fronts. In perspective the other faces show, so each material
-gets a tile for them. Numbers are column, row in `Tileset.png`.
+gets a tile for them. Sides use tiles of the kit; the **tops are ours**, since an earth or crate
+front lying on the floor looks wrong. Numbers are column, row: fronts and sides in `Tileset.png`,
+tops in `art/own/floors.png`.
 
 | Front | Sides | Top |
 |---|---|---|
-| Cool grass on checked earth (0-2, 0-2) | checked earth without edge (1, 1) | **new:** cool grass from above |
-| Warm grass on striped earth (6-8, 0-2) | striped earth (7, 1) | **new:** warm grass from above |
-| Orange crates (6-10, 8-10) | the crate itself (7, 9) | the crate itself |
-| Grey blocks (0-4, 4-6) | the block itself (1, 5) | the block itself |
-| Stone pillar (6-8, 4-6) | its dark inside (7, 5) | its dark inside |
-| Metal plates (12-15, 0-2) | plate (12, 1) | plate |
-| Green gems (12-15, 4-6) | the small gem (12, 5) | the small gem |
+| Cool grass on checked earth (0-2, 0-2) | checked earth without edge (1, 1) | meadow with white flowers (0-3, 0) |
+| Warm grass on striped earth (6-8, 0-2) | striped earth (7, 1) | meadow with yellow flowers (0-3, 1) |
+| Orange crates (6-10, 8-10) | the crate itself (7, 9) | lid with golden boards (0, 2); plain lid (1, 2) |
+| Grey blocks (0-4, 4-6) | the block itself (1, 5) | block with a square recess (2, 2) |
+| Metal plates (12-15, 0-2) | plate (12, 1) | riveted plate (3, 2) |
+| Stone pillar (6-8, 4-6) | its dark inside (7, 5) | light slabs, in pairs (0-1, 3) |
+| Striped machine (0-2, 8-10) | its dark inside (1, 9) | tread plate (2, 3); with a warning stripe at the edge (3, 3) |
+| Green gems (12-15, 4-6) | the small gem (12, 5) | cut stone (0, 4) |
+| Thin planks: wood, metal, gem (12-14, 8-10) | none, too thin | boards (1, 4), grating (2, 4), small gems (3, 4) |
 
+![Every top above its front](images/01_floor_tiles.png)
+
+- Tops are 16 x 16 and repeat in both directions. Grass has no outline and four variants, one of
+  them without flowers; blocks keep the outline, so that each is counted at once.
+- They are drawn pixel by pixel by `tools/make_art.py`, in the kit's colors, with the light from
+  the upper left and the details of the front: the same flowers, studs, stripes and gold.
 - Sides are one step darker than fronts, so that the edge of a block is read at once.
-- The two new grass tiles are 16 x 16, without outline, repeating in both directions, and are
-  drawn from the kit's flowers and greens by `tools/make_art.py` into `art/own/`.
 
 ## 5. Shape and readability
 
@@ -90,7 +98,7 @@ of 30 to 60 seconds, `.ogg`, quieter than the effects.
 | Asset | Where | Origin and license | Status |
 |---|---|---|---|
 | Characters, enemies, objects, traps, tiles, backgrounds, interface, 4 Tiled maps | `art/craftpix/` | [CraftPix, Free Simple Platformer Game Kit](https://craftpix.net/freebies/free-simple-platformer-game-kit-pixel-art/); its `License.txt` only points to [craftpix.net/file-licenses](https://craftpix.net/file-licenses/) | **license to be read by the user, below** |
-| Tops of grass | `art/own/` | Made for this game | to do |
+| Tops of ground, blocks and planks | `art/own/floors.png` | Made for this game with `tools/make_art.py` | done |
 | Sounds, music | game | Made for this game | to do |
 | GenieSpritePx | game | The engine's demo | there |
 
