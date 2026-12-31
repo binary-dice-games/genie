@@ -25,6 +25,7 @@ const rgba kKnob{0.92f, 0.93f, 0.95f, 1.0f};
 const rgba kText{0.95f, 0.96f, 0.98f, 1.0f};
 const rgba kTrail{0.85f, 0.32f, 0.28f, 1.0f};
 const rgba kDim{0.0f, 0.0f, 0.0f, 0.55f};
+const rgba kTouch{1.0f, 1.0f, 1.0f, 0.35f}; ///< The game shows through.
 
 const key_t kAlignLeft{"Left"}, kAlignCenter{"Center"};
 
@@ -335,6 +336,58 @@ std::shared_ptr<object> make_slider() {
   return root;
 }
 
+std::shared_ptr<object> make_touch_button(const std::string& caption = "A") {
+  auto root = node("Touch Button", 110.0f, 110.0f);
+  mesh(*root, kTouch);
+  interactable(*root, "UiTouchButtonComponent");
+  label(*root, caption, 44.0f);
+  return root;
+}
+
+/// The rect that takes the finger, with the base and the knob in its middle.
+std::shared_ptr<object> make_touch_stick() {
+  auto root = node("Touch Stick", 260.0f, 260.0f);
+  object& base = add(*root, "Base", 200.0f, 200.0f);
+  set_anchors(base, 0.5f, 0.5f, 0.5f, 0.5f);
+  mesh(base, kDim);
+  object& knob = add(base, "Knob", 90.0f, 90.0f);
+  set_anchors(knob, 0.5f, 0.5f, 0.5f, 0.5f);
+  mesh(knob, kTouch);
+  dynamic& s = interactable(*root, "UiTouchStickComponent");
+  s["target"_key] = knob.id();
+  s["base"_key] = base.id();
+  s["knob"_key] = knob.id();
+  return root;
+}
+
+/// Places @p obj with its centre @p x, @p y units from a bottom corner.
+void at_corner(object& obj, bool right, float x, float y) {
+  const auto size = [&](int axis) {
+    const auto lo = rect_of(obj)["offset_min"_key].as<std::vector<float>>();
+    const auto hi = rect_of(obj)["offset_max"_key].as<std::vector<float>>();
+    return hi[axis] - lo[axis];
+  };
+  const float w = size(0) * 0.5f, h = size(1) * 0.5f, cx = right ? -x : x;
+  set_anchors(obj, right ? 1.0f : 0.0f, 1.0f, right ? 1.0f : 0.0f, 1.0f);
+  set_offsets(obj, cx - w, -y - h, cx + w, -y + h);
+}
+
+/// The usual set of a phone game: a stick at the left, two buttons at the
+/// right.
+std::shared_ptr<object> make_touch_controls() {
+  auto root = node("Touch Controls", 0.0f, 0.0f);
+  stretch(*root);
+  add_comp(*root, "UiTouchControlsComponent");
+  at_corner(attach(*root, make_touch_stick()), false, 170.0f, 170.0f);
+  object& a = attach(*root, make_touch_button("A"));
+  a["name"_key] = std::string{"Button A"};
+  at_corner(a, true, 110.0f, 200.0f);
+  object& b = attach(*root, make_touch_button("B"));
+  b["name"_key] = std::string{"Button B"};
+  at_corner(b, true, 240.0f, 110.0f);
+  return root;
+}
+
 std::shared_ptr<object> make_scrollbar() {
   auto root = node("Scrollbar", 16.0f, 200.0f);
   mesh(*root, kTrack);
@@ -485,6 +538,9 @@ const std::vector<std::pair<std::string, recipe>>& recipes() {
       {"Text Input", make_text_input},
       {"Input Prompt", make_input_prompt},
       {"Tooltip", make_tooltip},
+      {"Touch Controls", make_touch_controls},
+      {"Touch Button", [] { return make_touch_button(); }},
+      {"Touch Stick", make_touch_stick},
       {"Modal Dialog", make_modal_dialog},
   };
   return all;

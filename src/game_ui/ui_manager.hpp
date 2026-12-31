@@ -218,6 +218,18 @@ class ui_manager : public bison::dynamic {
   std::optional<rect> text_input_area() const { return text_area_; }
   /// @brief The edited text input's object id (0: none).
   std::uint32_t editing_id() const { return editing_; }
+  // ── Touch controls (DESIGN 6.15) ──────────────────────────────────────
+
+  /**
+   * @brief The game runs (or not: it is being edited, or paused). While it
+   *        does, each `UiTouchControlsComponent` shows and hides its object;
+   *        else they stay as authored. Call before layout().
+   */
+  void set_running(bool running) { running_ = running; }
+  /// @brief The window in the base view's screen units: where the fingers'
+  ///        positions are measured. Without it no touch control takes any.
+  void set_window(const rect& window) { window_ = window; }
+
   /// @brief Clipboard access for Ctrl+C/X/V (may be empty: no clipboard).
   void set_clipboard(std::function<std::string()> get, std::function<void(const std::string&)> set);
   /// @brief Last used device and bindings for input prompts (may be null).
@@ -232,6 +244,9 @@ class ui_manager : public bison::dynamic {
   ///        (camera, zoom, ground perspective) and the pointer in its screen
   ///        units. Empty before the first Game-view frame.
   const std::optional<view_2d>& game_view() const { return view_; }
+  /// @brief What that view shows of the world at the camera's own depth, in
+  ///        units; zero before the first one (`genie.camera.view_size`).
+  vec2 view_size() const;
   /// @brief The pointer in the last Game view's screen units.
   const ui_pointer& game_pointer() const { return pointer_; }
   /// @brief The ground point under screen point @p screen: the exact inverse
@@ -381,6 +396,12 @@ class ui_manager : public bison::dynamic {
   void sync_text_inputs(scene& sc, const view_2d& base);
   void measure_text_inputs(scene& sc, const ui_string_measurer& measure);
   void sync_prompts(scene& sc);
+
+  // Touch controls (ui_manager_touch.cpp).
+  void show_touch_controls(scene& sc);
+  void sync_touch_controls(scene& sc, const view_2d& base, const element_list& back_to_front);
+  bool running_ = false;
+  std::optional<rect> window_;
   void sync_tooltips(scene& sc, const view_2d& base, const ui_pointer& pointer, const element_list& all, float dt);
 
   /// A pointer drag that may become a scroll (DESIGN 5.7).

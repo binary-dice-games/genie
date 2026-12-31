@@ -239,6 +239,9 @@ class input_manager : public bison::dynamic {
    */
   void set_touch_overlay(std::shared_ptr<touch_overlay> overlay);
   const std::shared_ptr<touch_overlay>& get_touch_overlay() const;
+  /// @brief The overlay, made without controls of its own if there is none:
+  ///        for the touch controls of the game's UI.
+  touch_overlay& require_touch_overlay();
 
   /// @brief Whether the game wants its touch controls shown (scripts hide them
   ///        in menus and cutscenes). True at first.

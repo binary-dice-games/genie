@@ -336,9 +336,25 @@ can turn them on without touching a scene.
 - `src/imgui/touch_controls.cpp` draws them over a Game view and calls
   `set_view()`. A frame without that call releases everything, so each reason
   to hide them (paused, captured, open panel, gamepad in use) is in one place.
-- SDL makes the first finger down the mouse. While that finger is on a
-  control, `owns_pointer()` keeps the mouse button and the pointer from the
-  game, including the frame in which it lifts.
+- SDL makes the first finger down the mouse. Once that finger took a control,
+  `owns_pointer()` keeps the mouse button and the pointer from the game up to
+  the frame in which it lifts, even when the control goes away before.
+- Meanwhile the first other finger that goes down beside the controls is the
+  mouse (`pointer()`), until it lifts: `input_manager` writes it to
+  `mouse_left`, `mouse_x` and `mouse_y`, and `read_view_pointer()`
+  (`src/imgui/viewport_input.cpp`) gives it to the game UI and to the pointer
+  events of the world. It is also still a touch, as the first finger is. A
+  finger that SDL makes the mouse in that time is not used, so there is one
+  pointer at a time.
+- The touch controls of the game UI (`spec/44_game_ui/DESIGN.md` section 6.15)
+  use the same fingers and the same path to the actions: every frame
+  `ui_manager` hands over where they are with `set_targets()` and reads back
+  how they are held with `held_target()`. Targets are matched by object id, so
+  they may move while held. Without settings, `require_touch_overlay()` makes
+  an overlay that has no controls of its own.
+- Injected fingers (`injected_step::kind::touch`) join the sampled ones before
+  the overlay takes its own. SDL does not make them the mouse, but they can be
+  the finger that stands in for it.
 
 ## Mouse cursors (`cursor_manager.hpp/.cpp`)
 

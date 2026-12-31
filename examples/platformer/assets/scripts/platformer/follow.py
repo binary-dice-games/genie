@@ -1,6 +1,6 @@
 """The camera: a little ahead of the hero, never outside the level."""
 import genie
-from genie import Behaviour, Param
+from genie import Behaviour, Param, vec2
 import scripts.platformer.level as level
 
 
@@ -9,7 +9,7 @@ class Follow(Behaviour):
     speed: float = Param(5.0, hint='How fast it follows; higher is stiffer')
     low: float = Param(118.0, 'Lowest Height')
     high: float = Param(170.0, 'Highest Height')
-    half_width: float = Param(213.0, hint='Half of what the picture shows of the play row')
+    view: vec2 = Param(vec2(426.7, 240.0), hint='What a 16:9 picture shows, for which the heights are made')
 
     def on_start(self):
         self.jump()
@@ -17,8 +17,11 @@ class Follow(Behaviour):
     def target(self):
         hero = level.hero.object.pose
         x = hero.position.x + self.ahead * hero.scale.x
-        return (genie.clamp(x, self.half_width, level.now.width - self.half_width),
-                genie.clamp(hero.position.z + 20, self.low, self.high))
+        # Other screens show more on one side (genie.project: video.fit).
+        wide, high = genie.camera.view_size or (self.view.x, self.view.y)
+        more = max(0.0, high - self.view.y) / 2
+        return (genie.clamp(x, wide / 2, max(wide / 2, level.now.width - wide / 2)),
+                genie.clamp(hero.position.z + 20, self.low + more, self.high + more))
 
     def jump(self):
         x, z = self.target()

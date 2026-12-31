@@ -72,6 +72,7 @@ frame, and the call returns once the last was drawn:
 | `move`, `mouse_down`, `mouse_up` | `x`, `y`, `button` (`left`, `right`, `middle`) |
 | `click` | `x`, `y`, `button`, `count` (2 is a double click), `hold_ms` |
 | `drag` | `x`, `y`, `to_x`, `to_y`, `button`, `steps` |
+| `touch_down`, `touch_move`, `touch_up` | `finger` (0 to 9, default 0), `x`, `y`: fingers on the touch screen, for touch controls and touch bindings. They are not the pointer: `click` presses the game's menus |
 | `wheel` | `x`, `y`, `dy` (up is positive), `dx` |
 | `key` | `key` (names as in input maps), `modifiers` (`ctrl`, `shift`, `alt`), `hold_ms`, `action` (`press`, `down`, `up`) |
 | `text` | `text`, typed into the focused field |
@@ -81,8 +82,8 @@ frame, and the call returns once the last was drawn:
 
 `x` and `y` are pixels of the image `get_screenshot` returns for the same
 `target` and `max_size`. With target `game` or `scene`, `world` (and
-`to_world`) give a world position instead. Keys still down at the end are
-released unless `keep_held` is true.
+`to_world`) give a world position instead. Keys and fingers still down at the
+end are released unless `keep_held` is true.
 
 `send_action {action: "Player/Jump"}` fires an action of the project's
 input maps (`.inputmap`) in the running game without knowing its controls:

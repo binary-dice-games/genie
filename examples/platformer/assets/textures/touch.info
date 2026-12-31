@@ -1,0 +1,7 @@
+{
+  "description": "Stick, knob and buttons of the controls for touch screens; the game shows through them.",
+  "notes": "Drawn by tools/make_art.py (docs/ART_GUIDE.md section 7).",
+  "tags": [
+    "ui"
+  ]
+}

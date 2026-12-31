@@ -61,7 +61,7 @@ touch screen is simulated the mouse acts as one finger.
 | Key | Default | Meaning |
 |---|---|---|
 | `video.width`, `video.height` | 1280, 720 | The screen the game is made for: window size and picture ratio. |
-| `video.fit` | see below | `"keep"`: the game's ratio, with black bars. `"expand"`: fill the screen; the camera always frames what it does at the game's ratio, and more on the longer axis. |
+| `video.fit` | see below | `"keep"`: the game's ratio, with black bars. `"expand"`: fill the screen; the camera always frames what it does at the game's ratio, and more on the longer axis (scripts ask how much with `genie.camera.view_size`). |
 | `render.fps` | 60 | Frame rate cap. |
 | `render.shadow_quality`, `render.shadow_scale` | `"soft"`, 0.5 | [Shadows](shadows.md): `"off"`, `"hard"`, `"soft"`. |
 | `render.occlusion_quality` | `"soft"` | [Light occlusion](occlusion.md). |
@@ -77,6 +77,11 @@ Without `video.fit` the player-only build (the browser's) keeps the ratio, and
 the full build fills the window.
 
 ## Touch controls
+
+This is the quick way: plain controls from the settings, in every scene. To give them
+your own pictures and place them in the game's interface, use the
+[touch controls of the game UI](game_ui.md#touch-controls); do not use both for the
+same action.
 
 On-screen sticks and buttons that drive [input actions](../spec/12_input/DESIGN.md),
 so a game made for keyboard or gamepad works on a phone without changes:
@@ -117,8 +122,8 @@ Each control:
 - They hide while a UI panel is open, while a gamepad is in use, and after
   `genie.input.show_touch_controls(False)` (menus, cutscenes).
 - They stay inside the screen's safe area (notches).
-- The system turns only the first finger down into the pointer: while it holds
-  a control, a second finger does not click the game's UI.
+- While the first finger holds a control, the next one beside them is the pointer
+  (`mouse_left`, the game's UI, clicks in the world). There is one pointer at a time.
 
 ## In scripts
 

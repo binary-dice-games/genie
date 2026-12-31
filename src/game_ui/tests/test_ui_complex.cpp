@@ -753,7 +753,8 @@ TEST(UiWidgetRecipes, EveryFieldMatchesItsClassAndEveryPathResolves) {
   register_engine_classes();
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
   const std::vector<std::string> path_fields{"target", "label", "checkmark", "group", "page", "fill", "handle",
-      "delayed_fill", "prev_button", "next_button", "template", "vertical_scrollbar", "default_focus"};
+      "delayed_fill", "prev_button", "next_button", "template", "vertical_scrollbar", "default_focus",
+      "base", "knob"};
   ASSERT_GE(ui_widget_recipe_names().size(), 15u);
   for (const std::string& name : ui_widget_recipe_names()) {
     SCOPED_TRACE(name);

@@ -8,6 +8,7 @@
 
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_panel.hpp"
+#include "src/game_ui/ui_touch_controls.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
 
 #include "src/editor/editor_icons.hpp"
@@ -209,6 +210,7 @@ void register_ui_widgets() {
   register_ui_panel();
   register_ui_value_widgets();
   register_ui_complex_widgets();
+  register_ui_touch_controls();
   auto proto = dynamic_ptr{"UiButtonComponent"_rkey, {}};
   add_ui_interactable_fields(*proto);
   proto->addField("click_on"_rkey,

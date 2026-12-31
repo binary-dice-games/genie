@@ -80,7 +80,8 @@ dropdowns); C++ coroutines for engine-side logic.
 
 **Game UI and localization.** Menus, HUDs and dialogs from scene components:
 anchored layout, buttons, sliders, dropdowns, text input, scroll views,
-gamepad navigation, settings bindings, and script handlers for widget events.
+touch buttons and analog sticks, gamepad navigation, settings bindings, and
+script handlers for widget events.
 Text is translated live from `.lang` files; the demo's "Game UI" scene
 shows a full localized menu and HUD. [UI](docs/game_ui.md),
 [localization](docs/localization.md)
@@ -210,7 +211,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
 | [docs/perspective.md](docs/perspective.md) | Ground perspective: the camera setting, Flat/Upright objects, tilemap floors and walls, limits. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
-| [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, panels, widget events, settings bindings, the Rect tool. |
+| [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, touch buttons and sticks, panels, widget events, settings bindings, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
 | [docs/importing.md](docs/importing.md) | Importing assets from other formats: sounds (WAV, MP3, FLAC, Ogg Vorbis), sprite sheets, Tiled `.tmx` maps (top-down and side view) and `.tsx` tilesets, Aseprite sprites and animations, GLB 3D models rendered to sprites and tilesets. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |

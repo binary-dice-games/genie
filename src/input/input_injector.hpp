@@ -53,6 +53,7 @@ struct injected_step {
     action,        ///< Holds @ref name (`"<map>/<action>"`) at @ref action.
     action_clear,  ///< Gives action @ref name back to its bindings.
     gesture,       ///< Reports @ref gesture_value for action @ref name, once.
+    touch,         ///< Finger @ref ms (0..9) at (@ref x, @ref y), fractions of the window; @ref down false lifts it.
     release_all    ///< Lets go of everything held.
   };
   kind what = kind::wait;
@@ -60,7 +61,7 @@ struct injected_step {
   bool down = false;
   float x = 0.0f;
   float y = 0.0f;
-  int ms = 0;
+  int ms = 0;                     ///< Milliseconds, or the number of a finger.
   injected_action action;
   injected_gesture gesture_value;
 };
@@ -68,6 +69,7 @@ struct injected_step {
 /// @brief What the injector holds down right now.
 struct injected_state {
   std::optional<std::array<float, 2>> mouse;      ///< Fractions of the window.
+  std::map<int, std::array<float, 2>> fingers;    ///< On the touch screen, by number: fractions of the window.
   std::map<std::string, float> controls;          ///< Input-map control name -> value (1 for keys and buttons).
   std::map<std::string, injected_action> actions; ///< `"<map>/<action>"` -> value.
   std::map<std::string, injected_gesture> gestures; ///< This frame's, by action.

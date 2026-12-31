@@ -24,6 +24,8 @@ using step_kind = injected_step::kind;
 constexpr int kMaxWaitMs = 30000; ///< Of one call, all its waits together.
 constexpr size_t kMaxSteps = 4096;
 constexpr auto kFrameTimeout = std::chrono::seconds{10};
+/// `held` names a finger on the touch screen with this and its number.
+const std::string kFinger = "finger_";
 
 /// @brief A parsed call: steps whose pointer positions are still those the
 ///        agent gave, because only a drawn frame tells where a view is.
@@ -75,6 +77,19 @@ struct input_plan {
     std::erase(held, name);
     if (value != 0.0f)
       held.push_back(name);
+  }
+
+  /// Puts finger @p finger on the touch screen, or lifts it (@p down false).
+  /// @return The step, whose position the caller sets.
+  injected_step& touch(int finger, bool down) {
+    const std::string name = kFinger + std::to_string(finger);
+    injected_step& s = add(step_kind::touch, name);
+    s.ms = finger;
+    s.down = down;
+    std::erase(held, name);
+    if (down)
+      held.push_back(name);
+    return s;
   }
 };
 
@@ -243,6 +258,25 @@ void add_gamepad(input_plan& plan, const json& e) {
   plan.set(step_kind::control, control, 0.0f);
 }
 
+/// A finger on the touch screen: `{type: touch_down | touch_move | touch_up, finger?, x, y | world}`.
+void add_touch(input_plan& plan, const json& e, const std::string& type) {
+  const int64_t finger = e.value("finger", int64_t{0});
+  if (finger < 0 || finger > 9)
+    throw tool_error("out_of_range", "'finger' must be between 0 and 9");
+  if (type == "touch_up") {
+    plan.touch(static_cast<int>(finger), false);
+    return;
+  }
+  if (!move_to(plan, e))
+    throw tool_error("invalid_argument", "a " + type + " needs a position");
+  const input_plan::entry at = plan.steps.back();
+  plan.steps.pop_back();
+  injected_step& s = plan.touch(static_cast<int>(finger), true);
+  s.x = at.step.x;
+  s.y = at.step.y;
+  plan.steps.back().world = at.world;
+}
+
 void add_event(tool_context& tc, input_plan& plan, const json& e) {
   if (!e.is_object())
     throw tool_error("invalid_argument", "an event must be an object with a 'type'");
@@ -283,6 +317,8 @@ void add_event(tool_context& tc, input_plan& plan, const json& e) {
       plan.move(std::lerp(from.step.x, to.step.x, t), std::lerp(from.step.y, to.step.y, t), from.world);
     }
     plan.set(step_kind::mouse_button, button, 0.0f);
+  } else if (type == "touch_down" || type == "touch_move" || type == "touch_up") {
+    add_touch(plan, e, type);
   } else if (type == "wheel") {
     move_to(plan, e);
     injected_step& s = plan.add(step_kind::wheel);
@@ -306,7 +342,8 @@ void add_event(tool_context& tc, input_plan& plan, const json& e) {
     plan.held.clear();
   } else {
     throw tool_error("invalid_argument", "unknown event type \"" + type + "\"",
-        "move, click, mouse_down, mouse_up, drag, wheel, key, text, gamepad, action, wait or release_all");
+        "move, click, mouse_down, mouse_up, drag, touch_down, touch_move, touch_up, wheel, key, "
+        "text, gamepad, action, wait or release_all");
   }
 }
 
@@ -332,7 +369,7 @@ void place_pointer(input_plan& plan, const screen_capture_hooks& hooks) {
   // The image get_screenshot gives for the same target and max_size.
   const float scale = std::min(1.0f, static_cast<float>(plan.max_size) / std::max(w, h));
   for (auto& [step, world] : plan.steps) {
-    if (step.what != step_kind::mouse_move)
+    if (step.what != step_kind::mouse_move && !(step.what == step_kind::touch && step.down))
       continue;
     float fx = 0.0f, fy = 0.0f; // of the view
     if (world) {
@@ -377,6 +414,8 @@ json play(input_plan plan, const std::shared_ptr<input_injector>& injector, cons
     held.push_back(name);
   for (const auto& [name, value] : state.actions)
     held.push_back(name);
+  for (const auto& [finger, at] : state.fingers)
+    held.push_back(kFinger + std::to_string(finger));
   return {{"frames", count}, {"held", std::move(held)}};
 }
 
@@ -414,11 +453,16 @@ json send_input(tool_context& tc, const json& a) {
   }
   if (!a.value("keep_held", false)) {
     const auto held = plan.held;
-    for (const auto& name : held)
+    for (const auto& name : held) {
+      if (name.rfind(kFinger, 0) == 0) {
+        plan.touch(std::stoi(name.substr(kFinger.size())), false);
+        continue;
+      }
       plan.set(name.rfind("mouse_", 0) == 0 ? step_kind::mouse_button
               : is_injectable_key(name)     ? step_kind::key
                                             : step_kind::control,
           name, 0.0f);
+    }
   }
   return run(tc, std::move(plan));
 }
@@ -474,11 +518,13 @@ void register_input_tools(tool_registry& reg) {
     tool_def d;
     d.name = "send_input";
     d.description =
-        "Use the window like a person: mouse, keyboard, text and gamepad, for the editor's panels or the running "
+        "Use the window like a person: mouse, keyboard, text, gamepad and touch, for the editor's panels or the running "
         "game. Events play in order, one step a frame, and the call returns when the last was drawn. Positions (x, y) "
         "are pixels of the image get_screenshot returns for the same target and max_size; with target game or scene "
         "an event may give world [x, y] instead. Events: {type: move, x, y}; {type: click, x, y, button?, count?}; "
         "{type: drag, x, y, to_x, to_y (or world, to_world), button?, steps?}; {type: mouse_down | mouse_up}; "
+        "{type: touch_down | touch_move, finger?: 0-9, x, y} and {type: touch_up, finger?} for the game's touch controls "
+        "and touch bindings, several fingers at once; they do not move the pointer, so click presses the game's menus; "
         "{type: wheel, x, y, dy, dx?}, dy > 0 scrolls up; {type: key, key, modifiers?: [ctrl, shift, alt], hold_ms?, "
         "action?: press | down | up}; {type: text, text} types into the focused field; {type: gamepad, control, "
         "value?, hold_ms?, hold?}; {type: action, ...as send_action}; {type: wait, ms}; {type: release_all}. Keys "

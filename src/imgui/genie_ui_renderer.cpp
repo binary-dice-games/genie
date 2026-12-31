@@ -410,6 +410,7 @@ void layout_game_ui(viewport_frame& f) {
         return measure_ui_string(f.gpu, f.s, *am, l10n, text, str, measure_zoom);
       };
     }
+    gs.ui_manager->set_running(gs.simulation_now() == context::simulation_state::running);
     gs.ui_manager->layout(f.sc, ui_view, measure, measure_string);
   }
 }

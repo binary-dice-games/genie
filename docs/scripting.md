@@ -336,7 +336,10 @@ positional arguments use the keys `"0"`, `"1"`, ...
 ## Scene grid and planes
 
 `genie.camera.direction` and `genie.camera.pitch` (`"Top"`, `"Side"` or `"Isometric"`) say how
-the Game view looks. In a scene with a `Vertical` physics plane, velocities,
+the Game view looks. `genie.camera.view_size` is how much of the world it shows,
+`(width, height)` in units at the camera's own depth, or `None` before its first frame. With
+[`video.fit`](platforms.md) `"expand"` that depends on the player's screen, so a camera
+that must not leave the level stops half of it before the ends. In a scene with a `Vertical` physics plane, velocities,
 impulses and `find_path` points are `(x, -height)`; `position.z` is the
 height in world units and `position.y` the depth row
 ([tilemaps.md](tilemaps.md#side-view-platformers)).

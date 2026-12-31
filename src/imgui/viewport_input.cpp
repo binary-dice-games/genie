@@ -112,6 +112,21 @@ void update_sdl_text_input(bool active, const std::optional<rect>& area) {
   }
 }
 
+view_pointer read_view_pointer(const context& gs) {
+  const auto overlay = gs.input_manager ? gs.input_manager->get_touch_overlay() : nullptr;
+  if (const auto& finger = overlay ? overlay->pointer() : std::nullopt) {
+    const vec2 at = finger->at + to_vec(ImGui::GetMainViewport()->Pos);
+    const rect view{to_vec(ImGui::GetItemRectMin()), to_vec(ImGui::GetItemRectMax())};
+    return {at, view.contains(at), finger->down, finger->pressed, true};
+  }
+  view_pointer mouse{to_vec(ImGui::GetMousePos()), ImGui::IsItemHovered(), ImGui::IsMouseDown(ImGuiMouseButton_Left),
+      ImGui::IsMouseClicked(ImGuiMouseButton_Left), false};
+  // A finger on a touch control moves the mouse too: not over the game.
+  if (overlay && overlay->owns_pointer())
+    mouse.inside = mouse.down = mouse.clicked = false;
+  return mouse;
+}
+
 bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
   if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running ||
@@ -122,16 +137,12 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
     }
     return false;
   }
+  const view_pointer from = read_view_pointer(gs);
   ui_pointer pointer;
-  pointer.inside = ImGui::IsItemHovered();
-  pointer.screen = to_vec(ImGui::GetMousePos());
-  pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-  // A finger on a touch control moves the mouse too: not over the game.
-  const auto overlay = gs.input_manager ? gs.input_manager->get_touch_overlay() : nullptr;
-  const bool on_controls = overlay && overlay->owns_pointer();
-  if (on_controls)
-    pointer.inside = pointer.down = false;
-  if (pointer.inside)
+  pointer.inside = from.inside;
+  pointer.screen = from.screen;
+  pointer.down = from.down;
+  if (from.inside && !from.finger)
     pointer.wheel = {ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel};
   // Gamepad/keyboard navigation from the "UI" action map (DESIGN 5.6).
   const ui_nav_input nav = gs.input_manager ? read_ui_nav_input(*gs.input_manager) : ui_nav_input{};
@@ -144,13 +155,15 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
         },
         [](const std::string& text) { ImGui::SetClipboardText(text.c_str()); });
   const ui_text_entry text = editing ? read_text_entry() : ui_text_entry{};
+  const ImGuiViewport* window = ImGui::GetMainViewport();
+  gs.ui_manager->set_window({to_vec(window->Pos), to_vec(window->Pos) + to_vec(window->Size)});
   const bool consumed = gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav, text);
   // Typing in a field must not drive gameplay actions (DESIGN 6.10).
   const bool now_editing = gs.ui_manager->wants_text_input();
   if (gs.input_manager)
     gs.input_manager->set_text_input_active(now_editing);
   update_sdl_text_input(now_editing, gs.ui_manager->text_input_area());
-  return consumed || on_controls;
+  return consumed;
 }
 
 } // namespace bdg::genie::viewport

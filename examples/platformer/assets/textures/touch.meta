@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "touch"
+    }
+  ],
+  "output_name": "touch",
+  "page_size": 256,
+  "filter": "nearest",
+  "padding": 2
+}

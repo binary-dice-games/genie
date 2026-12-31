@@ -32,6 +32,7 @@ How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
   tiles in view), *Perspective* 0.4, *Horizon* 3, *Level Cull* `All` for the rows in front.
   Its y is 16, the front face of the play row, which is then drawn exactly 1:1.
 - `"physics": {"step_rate": 240, "units_per_meter": 16, "layers": ["Hero", "Enemy"]}`; the scene's *Gravity* is 600.
+- `"platforms"`: a phone fills its screen (`video.fit` `expand`), and a touch screen has no cursor.
 - `"input_maps": ["input/platformer.inputmap"]`, `"folders": ["../shared"]`, one startup package.
 
 | Movement | Tiles | Units |
@@ -126,7 +127,7 @@ Positions are the feet. Bodies are `Box`, *Fixed Rotation*, friction 0.
 | `progress.py` | no behaviour | Best result of each level, in `genie.storage`; the number of the level played | |
 | `level.py` | `Level` | Lives, coins, stars, checkpoint; done and game over. The only one that changes them | publishes |
 | `hero.py` | `Hero` | Section 4 of the GDD: run, jump, stomp, hurt | `Level` |
-| `follow.py` | `Follow` | The camera: ahead of the hero, inside the level | |
+| `follow.py` | `Follow` | The camera: ahead of the hero, inside the level on a screen of any shape (`genie.camera.view_size`) | |
 | `enemy.py` | `Enemy` | What all enemies share: walk, turn at walls and edges, be stomped | |
 | `walker.py`, `hopper.py`, ... | one each | What is special | `Enemy` |
 | `pickup.py`, `goal.py`, `checkpoint.py`, `spring.py`, `spikes.py`, `saw.py`, `coil.py`, `crumbling.py`, `box.py` | one each | One object each | `Level` |
@@ -148,6 +149,9 @@ It is decided in one place, `Hero.on_contact`.
 
 - Actions: `Move` (axis1d), `Jump`, `Pause` (buttons), for keyboard and gamepad. Menus use the
   engine's `ui_navigate`, `ui_submit`, `ui_cancel`.
+- Touch screens: `TouchControls` in the prefab `level_ui`, a *UI Touch Controls* that the engine shows and
+  hides. `MoveStick` drives `Move` and `JumpButton` `Jump`, so no script knows of them. The pause is the
+  HUD's own button, which works while other fingers hold those two.
 - Interface: a canvas of 640 x 360, so that the kit's 17-pixel buttons appear at a whole scale;
   panels and buttons are `Sliced` with 5-pixel borders; buttons use the kit's raised image for
   *Normal* and its flat one for *Pressed*.
@@ -202,7 +206,7 @@ How each was found is in [NOTES](NOTES.md).
 ## 10. Testing
 
 - **With real input:** `tests/play.py` over MCP, run by ctest: the menu to all nine levels, jump heights
-  against section 2, running, coins, pause, and the marks of a saved result. Still to write: a stomp and a side
-  hit for each enemy, each trap, a level from start to flag.
+  against section 2, running, coins, pause, the marks of a saved result, two fingers on the touch
+  controls, and the camera on a wide screen. Still to write: a stomp and a side hit for each enemy, each trap, a level from start to flag.
 - **By eye:** screenshots of both levels on both renderers.
 - **By hand:** feel, difficulty, sound, by the user.

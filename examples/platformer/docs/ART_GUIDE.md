@@ -86,6 +86,9 @@ tops in `art/own/floors.png`.
 - Buttons: green for the main choice, blue for level numbers, grey for back, red for quit.
 - Icons 17 x 17, white: coin 4, star 5, lock 6, lives 8, retry 14, pause 15, sound 17 and 18,
   cup 22, check 23, settings 28.
+- Touch controls, drawn by `tools/make_art.py`: round, a white ring between two dark ones so that they show
+  on any background, and see-through inside. The held button is blue. One pixel of the art is two of the window, as
+  for the rest of the interface.
 - Font: genie's *GenieSpritePx*, in multiples of 10 pixels. The kit's letters are only a picture.
 
 ## 8. Audio
@@ -100,6 +103,7 @@ of 30 to 60 seconds, `.ogg`, quieter than the effects.
 | Characters, enemies, objects, traps, tiles, backgrounds, interface, 4 Tiled maps | `art/craftpix/` | [CraftPix, Free Simple Platformer Game Kit](https://craftpix.net/freebies/free-simple-platformer-game-kit-pixel-art/); its `License.txt` only points to [craftpix.net/file-licenses](https://craftpix.net/file-licenses/) | license confirmed, below |
 | Tops of ground, blocks and planks | `art/own/floors.png` | Made for this game with `tools/make_art.py` | done |
 | Sounds, music | `assets/audio` | Made for this game with `tools/make_audio.py` | done |
+| Controls for touch screens | `assets/textures/touch` | Made for this game with `tools/make_art.py` | done |
 | Dot of the particles | `assets/textures/effects` | Made for this game with `tools/make_art.py` | done |
 | GenieSpritePx | game | The engine's demo | there |
 

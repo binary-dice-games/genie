@@ -44,6 +44,9 @@ namespace {
 // (Axis1D) or the resolved vector's squared length delta (Axis2D).
 constexpr float kAxisChangeEpsilon = 1e-3f;
 
+/// Added to the number of an injected finger, so that it is no real one's id.
+constexpr uint64_t kInjectedFinger = uint64_t{1} << 62;
+
 const std::unordered_map<std::string, SDL_Scancode>& keyboard_scancode_table() {
   static const std::unordered_map<std::string, SDL_Scancode> table = {
       {"a", SDL_SCANCODE_A}, {"b", SDL_SCANCODE_B}, {"c", SDL_SCANCODE_C}, {"d", SDL_SCANCODE_D},
@@ -280,7 +283,7 @@ struct input_manager::impl {
   bool touch_controls_visible = true;
 
   /// The overlay takes its fingers out of @p touches, and the mouse button
-  /// SDL presses for one of them.
+  /// SDL presses for one of them; the next finger is then the mouse.
   void take_overlay_touches(std::vector<touch_point>& touches) {
     if (!overlay)
       return;
@@ -289,6 +292,11 @@ struct input_manager::impl {
       last_device = input_device::touch;
     if (overlay->owns_pointer())
       digital[key_t{"mouse_left"}] = false;
+    if (const auto& finger = overlay->pointer()) { // another one is the mouse
+      digital[key_t{"mouse_left"}] = finger->down;
+      analog[key_t{"mouse_x"}] = finger->at.x;
+      analog[key_t{"mouse_y"}] = finger->at.y;
+    }
   }
 
   /// Adds what the on-screen controls hold to what the bindings resolved to.
@@ -421,6 +429,10 @@ struct input_manager::impl {
       sample_touch_from_sdl(touches);
       sample_accelerometer_from_sdl();
     }
+
+    if (injector)
+      for (const auto& [finger, at] : injector->state().fingers)
+        touches.push_back(touch_point{kInjectedFinger + static_cast<uint64_t>(finger), at[0], at[1]});
 
     take_overlay_touches(touches);
     apply_touch_points(touches);
@@ -919,6 +931,12 @@ void input_manager::set_touch_overlay(std::shared_ptr<touch_overlay> overlay) {
 
 const std::shared_ptr<touch_overlay>& input_manager::get_touch_overlay() const {
   return impl_->overlay;
+}
+
+touch_overlay& input_manager::require_touch_overlay() {
+  if (!impl_->overlay)
+    impl_->overlay = std::make_shared<touch_overlay>(dynamic{});
+  return *impl_->overlay;
 }
 
 void input_manager::set_touch_controls_visible(bool visible) {

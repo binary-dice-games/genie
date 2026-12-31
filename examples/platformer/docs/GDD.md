@@ -29,12 +29,15 @@ shows what was collected, which invites another try for the missing stars.
 
 ## 3. Controls
 
-| Action | Keyboard | Gamepad |
-|---|---|---|
-| Run | A / D, Left / Right | Left stick, D-pad |
-| Jump; hold for a higher one | Space, W, Up | South button |
-| Pause | Escape, P | Start |
-| Menus | Mouse, or arrows and Enter | D-pad, South, East to go back |
+| Action | Keyboard | Gamepad | Touch screen |
+|---|---|---|---|
+| Run | A / D, Left / Right | Left stick, D-pad | Stick at the lower left; it comes to where the finger goes down |
+| Jump; hold for a higher one | Space, W, Up | South button | Round button at the lower right |
+| Pause | Escape, P | Start | Pause button |
+| Menus | Mouse, or arrows and Enter | D-pad, South, East to go back | Tap |
+
+The stick and the jump button show only on a touch screen, and not while a menu is open or a
+gamepad is in use.
 
 ## 4. Mechanics
 
@@ -145,7 +148,7 @@ All are prefabs, configured in the Inspector, and work wherever they are placed.
 - **Behind the menu** a piece of the Meadow drifts by, in perspective.
 - **Level selection:** nine numbered buttons with the stars reached and a check mark
   on finished levels.
-- **HUD:** coins, the three stars, lives. Nothing else.
+- **HUD:** coins, the three stars, lives. Nothing else, but for the controls on touch screens.
 - **Pause:** Resume, Restart, Settings, Main Menu; the game stands still.
 - **Level done:** the cup, coins and stars collected, Next Level, Retry, Main Menu.
 - **Game over:** Retry, Main Menu.

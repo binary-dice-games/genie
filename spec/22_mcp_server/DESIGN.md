@@ -183,7 +183,7 @@ Read-only (annotation `readOnlyHint`):
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
 | `get_screenshot` | `target?` (`editor`/`scene`/`game`), `max_size?`, `delay_ms?` | PNG of the window or of one view, with the world rectangle a view shows (section 5.3a) |
-| `send_input` | `events`, `target?`, `max_size?`, `keep_held?` | Mouse, keyboard, text, gamepad and action events played into the window (section 5.3c) |
+| `send_input` | `events`, `target?`, `max_size?`, `keep_held?` | Mouse, keyboard, text, gamepad, touch and action events played into the window (section 5.3c) |
 | `send_action` | `action`, `pressed?`/`value?`/`x?`,`y?`/gesture fields, `hold_ms?`, `hold?`, `release?` | Fires an input action of the running game |
 | `list_input_actions` | — | Loaded actions, their kind, controls, map state and value |
 
@@ -272,7 +272,7 @@ All are edit tools (one undo step, refused in play mode).
 
 ### 5.3c Input
 
-- `send_input` plays mouse, keyboard, text and gamepad events into the window,
+- `send_input` plays mouse, keyboard, text, gamepad and touch events into the window,
   so an agent uses the editor or the running game like a person; `send_action`
   sets an input action of the project's `.inputmap` files whatever its
   bindings; `list_input_actions` shows the loaded ones. How input is injected:

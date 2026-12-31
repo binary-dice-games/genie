@@ -257,6 +257,17 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 void publish_pointer_events(deferred_capable_renderer& gpu, const wish::ui_element& node, const wish::context& s,
     const view_2d& base, scene& sc, bool ui_consumed = false);
 
+/// @brief The pointer over the Game view, whose image must be the last ImGui
+///        item: the mouse, or on a touch screen a finger beside the controls.
+struct view_pointer {
+  vec2 screen{};         ///< In ImGui coordinates.
+  bool inside = false;   ///< Over the view and not on a touch control.
+  bool down = false;     ///< The left button.
+  bool clicked = false;  ///< It went down this frame.
+  bool finger = false;   ///< It is not ImGui's mouse (`touch_overlay::pointer()`).
+};
+view_pointer read_view_pointer(const context& gs);
+
 /// @brief Routes the Game view's pointer to the game UI (spec/44_game_ui
 ///        section 6.1) while the simulation runs.
 /// @return True when the UI consumed the pointer this frame, so world
