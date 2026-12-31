@@ -10,7 +10,7 @@ Releases are made by GitHub Actions from a version tag.
 |---|---|
 | `genie-X.Y.Z-linux-x86_64.tar.gz` | The engine for Linux x86-64 (glibc 2.39+, e.g. Ubuntu 24.04) |
 | `genie-X.Y.Z-windows-x86_64.zip` | The engine for Windows 10/11 x86-64 (MSVC runtime included) |
-| `genie-X.Y.Z-web.zip` | The browser player's site, published on GitHub Pages |
+| `genie-X.Y.Z-web.zip` | The browser player with the demo, published on GitHub Pages under `/vX.Y.Z/` |
 | `SHA256SUMS` | Checksums of the above |
 
 An engine archive unpacks to one folder; keep its files together, the
@@ -77,22 +77,41 @@ everything else works with the release.
 ## The engine in the browser
 
 `genie-X.Y.Z-web.zip` is the WebAssembly player ([building.md](building.md#webassembly-browser-build))
-with the demo. `.github/workflows/pages.yml` publishes every release's
-player on GitHub Pages: the latest at the site's root, each version under
-`/vX.Y.Z/`. A game plays there from the address of its data file:
+with the demo. `.github/workflows/pages.yml` publishes on GitHub Pages:
+
+- at the site's root (<https://binary-dice-games.github.io/genie/>), a page
+  that lists every game of [examples/](../examples/README.md), playable,
+  built from `main` on each push;
+- under `/vX.Y.Z/`, the player of each published release.
+
+A new `examples/<game>/` with a `genie.project` appears there by itself: its
+name and description come from the manifest, its picture from the browser test
+(`tests/wasm/games_test.cjs`) that must pass before the site is deployed. To
+build the site locally, after a native and a `wasm-release` build:
+
+```sh
+python3 tools/wasm/build_site.py games --genie build/app/genie -o build/games
+python3 tools/wasm/build_site.py site --player build-wasm-release/app --games build/games -o build/site
+node tests/wasm/games_test.cjs build/site --screenshots
+python3 tools/wasm/serve.py build/site --port 8000
+```
+
+Playing over the network does not work in a browser, which has no UDP sockets.
+
+Any other game plays from the address of its data file:
 
 ```sh
 genie --project=my_game --build
 python3 tools/pack_project.py my_game/build -o mygame.data
 # upload mygame.data, then open
-#   https://<owner>.github.io/genie/?package=https://my.site/games/mygame.data
+#   https://<owner>.github.io/genie/vX.Y.Z/?package=https://my.site/games/mygame.data
 ```
 
 - `package` is a path on the player's site or an `http(s)` URL. A file on
   another site must be served with CORS (`Access-Control-Allow-Origin: *`
   or the player's origin); GitHub Pages and most object stores do this for
   public files. The player and the data file must come from the same engine
-  version: link to `/vX.Y.Z/` to keep a game working after newer releases.
+  version: link to the `/vX.Y.Z/` you packed with, since the root follows `main`.
 - With `pack_project.py --on-demand`, upload `mygame.packages/` beside the
   data file; the player downloads levels from there as they load.
 - The other query parameters are command-line flags
@@ -121,7 +140,7 @@ To try a player locally: unzip `genie-X.Y.Z-web.zip` and run
 3. When the `release` run is green, open the draft release it made (linked
    from the run's summary), check its notes (generated from the merged pull
    requests) and files, and click **Publish release**. That starts the
-   `pages` workflow, which deploys the browser player. To drop a bad
+   `pages` workflow, which adds its browser player. To drop a bad
    draft, delete it and its tag.
 
 A tag that is not `v` plus the `CMakeLists.txt` version fails at once. A tag
@@ -139,16 +158,11 @@ is published. `pages` can also be run by hand to redeploy.
 
 ### One-time setup
 
-- **Submodules.** `extern/wish` (and its `extern/bison`) are private: add a
-  secret `GENIE_SUBMODULES_TOKEN`, a fine-grained token with Contents read
-  access to those repositories. Without it checkout uses the run's own
-  token, which reads only this repository.
-- **Pages.** Settings > Pages > Source: **GitHub Actions**. Pages on a
-  private repository needs a paid plan, and the site is public unless the
-  plan supports private Pages.
-- **Downloads.** Release files of a private repository can only be
-  downloaded by people with access to it; make the repository public (or
-  copy the files to a public one) to let anyone download the engine.
+- **Pages.** Settings > Pages > Source: **GitHub Actions**.
+- **Submodules.** `extern/wish` and its `extern/bison` are public, so no
+  secret is needed. If they become private again, add
+  `GENIE_SUBMODULES_TOKEN`, a fine-grained token with Contents read access to
+  them (`release.yml` uses it; `pages.yml` would need it too).
 
 ### Building a release archive locally
 

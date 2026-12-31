@@ -580,14 +580,14 @@ void script_vm::begin_frame() {
 }
 
 double script_vm::frame_budget_remaining_ms() const {
-  return static_cast<double>(limits_.frame_ms) - frame_used_ms_;
+  return static_cast<double>(limits_.frame_ms) * limits_.overrun - frame_used_ms_;
 }
 
 double script_vm::callback_remaining_ms() const {
   const std::int64_t deadline = g_deadline_ns[index_].load();
   if (deadline == 0)
     return 0.0;
-  return std::max(0.0, static_cast<double>(deadline - steady_ns()) / 1e6);
+  return std::max(0.0, static_cast<double>(deadline - overrun_ns_ - steady_ns()) / 1e6);
 }
 
 std::vector<std::string> script_vm::builtin_names() {
@@ -714,11 +714,16 @@ script_vm::entry::entry(script_vm& vm, budget b) : vm_(vm), budget_(b) {
   genie_pk_alloc_set_vm(vm_.index_);
   outermost_ = vm_.depth_++ == 0;
   if (outermost_) {
-    double budget_ms = budget_ == budget::load
-        ? vm_.limits_.load_ms
-        : std::min<double>(
-              vm_.limits_.callback_ms,
-              std::max(0.0, vm_.frame_budget_remaining_ms()));
+    const script_limits& limits = vm_.limits_;
+    // What the script is told it has, and when it is stopped.
+    double told_ms = limits.load_ms;
+    double budget_ms = told_ms * limits.overrun;
+    if (budget_ != budget::load) {
+      told_ms = std::min<double>(limits.callback_ms, std::max(0.0, limits.frame_ms - vm_.frame_used_ms_));
+      budget_ms = std::min<double>(
+          static_cast<double>(limits.callback_ms) * limits.overrun, std::max(0.0, vm_.frame_budget_remaining_ms()));
+    }
+    vm_.overrun_ns_ = static_cast<std::int64_t>((budget_ms - told_ms) * 1e6);
     vm_.entry_start_ns_ = steady_ns();
     genie_pk_clock_reset();
     g_timed_out[vm_.index_] = false;

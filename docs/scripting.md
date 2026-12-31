@@ -277,7 +277,9 @@ they can only reach what genie hands them:
   `frame_ms` (50) for all scripts per frame, `load_ms` (1000) to load one
   script with its imports, `heap_mb` (64) per session,
   `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
-  (1024). A script that raises, runs out of time (an endless loop) or out
+  (1024). `overrun` (1; 10 in the browser, where scripts run slower) is how many
+  times over the three time limits a script may run before it is stopped;
+  `genie.time.left` does not count it. A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
   the Inspector; other scripts keep running. The time the engine takes to
   open a network session (`genie.multiplayer.host`/`connect`) or to start

@@ -1,68 +1,184 @@
 # MIT License © 2026 Binary Dice Games
 #
-# Publishes the browser player of every published release to GitHub Pages
+# Publishes the browser player with playable games on GitHub Pages
 # (docs/releases.md, "The engine in the browser"):
 #
-#   https://<owner>.github.io/genie/                       latest release
-#   https://<owner>.github.io/genie/v0.2.0/                that release
+#   https://<owner>.github.io/genie/                       the games of main
 #   https://<owner>.github.io/genie/?package=<data URL>    plays a game
+#   https://<owner>.github.io/genie/v0.2.0/                that release's player
 #
-# Runs when a release is published (release.yml leaves drafts; publishing
-# one by hand starts this) and by hand. It builds nothing: each release's
-# genie-X.Y.Z-web.zip is the site of that version, so a game packed for an
-# older engine keeps a player of its version. Prereleases are left out.
+# Every push to main builds the wasm player and packs every project of
+# examples/ (tools/wasm/build_site.py), opens each in a browser
+# (tests/wasm/games_test.cjs) and deploys. Player and games come from the same
+# commit, so they always match. Each published release adds its
+# genie-X.Y.Z-web.zip under /vX.Y.Z/, so a game packed for an older engine
+# keeps a player of its version; prereleases are left out.
 # One-time setup: Settings > Pages > Source: GitHub Actions.
 
 name: pages
 
 on:
+  push:
+    branches: [main]
+    paths-ignore: ['spec/**', 'docs/**', '*.md', 'examples/downloads/**']
   release:
     types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# A release run only starts a run on main, which must not cancel it.
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'release' && github.run_id || github.ref }}
   cancel-in-progress: true
 
+env:
+  EMSDK_VERSION: 7.0.1 # as release.yml
+
 jobs:
-  deploy:
+  # A release runs on its tag, which may not deploy to the github-pages
+  # environment (main only) and is not what the site's root shows.
+  release:
+    if: github.event_name == 'release'
     runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Deploy from main, with the new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+  games:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache glslc \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libasound2-dev
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: pages-native-${{ github.sha }}
+          restore-keys: pages-native-
+      - name: Build the engine
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGENIE_BUILD_TESTS=OFF -DGENIE_ENABLE_PCH=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build --target genie
+          ccache --show-stats
+      - name: Build and pack the games
+        env:
+          SDL_VIDEODRIVER: offscreen
+          SDL_AUDIODRIVER: dummy
+        run: python3 tools/wasm/build_site.py games --genie build/app/genie -o games
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: games
+          path: games/
+          if-no-files-found: error
+
+  player:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      EM_COMPILER_WRAPPER: ccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Ninja, ccache and Emscripten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: pages-wasm-${{ env.EMSDK_VERSION }}-${{ github.sha }}
+          restore-keys: pages-wasm-${{ env.EMSDK_VERSION }}-
+      - name: Build the player
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          cmake --preset wasm-release -DGENIE_ENABLE_PCH=OFF
+          cmake --build build-wasm-release --target genie
+          ccache --show-stats
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: player
+          path: |
+            build-wasm-release/app/genie.html
+            build-wasm-release/app/genie.js
+            build-wasm-release/app/genie.wasm
+            build-wasm-release/app/coi-serviceworker.js
+          if-no-files-found: error
+
+  deploy:
+    needs: [games, player]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: The site from the releases' web players
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: parts
+      - name: Assemble the site
+        run: python3 tools/wasm/build_site.py site --player parts/player --games parts/games -o site
+      - name: Open every game in a browser
+        run: |
+          npm install --no-save --prefix "$GITHUB_WORKSPACE" playwright@1.56
+          npx --prefix "$GITHUB_WORKSPACE" playwright install --with-deps chromium
+          node tests/wasm/games_test.cjs site --screenshots
+      - name: Add the released players
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p site
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --exclude-drafts --exclude-pre-releases \
-            --json tagName,isLatest --jq '.[] | "\(.tagName) \(.isLatest)"' > releases.txt
-          cat releases.txt
-          while read -r tag latest; do
-            version=${tag#v}
-            dir="$RUNNER_TEMP/zips/$tag"
-            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "genie-$version-web.zip" --dir "$dir"; then
-              echo "::notice::$tag has no genie-$version-web.zip; it has no page"
+            --json tagName --jq '.[].tagName' > releases.txt
+          while read -r tag; do
+            zip="genie-${tag#v}-web.zip"
+            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$zip" --dir "$RUNNER_TEMP/zips/$tag"; then
+              echo "::notice::$tag has no $zip; it has no page"
               continue
             fi
             mkdir -p "site/$tag"
-            unzip -q "$dir/genie-$version-web.zip" -d "site/$tag"
-            if [ "$latest" = true ]; then
-              unzip -q -o "$dir/genie-$version-web.zip" -d site
-            fi
+            unzip -q "$RUNNER_TEMP/zips/$tag/$zip" -d "site/$tag"
           done < releases.txt
-          [ -f site/index.html ] || { echo "no published release with a web player" >&2; exit 1; }
-          touch site/.nojekyll
           find site -maxdepth 2 | sort
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

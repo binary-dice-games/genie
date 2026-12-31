@@ -11,9 +11,8 @@
 # skips. workflow_dispatch is a dry run: the files are workflow artifacts
 # and no release is created.
 #
-# Secrets: GENIE_SUBMODULES_TOKEN, read access to the private submodules
-# (extern/wish and its extern/bison); without it the run's own token is
-# used, which reads only this repository.
+# Secrets: none. GENIE_SUBMODULES_TOKEN is only needed if the submodules
+# (extern/wish and its extern/bison) become private: read access to them.
 
 name: release
 

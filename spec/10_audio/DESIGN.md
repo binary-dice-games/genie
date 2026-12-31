@@ -334,7 +334,10 @@ and destroyed on an RMI worker thread. The constructor therefore runs the
 default-backend `ma_engine_init()` on the main thread with
 `emscripten_proxy_sync()` (`run_on_browser_main_thread()` in
 `audio_manager.cpp`; a plain call in native builds), and the destructor
-tears such an engine down there too. The browser keeps the `AudioContext`
+tears such an engine down there too. The sounds are released before that, on
+the calling thread: releasing a stream waits for miniaudio's loader thread,
+whose file reads are proxied to the main thread, which cannot serve them from
+inside a proxied call (it froze the page when a game with music quit). The browser keeps the `AudioContext`
 suspended until a user gesture; miniaudio resumes it on the first click,
 touch or key press. Mixing runs in a `ScriptProcessorNode` callback on the
 main thread (miniaudio's AudioWorklet mode is not enabled yet).

@@ -1393,7 +1393,7 @@ struct script_runtime::impl
       budget_warned = true;
       log_warning(
           kLogComponent,
-          "frame script budget (" + std::to_string(limits.frame_ms) +
+          "frame script budget (" + std::to_string(limits.frame_ms * limits.overrun) +
               " ms) exhausted; remaining scripts skip this frame");
     }
     return false;
