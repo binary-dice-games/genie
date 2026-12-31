@@ -278,7 +278,7 @@ Volume Scene command is gone; the Scene view switches pitch on any scene.
 
 Failure behaviour: a map on a rotated or scaled object logs once and is
 snapped ignoring them; an authored cell that does not divide the scene cell
-logs once and takes the nearest division; a position field of another length is a load
+logs once, when its tileset is loaded, and takes the nearest division; a position field of another length is a load
 error naming the object.
 
 ## 6. Converting existing content

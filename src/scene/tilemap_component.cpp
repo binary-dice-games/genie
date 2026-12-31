@@ -1106,7 +1106,8 @@ int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
   const bool structure = has_structure();
   if (structure)
     n = 1;
-  if (sc && !warned_grid_cell_) {
+  const bool loading = tileset ? tileset->state() == "loading"_key : !tileset_path().empty();
+  if (sc && !warned_grid_cell_ && !loading) { // the tile size is not known before
     // The authored cell (legacy "cell_size" or the tile size) is only a hint
     // on the scene grid; say so once when it does not fit.
     const vec2 authored = authored_cell_size(tileset);

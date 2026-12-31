@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include "src/math/scene_grid.hpp"
+#include "src/assets/tileset_asset.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -172,6 +174,29 @@ TEST_F(SceneGrid, SmallerTilesSubdivideTheSceneCell) {
   // A cell that does not divide the scene cell takes the nearest that does.
   auto odd = add_map(0.0f, 0.0f, 20.0f);
   EXPECT_FLOAT_EQ(odd->cell_size(nullptr).x, 16.0f);
+}
+
+TEST_F(SceneGrid, AMapWarnsOfAnUnfittingCellOnlyOnceItsTilesetIsLoaded) {
+  const auto warnings = [] {
+    return genie::log_snapshot({genie::log_level::warning, genie::kLogScene, "does not divide the scene cell"}).size();
+  };
+  auto sc = make_scene("Floor");
+  auto map = add_map(0.0f, 0.0f, 0.0f); // the tileset's tile size, not known yet
+  (*map)["tileset"_key] = std::string{"tilesets/a.tileset"};
+  genie::log_clear();
+  map->divisions(nullptr);
+  auto tileset = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  (*tileset)["state"_key] = "loading"_key;
+  map->divisions(tileset.get());
+  EXPECT_EQ(warnings(), 0U);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {20.0f, 20.0f};
+  tileset->set_definition(def);
+  (*tileset)["state"_key] = "loaded"_key;
+  map->divisions(tileset.get());
+  map->divisions(tileset.get());
+  EXPECT_EQ(warnings(), 1U);
 }
 
 TEST_F(SceneGrid, SubdividedMapLevelIsItsSceneLevel) {
