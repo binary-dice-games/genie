@@ -97,14 +97,11 @@ of 30 to 60 seconds, `.ogg`, quieter than the effects.
 
 | Asset | Where | Origin and license | Status |
 |---|---|---|---|
-| Characters, enemies, objects, traps, tiles, backgrounds, interface, 4 Tiled maps | `art/craftpix/` | [CraftPix, Free Simple Platformer Game Kit](https://craftpix.net/freebies/free-simple-platformer-game-kit-pixel-art/); its `License.txt` only points to [craftpix.net/file-licenses](https://craftpix.net/file-licenses/) | **license to be read by the user, below** |
+| Characters, enemies, objects, traps, tiles, backgrounds, interface, 4 Tiled maps | `art/craftpix/` | [CraftPix, Free Simple Platformer Game Kit](https://craftpix.net/freebies/free-simple-platformer-game-kit-pixel-art/); its `License.txt` only points to [craftpix.net/file-licenses](https://craftpix.net/file-licenses/) | license confirmed, below |
 | Tops of ground, blocks and planks | `art/own/floors.png` | Made for this game with `tools/make_art.py` | done |
 | Sounds, music | `assets/audio` | Made for this game with `tools/make_audio.py` | done |
 | Dot of the particles | `assets/textures/effects` | Made for this game with `tools/make_art.py` | done |
 | GenieSpritePx | game | The engine's demo | there |
 
-**License.** `examples/` may only hold assets we may publish. As quoted by others, CraftPix allows
-its free art in any game, but not passing the *files* on so that others can use them. An `art/` folder in
-a public repository would do that. The page itself could not be opened from here. Until it is read, the
-kit must be taken as unfit for a public repository or release archive; the private
-`genie-assets` repository exists for such art.
+**License.** `examples/` may only hold assets we may publish. The project's owner has confirmed that
+the CraftPix license allows the kit in this public repository and in the published game.
