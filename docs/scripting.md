@@ -126,7 +126,7 @@ All callbacks are optional; define only the ones you need.
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
-| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
+| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). A trigger's **Offset** moves its shape off the object's position, e.g. up from its foot. |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
 | `on_contact(contact)` | The same beginning as `on_collide`, with details: `contact['other']`, `['speed']` (how fast the two approached, world units per second: the volume of a hit), `['point']` (`vec2`) and `['normal']` (`vec2`, unit length, out of the other object). |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
@@ -154,6 +154,10 @@ pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera,
                                          #   cull_volume, ...
 pose.set_scale(2.0, 2.0)                 # methods take positional or keyword arguments
 self.object.get_component('TriggerComponent').width = 12.0
+self.object.find_child('Label').text.text = 'Go'   # by name, at any depth; None without one
+for child in self.object.children:       # Refs to the direct children, in the Hierarchy's order
+    child.visible = False
+self.object.parent                       # the object it is in, or None
 self.object.has_tag('enemy')             # Object "tags" is a comma-separated string
 pose.members()                           # what a reference exposes
 ```
@@ -375,6 +379,9 @@ An action of an input map publishes on its channels when it changes. Its params 
 | `axis2d` | `value_x`, `value_y` |
 | `gesture` | `gesture`, and what belongs to it, e.g. `x`, `y`, `direction`, `scale` |
 
+One function can take several channels and tell them apart by `event['channel']`,
+the name given to `subscribe`.
+
 ```python
 def on_start(self):
     self.subscribe('table_shoot', self.on_shoot)    # a channel of the input map
@@ -391,7 +398,7 @@ Use the component's methods, applied at the next physics step:
 
 | `self.object.rigidbody` | Effect |
 |---|---|
-| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
+| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`, which has the speed you set at once (an impulse shows after the step). |
 | `.teleport(x, y)` | Put it somewhere else, with the same velocity. Nothing in between is touched. |
 
 The body is made in the object's first physics step. In `on_create` and `on_start` it does

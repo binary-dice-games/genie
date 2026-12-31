@@ -295,6 +295,36 @@ float height_of(const object& obj) {
   return out;
 }
 
+std::vector<object*> object::ordered_children() const {
+  std::vector<std::pair<key_t, object*>> found;
+  if (const auto* children = findField<dynamic_ptr>("children"_key); children && *children)
+    (*children)->forEachChild<object>([&](key_t key, object& child) { found.emplace_back(key, &child); });
+  std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+    const int32_t order_a = a.second->sibling_order(), order_b = b.second->sibling_order();
+    return order_a != order_b ? order_a < order_b : a.first.id < b.first.id;
+  });
+  std::vector<object*> out;
+  out.reserve(found.size());
+  for (const auto& [key, child] : found)
+    out.push_back(child);
+  return out;
+}
+
+object* object::find_child(const std::string& name) const {
+  std::vector<object*> level = ordered_children();
+  while (!level.empty()) {
+    std::vector<object*> next;
+    for (object* child : level) {
+      if (const auto* n = child->findField<std::string>("name"_key); n && *n == name)
+        return child;
+      const std::vector<object*> below = child->ordered_children();
+      next.insert(next.end(), below.begin(), below.end());
+    }
+    level = std::move(next);
+  }
+  return nullptr;
+}
+
 bool subtree_linked_to_a_layer(const object& root) {
   const auto ud = root.getUserdata();
   if (const auto* parent_ud = dynamic_cast<const object_parent*>(ud.get()); parent_ud && parent_ud->owning_layer)

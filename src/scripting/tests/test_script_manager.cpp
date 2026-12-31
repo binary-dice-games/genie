@@ -1317,6 +1317,60 @@ class Scorer(Behaviour):
   EXPECT_EQ(cpp_seen, 1);
 }
 
+TEST_F(ScriptManagerTest, OneHandlerTellsItsChannelsApart) {
+  write("scripts/sounds.py", R"(
+import genie
+from genie import Behaviour
+class Sounds(Behaviour):
+    def on_start(self):
+        self.heard = ''
+        for name in ('test_coin_taken', 'test_enemy_hit'):
+            self.subscribe(name, self.on_event)
+        genie.publish('test_enemy_hit', self.object)
+        genie.publish('test_coin_taken', self.object)
+    def on_event(self, event):
+        self.heard += event['channel'] + ';'
+)");
+  auto obj = add_object("Sounds", 0, 0, {"scripts/sounds.py"});
+  frames(2);
+  EXPECT_EQ(var<std::string>(*obj, "heard"), "test_enemy_hit;test_coin_taken;");
+}
+
+TEST_F(ScriptManagerTest, ScriptsReachChildrenAndParents) {
+  write("scripts/family.py", R"(
+from genie import Behaviour
+class Family(Behaviour):
+    def on_start(self):
+        self.names = ','.join([c.name for c in self.object.children])
+        label = self.object.find_child('Label')
+        self.label_parent = label.parent.name
+        self.same = label.parent == self.object.children[0]
+        self.root = self.object.parent is None
+        self.missing = self.object.find_child('Nothing') is None
+        self.leaves = len(label.children)
+        label.visible = False
+)");
+  auto obj = add_object("Root", 0, 0, {"scripts/family.py"});
+  auto add = [](genie::object& parent, const char* name, int32_t order) {
+    auto child = genie::object::create(name);
+    (*child)["sibling_order"_key] = order;
+    parent.add_child(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+    return child;
+  };
+  add(*obj, "Last", 2);
+  auto first = add(*obj, "First", 0);
+  add(*obj, "Middle", 1);
+  auto label = add(*first, "Label", 0);
+  frames(2);
+  EXPECT_EQ(var<std::string>(*obj, "names"), "First,Middle,Last");
+  EXPECT_EQ(var<std::string>(*obj, "label_parent"), "First");
+  EXPECT_TRUE(var<bool>(*obj, "same"));
+  EXPECT_TRUE(var<bool>(*obj, "root"));
+  EXPECT_TRUE(var<bool>(*obj, "missing"));
+  EXPECT_EQ(var<int32_t>(*obj, "leaves"), 0);
+  EXPECT_FALSE(label->visible());
+}
+
 TEST_F(ScriptManagerTest, PointerEventsReachOnlyListeningScripts) {
   write("scripts/button.py", R"(
 from genie import Behaviour

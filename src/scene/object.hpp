@@ -228,6 +228,14 @@ class object : public bison::cloneable_dynamic<object> {
   ///        invalidating the owning layer's component index.
   void add_child(bison::key_t name, bison::dynamic_ptr child);
 
+  /// @brief The direct children, in the Hierarchy's order (`sibling_order()`,
+  ///        then key).
+  std::vector<object*> ordered_children() const;
+
+  /// @brief The nearest descendant with the given `"name"`, level by level in
+  ///        the Hierarchy's order; `nullptr` when there is none.
+  object* find_child(const std::string& name) const;
+
   /// @brief This object's `pose_component`, or `nullptr`.
   pose_component* pose() const;
 
