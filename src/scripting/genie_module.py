@@ -462,6 +462,69 @@ class _App:
 
 app = _App()
 
+class _Platform:
+    """What the game runs on (docs/platforms.md)."""
+
+    def __init__(self):
+        self._info = None
+
+    def _get(self, key):
+        if self._info is None:
+            import json
+            self._info = json.loads(_genie.platform_json())
+        return self._info[key]
+
+    @property
+    def os(self):
+        """'windows', 'linux', 'macos', 'android', 'ios' or 'browser'."""
+        return self._get('os')
+
+    @property
+    def mobile(self):
+        """True on a phone or tablet, in its browser too."""
+        return self._get('mobile')
+
+    @property
+    def touch(self):
+        """True when the main pointer is a finger."""
+        return self._get('touch')
+
+    @property
+    def quality(self):
+        """'low', 'medium' or 'high'."""
+        return self._get('quality')
+
+    @property
+    def cpu_cores(self):
+        """Logical cores; 0 if unknown."""
+        return self._get('cpu_cores')
+
+    @property
+    def memory_mb(self):
+        """System memory; 0 if unknown."""
+        return self._get('memory_mb')
+
+    @property
+    def tags(self):
+        """The tags that apply, as in genie.project's "platforms"."""
+        return list(self._get('tags'))
+
+    def has(self, tag):
+        """True when the tag applies; ValueError for one that does not exist."""
+        if tag not in self._get('all_tags'):
+            raise ValueError('unknown platform tag: ' + str(tag))
+        return tag in self._get('tags')
+
+    def setting(self, path, default=None):
+        """The project setting at a dotted path ('game.max_enemies'), with the
+        platform's own values applied; default when it is not set. Reads
+        game.* (your own), video.*, render.*, audio.* and controls.*."""
+        import json
+        v = json.loads(_genie.config_json(str(path)))
+        return default if v is None else v
+
+platform = _Platform()
+
 def open_url(url):
     """Open a web address (https:// or http://, else ValueError) in the
     player's browser. False when that is not possible here."""

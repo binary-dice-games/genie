@@ -42,6 +42,7 @@ DEFINE_int32(exit_after_frames, 0, "Quit this many rendered frames after the pro
 DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as a PNG to this path");
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
 DEFINE_int32(font_size, 16, "UI font size in pixels");
+DEFINE_string(platform, "", "Run as on another platform: tags such as android, or browser,mobile,low (docs/platforms.md)");
 DEFINE_string(config, "./genie.json", "JSON file of runtime config parameters, layered above the project's settings");
 #ifndef GENIE_PLAYER_ONLY
 // Editor and tooling flags: a player rejects them as unknown.
@@ -75,7 +76,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "packages_url", "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
-    "list_scenes", "build", "clean_build", "new_project", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang",
+    "list_scenes", "build", "clean_build", "new_project", "font_size", "platform", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang",
     "script_debug_port", "script_debug_bind", "script_debug_wait"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
@@ -322,6 +323,7 @@ app_options parse_app_options(const flag_map& flags) {
     bad("new_project", o.new_project, "conflicts with --project (the new project is opened)");
   o.font_size = integer(flags, "font_size", o.font_size);
   o.config = str(flags, "config", o.config);
+  o.platform = str(flags, "platform", "");
   o.mcp_port = integer(flags, "mcp_port", o.mcp_port);
   o.mcp_bind = str(flags, "mcp_bind", o.mcp_bind);
   o.mcp_token = str(flags, "mcp_token", "");
@@ -370,6 +372,24 @@ void apply_packaged_project(app_options& o, const flag_map& flags) {
     throw app_error(kExitBadOption, "--build: the project is already a packaged build");
   o.mode = app_mode::game;
   o.rebake = false;
+}
+
+platform::info resolve_platform(const app_options& o, const platform::info& machine) {
+  try {
+    return platform::with_tags(machine, o.platform);
+  } catch (const std::runtime_error& e) {
+    bad("platform", o.platform, e.what());
+  }
+}
+
+std::vector<bison::dynamic_ptr> config_layers(
+    const project& p, const platform::info& platform, bison::dynamic_ptr config_file, const flag_map& flags) {
+  std::vector<bison::dynamic_ptr> layers{p.settings};
+  for (auto& layer : platform::settings_layers(p.platforms, platform))
+    layers.push_back(std::move(layer));
+  layers.push_back(std::move(config_file));
+  layers.push_back(command_line_config_layer(flags));
+  return layers;
 }
 
 void resolve_from_config(app_options& o) {

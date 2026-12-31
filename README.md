@@ -126,7 +126,9 @@ it sends mouse, keyboard and gamepad input, or input actions, to the game.
 [MCP](docs/mcp.md), [metadata](docs/agent_metadata.md)
 
 **Platforms.** A standalone application for Linux, Windows and the browser
-(WebAssembly), not a library; layered runtime configuration. A player-only
+(WebAssembly), not a library; layered runtime configuration, with
+[settings per platform](docs/platforms.md) (phones, touch, weak devices) and
+on-screen touch controls. A player-only
 build (`GENIE_PLAYER_ONLY`, the browser's default) has game mode alone.
 Tagged releases ship the engine for Linux and Windows, ready to make games
 with. [Play the example games](https://binary-dice-games.github.io/genie/)
@@ -181,6 +183,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [examples/README.md](examples/README.md) | Example games made with the editor and scripts alone, with their design documents and development notes. |
+| [docs/platforms.md](docs/platforms.md) | Settings per platform and device, `video.fit`, touch controls, `genie.platform`, trying another platform. |
 | [docs/releases.md](docs/releases.md) | Engine releases: the downloads, making a game with them, the browser player on GitHub Pages, cutting a release. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/cursors.md](docs/cursors.md) | Mouse cursors: still or animated images with a hotspot, drawn by the system or into the picture. |

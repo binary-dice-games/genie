@@ -328,7 +328,11 @@ view_2d standing_view(view_2d view, object& obj) {
 // CameraComponent instead of its own camera fields, and hides every editor
 // overlay (grid, gizmos, icons, selection outline).
 
-game_camera resolve_game_camera(scene& sc, float width, float height, vec2 reference) {
+game_camera resolve_game_camera(scene& sc, float width, float height, vec2 reference, bool expand) {
+  // The height of the reference frame in the view: a view narrower than it
+  // zooms out instead of cutting the sides.
+  const float framed =
+      expand && reference.x > 0.0f && reference.y > 0.0f ? std::min(height, width * reference.y / reference.x) : height;
   game_camera out;
   int32_t best = 0;
   sc.for_each_component<camera_component>("CameraComponent"_key, [&](layer&, object& obj, camera_component& cam) {
@@ -340,10 +344,10 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.object_id = static_cast<uint64_t>(obj.id());
     out.position = obj.draw_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
-    out.zoom = height / (2.0f * size);
+    out.zoom = framed / (2.0f * size);
     if (cam.pixel_snap()) {
       auto snapped = reference.x > 0.0f && reference.y > 0.0f
-          ? camera_component::snap_to_reference(out.position, out.zoom, height, reference.x, reference.y)
+          ? camera_component::snap_to_reference(out.position, out.zoom, framed, reference.x, reference.y)
           : camera_component::snap_to_pixels(out.position, out.zoom, width, height);
       out.position = snapped.position;
       out.zoom = snapped.zoom;

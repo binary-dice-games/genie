@@ -2,6 +2,9 @@
 /// @file project.cpp
 #include "src/server/project.hpp"
 #include "src/packaging/package_catalog.hpp"
+#include "src/platform/platform.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -40,6 +43,24 @@ bool bool_member(const dynamic& doc, const char* key, bool dflt, const std::file
   if (!b)
     fail(manifest, std::string("\"") + key + "\" must be a boolean");
   return *b;
+}
+
+/// Every member of `"platforms"` must be a known tag with an object. Read
+/// from the text: bison keeps only hashes of the names.
+void check_platform_groups(const std::string& text, const std::filesystem::path& manifest) {
+  const nlohmann::json doc = nlohmann::json::parse(text, nullptr, /*allow_exceptions=*/false);
+  if (!doc.is_object() || !doc.contains("platforms"))
+    return;
+  for (const auto& [tag, group] : doc["platforms"].items()) {
+    if (!platform::is_tag(tag)) {
+      std::string known;
+      for (const std::string& name : platform::all_tags())
+        known += (known.empty() ? "" : ", ") + name;
+      fail(manifest, "\"platforms\" has an unknown tag \"" + tag + "\" (expected " + known + ")");
+    }
+    if (!group.is_object())
+      fail(manifest, "\"platforms\": \"" + tag + "\" must be an object of settings");
+  }
 }
 
 void collect_scenes(const std::filesystem::path& dir, std::set<std::string>& out) {
@@ -119,6 +140,15 @@ project project::open(const std::filesystem::path& path) {
     if (!settings || !*settings)
       fail(p.manifest, "\"settings\" must be an object");
     p.settings = *settings;
+  }
+
+  p.platforms = dynamic_ptr{};
+  if (doc->findField("platforms"_key)) {
+    const auto* platforms = doc->findField<dynamic_ptr>("platforms"_key);
+    if (!platforms || !*platforms)
+      fail(p.manifest, "\"platforms\" must be an object of settings by platform tag");
+    p.platforms = *platforms;
+    check_platform_groups(text.str(), p.manifest);
   }
 
   p.startup_package = string_member(*doc, "startup_package", "", p.manifest);

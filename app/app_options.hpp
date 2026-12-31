@@ -13,12 +13,17 @@
 
 #include "src/bison/bison_object.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/platform/platform.hpp"
 
 #include <map>
 #include <stdexcept>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+namespace bdg::genie {
+struct project;
+}
 
 namespace bdg::genie::app {
 
@@ -81,6 +86,7 @@ struct app_options {
   std::string new_project;
   int32_t font_size = 16;         ///< `--font_size`.
   std::string config = "./genie.json"; ///< `--config`.
+  std::string platform;           ///< `--platform`: tags to run with instead of the machine's own.
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
   std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
   std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.
@@ -135,6 +141,18 @@ app_options parse_app_options(const flag_map& flags);
  *        command line wins. Flags left at their defaults are absent.
  */
 bison::dynamic_ptr command_line_config_layer(const flag_map& flags);
+
+/// @brief The platform to run as: @p machine with `--platform`'s tags.
+/// @throws app_error for tags that do not exist or exclude each other.
+platform::info resolve_platform(const app_options& o, const platform::info& machine);
+
+/**
+ * @brief The configuration's layers, later ones winning: the project's
+ *        settings, its groups for @p platform's tags, @p config_file and the
+ *        explicit command-line flags.
+ */
+std::vector<bison::dynamic_ptr> config_layers(
+    const project& p, const platform::info& platform, bison::dynamic_ptr config_file, const flag_map& flags);
 
 /**
  * @brief Read every config-backed option from the loaded `genie::config`

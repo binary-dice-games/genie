@@ -287,7 +287,9 @@ struct game_camera {
 /// @brief The enabled camera with the highest priority (first wins ties),
 ///        resolved against a viewport @p height pixels tall. With a non-zero
 ///        @p reference size a pixel-snapping camera frames what it would on a
-///        screen of that size (`camera_component::snap_to_reference()`).
-game_camera resolve_game_camera(scene& sc, float width, float height, vec2 reference = {});
+///        screen of that size (`camera_component::snap_to_reference()`). With
+///        @p expand the view may have another ratio than @p reference: what a
+///        view of that ratio frames always stays in it.
+game_camera resolve_game_camera(scene& sc, float width, float height, vec2 reference = {}, bool expand = false);
 
 } // namespace bdg::genie::viewport

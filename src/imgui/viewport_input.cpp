@@ -7,6 +7,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/input/input_manager.hpp"
+#include "src/input/touch_overlay.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
@@ -125,6 +126,11 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   pointer.inside = ImGui::IsItemHovered();
   pointer.screen = to_vec(ImGui::GetMousePos());
   pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  // A finger on a touch control moves the mouse too: not over the game.
+  const auto overlay = gs.input_manager ? gs.input_manager->get_touch_overlay() : nullptr;
+  const bool on_controls = overlay && overlay->owns_pointer();
+  if (on_controls)
+    pointer.inside = pointer.down = false;
   if (pointer.inside)
     pointer.wheel = {ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel};
   // Gamepad/keyboard navigation from the "UI" action map (DESIGN 5.6).
@@ -144,7 +150,7 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   if (gs.input_manager)
     gs.input_manager->set_text_input_active(now_editing);
   update_sdl_text_input(now_editing, gs.ui_manager->text_input_area());
-  return consumed;
+  return consumed || on_controls;
 }
 
 } // namespace bdg::genie::viewport

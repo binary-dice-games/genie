@@ -31,6 +31,7 @@
 #include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_directory.hpp"
+#include "src/platform/platform.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/texture_streamer.hpp"
@@ -58,6 +59,7 @@
 #include <gflags/gflags.h>
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_misc.h>
 
 #ifdef __EMSCRIPTEN__
@@ -175,6 +177,9 @@ renderer_pair make_backend(const app::app_options& o, const std::string& title) 
 }
 
 renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
+  // Trying a touch screen's settings on a desktop: the mouse is the finger.
+  if (genie::platform::current().simulated && genie::platform::current().touch)
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
   renderer_pair out = make_backend(o, title);
   // Automated runs need every image in their first frames.
   out.gpu->state<genie::texture_streamer>().set_enabled(
@@ -354,9 +359,16 @@ prepared prepare(int argc, char** argv) {
     throw app::app_error(app::kExitBadOption, e.what());
   }
 
-  // Project settings < --config file < explicit command-line flags.
-  genie::config::load_layers({out.project.settings, genie::config::read_file(out.options.config),
-      app::command_line_config_layer(flags)});
+  // Project settings < its settings for this platform < --config file <
+  // explicit command-line flags.
+  genie::platform::set_current(app::resolve_platform(out.options, genie::platform::detect()));
+  const genie::platform::info& platform = genie::platform::current();
+  genie::config::load_layers(
+      app::config_layers(out.project, platform, genie::config::read_file(out.options.config), flags));
+  std::string tags;
+  for (const std::string& tag : platform.tags())
+    tags += (tags.empty() ? "" : ", ") + tag;
+  genie::log_info("platform", "platform: " + tags + (platform.simulated ? " (--platform)" : ""));
   app::resolve_from_config(out.options);
 
   if (out.options.list_scenes) {
