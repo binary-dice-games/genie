@@ -32,12 +32,18 @@ void main() {
   c += texture(pass_glow, uv).rgb * glow;
   if (monochrome > 0.5) c = vec3(genie_luma(c));
   c *= phosphor;
-  // Scanlines at the source resolution.
+  // Scanlines and mask repeat after a whole number of output pixels and do not
+  // follow the curve of the glass: anything else beats with the pixels and shows
+  // as large rings (moire). A picture with too few pixels for them shows their
+  // average instead, so it keeps its brightness.
+  vec2 px = floor(v_uv * pp_output_size.xy);
   float lines = scanlines > 0.0 ? scanlines : pp_source_size.y;
-  float line = fract(uv.y * lines);
-  float scan = 1.0 - scanline_strength * (0.5 - 0.5 * cos(line * 6.28318));
-  vec2 px = v_uv * pp_output_size.xy;
-  c *= scan * mask_rgb(px) * brightness;
+  float period = max(2.0, floor(pp_output_size.y / lines + 0.5));
+  float scan = 1.0 - scanline_strength * (0.5 - 0.5 * cos(mod(px.y, period) / period * 6.28318));
+  float fine = smoothstep(480.0, 720.0, pp_output_size.y);
+  scan = mix(1.0 - 0.5 * scanline_strength, scan, fine);
+  vec3 mask = mix(vec3(mask_type < 0.5 ? 1.0 : 1.0 - mask_strength * 2.0 / 3.0), mask_rgb(px), fine);
+  c *= scan * mask * brightness;
   c *= 1.0 - flicker * genie_hash(vec2(pp_time.w, 3.7));
   c += roll;
   // Edge darkening.

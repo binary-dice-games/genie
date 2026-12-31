@@ -22,7 +22,9 @@
   <style>
     html, body { margin: 0; height: 100%; background: #101014; color: #ddd;
                  font: 14px system-ui, sans-serif; overflow: hidden; }
-    #canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    /* On phones 100vh also counts the browser's address bar, which would cut
+       off the bottom of the game; dvh is what shows (vh: older browsers). */
+    #canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none; }
     #status { position: fixed; left: 16px; bottom: 16px; padding: 6px 10px;
               background: rgba(0,0,0,.6); border-radius: 4px; }
     #status:empty { display: none; }

@@ -11,6 +11,7 @@ GENIE_BILLIARDS_SHOTS set to a folder the pictures are kept there. ctest runs it
 """
 import base64
 import json
+import math
 import os
 import re
 import shutil
@@ -48,7 +49,7 @@ def free_port():
 class Game:
     """One running game."""
 
-    def __init__(self, name, app, project, renderer, folder=None, setup=None):
+    def __init__(self, name, app, project, renderer, folder=None, setup=None, flags=()):
         self.name = name
         self.port = free_port()
         # The player's own folder: neither yours nor the other game's.
@@ -60,7 +61,7 @@ class Game:
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         self.process = subprocess.Popen(
             [app, '--project=' + project, '--mode=game', '--rebake' if setup else '--rebake=false', '--renderer=' + renderer,
-             '--mcp_port=%d' % self.port], cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
+             '--mcp_port=%d' % self.port] + list(flags), cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.until(lambda: self.text('GameTitle') == 'BILLIARDS', 'the menu', 60)
         time.sleep(0.5)
 
@@ -287,6 +288,35 @@ def settings(start):
         raise Failure('the cloth is not blue: %s' % cloth)
 
 
+def direction(game):
+    return math.degrees(game.object('Cue')['components']['PoseComponent'].get('rotation', 0.0))
+
+
+def touch(start):
+    """On a phone: a finger does not hover, so every press comes from nowhere."""
+    game = start('touch', flags=['--platform=android'])
+    game.send({'type': 'click', 'x': 640, 'y': 306})
+    game.says('Status', 'Player 1: drag the cue ball to its place behind the line')
+    game.on_table(('mouse_down', -50, 0), ('move', -50, 5), ('move', -50, 10), ('mouse_up', -50, 10))
+    playing = 'Player 1: break. Drag to aim, the bar at the left shoots'
+    game.says('Status', playing)
+    game.on_table(('click', 36, 0))                             # a tap points the cue
+    expected = math.degrees(math.atan2(-10, 86))
+    game.until(lambda: abs(direction(game) - expected) < 0.5, 'the cue to point at the tap')
+    game.on_table(('mouse_down', 0, 10), ('move', 0, 20), ('move', 0, 30), ('mouse_up', 0, 30))
+    turned = expected + math.degrees(math.atan2(20, 50))        # as far as the finger went around
+    game.until(lambda: abs(direction(game) - turned) < 1.5, 'the cue to turn with the finger')
+    game.picture('aim')
+    game.on_table(('click', 36, 0))
+    wait = {'type': 'wait', 'ms': 80}
+    low, high = {'type': 'move', 'x': 40, 'y': 698}, {'type': 'move', 'x': 40, 'y': 190}
+    game.send({'type': 'mouse_down', 'x': 40, 'y': 690}, wait, high, wait, low, wait, {'type': 'mouse_up', 'x': 40, 'y': 698})
+    time.sleep(0.5)
+    game.says('Status', playing)                                # back at the bottom: cancelled
+    game.send({'type': 'mouse_down', 'x': 40, 'y': 690}, wait, high, wait, {'type': 'mouse_up', 'x': 40, 'y': 190})
+    game.until(lambda: game.text('Status') != playing, 'the balls to rest', 40)
+
+
 def measured(start, name):
     """setup.py shoots, and writes what it measured into the log."""
     game = start(name, name)
@@ -329,18 +359,19 @@ def main():
     renderer = sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl'
     games = []
 
-    def start(title, setup=None, folder=None):
+    def start(title, setup=None, folder=None, flags=()):
         # In the list before it runs, so that a failed start is closed too.
         game = Game.__new__(Game)
         games.append(game)
-        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer, folder, setup)
+        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer, folder, setup, flags)
         return game
 
     try:
         if name in ('preview', 'breaks'):
             measured(start, name)
         else:
-            {'match': match, 'win': win, 'lose': lose, 'fouls': fouls, 'settings': settings}[name](start)
+            {'match': match, 'win': win, 'lose': lose, 'fouls': fouls, 'settings': settings,
+             'touch': touch}[name](start)
         for game in games:
             game.check_log()
         print('ok')

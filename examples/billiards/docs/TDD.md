@@ -46,6 +46,8 @@ Engine guides: [scripting](../../../docs/scripting.md),
   has *Gravity Scale* 0.
 - `"physics": {"step_rate": 1920}` in `"settings"`: a ball then moves at most 5 % of its
   width in a step, which the preview's promise needs ([NOTES](NOTES.md)).
+- `"platforms"`: a phone fills its screen (`video.fit` `expand`), and a touch screen has no
+  cursor ([platforms](../../../docs/platforms.md)).
 - The project: `"input_maps": ["input/billiards.inputmap"]`, `"folders": ["../shared"]`, one
   startup package.
 
@@ -112,6 +114,9 @@ answer to, and a weak `Ambient` one.
 | `cue.py` | `Cue` | Follows the aim | |
 | `cloth_color.py` | `ClothColor` | The cloth's color, from the settings | |
 | `trays.py`, `status.py`, `strength.py`, `message.py`, `result.py`, `game_menu.py` | | One part of the screen each | subscribe |
+| `touch.py` | `Touch` | On the cloth: tells `Aim` and `Placement` where a finger was put down | `Match` |
+| `power.py` | `Power` | Touch screens: the strength bar as a slider that pulls the cue | |
+| `tools.py`, `phone.py` | `Tools`, `Phone` | Phones: larger tools at the right; larger buttons and windows | |
 | `main_menu.py`, `settings_panel.py`, `button.py`, `sound.py` | | As in the chess example | |
 
 `Match` publishes `new_game`, `turn_changed`, `pocket_called`, `shot_played`,
@@ -241,6 +246,11 @@ differently, and the preview does not claim to know.
 - When the cue's tip arrives, two or three frames after the release, `cloth.strike` gives
   the ball's spin and the speed for `rigidbody.set_linear_velocity()`.
 
+- **Touch** (`genie.platform.touch`): the press on the cloth is an `on_click` event, which says
+  where it was; from then on `pointer_world()` follows the finger. `Aim` turns the direction by
+  the angle the finger goes around the ball, or points it there after a tap. `Power` sets the
+  state *pulling* and the pull; letting go shoots as with the mouse.
+
 ## 6. Input
 
 `input/billiards.json`, one map *Table*:
@@ -341,7 +351,8 @@ Steps 1 to 10 use placeholder art ([ART_GUIDE](ART_GUIDE.md)).
   back, follow runs on, a hit at 0.4 rolls at once, swerve and cushion go to the right side.
 - **With real clicks:** `tests/play.py` plays through the MCP server: a break with its pull, a
   cancelled shot, conceding and a rematch (`match`), the 8 in the called pocket (`win`) and too
-  early (`lose`), a scratch and a wrong ball (`fouls`), settings after a restart (`settings`).
+  early (`lose`), a scratch and a wrong ball (`fouls`), settings after a restart (`settings`), and
+  aiming, cancelling and shooting on a phone (`touch`).
   Some need the balls in certain places: `tests/setup.py` puts them there, in a copy of the game.
 - **Preview against physics** (`preview`): six shots in the real scene; the ball hit must leave
   within 1 degree of the line, 2 at full strength.

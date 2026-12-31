@@ -19,6 +19,18 @@
       "max_peers": 2
     }
   },
+  "platforms": {
+    "mobile": {
+      "video": {
+        "fit": "expand"
+      }
+    },
+    "touch": {
+      "cursor": {
+        "mode": "None"
+      }
+    }
+  },
   "info": {
     "description": "Chess against the computer, a friend on the same computer or over the network, controlled with the cursor. An example for users of the engine: editor and Python scripts only.",
     "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",

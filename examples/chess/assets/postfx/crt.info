@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "Copied from the engine's demo project (projects/demo): the CRT monitor that crt_arcade.postfx is a preset of.",
+  "description": "Copied from the engine's demo project (projects/demo): the CRT monitor that crt_arcade.postfx is a preset of. Changed here: scanlines and mask fit the pixels of the output, without moire.",
   "tags": [
     "chess",
     "postfx"

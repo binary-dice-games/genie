@@ -26,6 +26,8 @@ Engine guides: [scripting](../../../docs/scripting.md),
 - `net.max_peers` 2.
 - The art's names and which of the pack's sets are in: `tools/import_art.py` and
   `scripts/chess/looks.py`.
+- `"platforms"`: a phone fills its screen (`video.fit` `expand`), and a touch screen has no
+  cursor ([platforms](../../../docs/platforms.md)).
 - `"folders": ["../shared"]`, empty of chess assets: this is the first game.
 
 ## 3. Scenes and layers
@@ -67,7 +69,8 @@ Every scene has a directional light: sprites are black without a light.
 | `sunfish/sunfish.py` | The chess engine (GPLv3, see its folder). No genie imports |
 | `pointer.py` | Which mouse cursor shows |
 | `piece.py` | Slide, hop, capture and promotion of one piece |
-| `view_control.py` | Camera view, 2D/3D, turning the board |
+| `view_control.py` | Camera view, 2D/3D, turning the board; closer on a phone |
+| `phone.py` | Phones: larger buttons and windows, the bar's buttons beside the board |
 | `history.py`, `captured.py`, `result.py`, `promotion.py` | One panel each |
 | `status.py`, `game_menu.py` | The line at the top; the menu during a game |
 | `main_menu.py` | Main menu with the single player, join and credits screens |
@@ -195,6 +198,6 @@ Checked first, in this order. A gap goes to the user, not into the engine.
   Sunfish and our rules find the same moves; `tests/test_sunfish.py` lets it think
   in the engine's own interpreter.
 - **Whole games:** `tests/play.py` clicks through a checkmate, a stalemate, a game
-  against the computer and a network game between two apps, in `ctest` (`example_chess_*`).
+  against the computer, a start on a phone and a network game between two apps, in `ctest` (`example_chess_*`).
 - **By eye:** screenshots of the four views on both renderers.
 - **By hand:** sound and pace, by the user.

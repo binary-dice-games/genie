@@ -44,6 +44,21 @@ The mouse is all the game needs.
   pixels of it. A pull of less than 8 pixels does not shoot.
 - Nothing can be aimed while a ball moves.
 
+### On a phone
+
+A finger does not hover and has no second button, so aiming and pulling are separate:
+
+| Action | Touch |
+|---|---|
+| Aim | Drag anywhere on the table: the cue turns as the finger goes around the cue ball, finer the farther away it is. A tap points the cue there |
+| Set the strength, shoot | Push the bar at the left up, let go |
+| Cancel the shot | Bring the bar back to the bottom |
+| Spin, raise the cue | Drag on the large ball or the arc, which are larger where there is room. The middle of the ball catches the dot |
+| Place the cue ball | Drag it, let go |
+| Call the pocket for the 8 ball | Tap it; tap another one to choose again |
+
+Buttons and windows are larger, and the picture fills the screen.
+
 ## 4. Mechanics
 
 ### The balls
