@@ -1,0 +1,210 @@
+# Platformer — Technical Design Document
+
+How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
+**waiting for approval**, and for the decisions of section 8. What is called
+*measured* was tried in the engine first ([NOTES](NOTES.md)).
+
+## 1. Overview
+
+- **One world of blocks, seen from the side.** A level is a tilemap in genie's
+  [side view](../../../docs/tilemaps.md#side-view-platformers): x to the right, z up,
+  y into the depth. The game is played in one depth row; the rows before and behind it
+  are scenery. The camera's *Perspective* shows tops and sides of the blocks and
+  moves far rows more slowly, so **parallax needs no script and no extra layers**.
+- **The art stays as it came.** The kit's files lie untouched in `art/`, outside
+  `assets/`, and [importers](../../../docs/importing.md) turn them into atlases, tilesets and maps.
+  Change a drawing or a Tiled map and the game follows.
+- **Physics moves, scripts decide.** Hero and enemies are Box2D bodies whose speed a
+  script sets each frame. Pickups, traps and the goal are triggers.
+- **Everything is a prefab**, so a level is a map plus placed prefabs.
+
+![Kit map 1 in the side view](images/00_map_in_perspective.png)
+
+*The kit's first map as blocks three rows deep, made while designing.*
+
+## 2. Project settings
+
+- **One world unit is one pixel of the art;** a tile, and the scene's *Cell Size*, is 16.
+- 1280 x 720, *nearest* filter, no *Pixel Snap*: in perspective only the plane of the
+  play row has whole pixels.
+- Scene: *Physics Plane* `Vertical`, *Cell Size* 16.
+- Camera: *View Pitch* `Side`, *Orthographic Size* 120 (3 screen pixels a unit; 26.7 x 15
+  tiles in view), *Perspective* 0.4, *Horizon* 3, *Level Cull* `All` for the rows in front.
+  Its y is 16, the front face of the play row, which is then drawn exactly 1:1.
+- `"physics": {"step_rate": 480}` (measured: section 8, gap 3).
+- `"input_maps": ["input/platformer.inputmap"]`, `"folders": ["../shared"]`, one startup package.
+
+| Movement | Tiles | Units |
+|---|---|---|
+| Running speed | 7.5 /s | 120 /s |
+| Gravity | 37.5 /s² | 600 /s² |
+| Jump speed, for 4.25 tiles | | 286 /s |
+| Spring, 7 tiles | | 367 /s |
+| Fastest fall | 20 /s | 320 /s |
+
+All stay below 400 units a second, where Box2D cuts speeds (measured).
+
+## 3. Scenes and layers
+
+| Scene | Purpose | Layers, back to front |
+|---|---|---|
+| `menu.scene` | Title, level selection, settings, credits | Sky, World (a piece of Meadow), UI |
+| `level_1.scene` ... `level_9.scene` | One level each. 3 to 9 are saved copies of 1 and 2 | Sky, World, UI |
+
+- **Sky:** *Backdrop* on, *Camera Distance* 3; a kit background as a `Tiled` sprite.
+- **World:** the tilemaps and all objects, *Sort Mode* `Index`.
+- **UI:** screen space. HUD, pause and result are one prefab, `level_ui.prefab`.
+- One `Ambient` light: the art has its light painted in.
+- Nine scenes rather than one with a parameter: each copy can become a level of its own
+  without touching the others, and `level.py` has only the number to know.
+
+### Depth rows
+
+| Rows (y) | Contents | Moves at | Map object |
+|---|---|---|---|
+| 3 to 4 | Few dark posts and bushes passing in front | faster | `Front` |
+| 0 | **Play row:** ground, platforms, everything that moves | 1:1 | `Ground` |
+| -1, -2 | The same ground again: this gives blocks their depth | a little slower | `Ground` |
+| -8 to -9 | Pillars and platforms, tinted | slower | `Far` |
+| -16 to -17 | Hills, tinted more | slowest | `Far 2` |
+| | Pattern | hardly | *Sky* |
+
+![Two camera positions](images/00_parallax.png)
+
+*The same scene with the camera 100 units further right: near and far rows move apart.*
+
+- Only the play row matters for the physics: rows never touch each other.
+- `Front`, `Far` and `Far 2` are maps of their own because the tint is a setting of the map.
+- Front rows stay below the lowest path and away from pits, so they never hide the hero.
+
+## 4. Import pipeline
+
+```
+examples/platformer/
+  art/craftpix/        the kit's files, unchanged: only those the game uses
+  art/levels/          meadow.tmx, factory.tmx: our levels, edited in Tiled
+  assets/textures/     hero.meta, enemies.meta, ... : "import" sections
+  assets/prefabs/      meadow.meta, factory.meta   : "import" sections
+```
+
+| Art | Importer | Result | Works today |
+|---|---|---|---|
+| Animation strips (characters, enemies, gems, flags, traps) | a new `sheet` | One atlas per group, named animations | **no: gap 1** |
+| `Tileset.png`, `GUI.png` with the maps | `tiled` | Tileset with collision from Tiled's tile properties; the level as a prefab | **only as a floor: gap 2** |
+| Buttons, icons, numbers, panels, backgrounds | none, plain images | `texture_atlas` with *Sliced* frames | yes |
+
+- The generated files and the `.import.lock` are committed, so nobody needs Python to
+  open the game.
+- A level in Tiled has the play row as a layer; the scenery rows, where depth has to be
+  *seen*, are painted in genie. The scene holds the imported prefab, the painted maps and
+  the placed prefabs, so a new import never touches our work.
+- The tutorial's exercise: change a color in `Tileset.png` and a platform in `meadow.tmx`,
+  press refresh, and see both in the game.
+
+## 5. Objects and prefabs
+
+Positions are the feet. Bodies are `Box`, *Fixed Rotation*, friction 0.
+
+| Prefab | Components besides Pose and (Animated) Sprite | Script | Tags |
+|---|---|---|---|
+| `hero` | Rigidbody `Dynamic` 16 x 26, Audio Source, a child with dust particles | `Hero` | `hero` |
+| `walker` | Rigidbody `Dynamic`, Trigger a little larger | `Walker` | `enemy` |
+| `hopper`, `charger`, `licker` | as `walker`; the tongue is a child with a Trigger | one each, all from `Enemy` | `enemy` |
+| `cannon`, `cannonball` | Rigidbody `Static` / Trigger, moved by its script | `Cannon`, `Shot` | `enemy` / `hurts` |
+| `crusher` | Rigidbody `Kinematic`, Trigger under its spikes | `Crusher` | |
+| `coin`, `gem`, `star` | Trigger `Circle` | `Pickup` (kind, value) | |
+| `checkpoint`, `goal`, `sign` | Trigger (not the sign) | `Checkpoint`, `Goal` | |
+| `spring` | Trigger | `Spring` | |
+| `spikes`, `saw`, `coil` | Trigger | `Hazard` (on, off, way) | `hurts` |
+| `crumbling` | Rigidbody `Static` | `Crumbling` | |
+| `box_wood`, `box_plank`, `box_metal` | Rigidbody `Static` 22 x 22 | `Box` (hits, coins) | `box` |
+| `level_ui`, `level_button`, `button` | Game UI components | `Hud`, `PauseMenu`, `Result`, `LevelButton`, `Button` | |
+
+## 6. Scripts
+
+| Script | Class | Responsibility | Talks to |
+|---|---|---|---|
+| `progress.py` | no behaviour | Best result of each level, in `genie.storage`; the number of the level played | |
+| `level.py` | `Level` | Lives, coins, stars, checkpoint; done and game over. The only one that changes them | publishes |
+| `hero.py` | `Hero` | Section 4 of the GDD: run, jump, stomp, hurt | `Level` |
+| `follow.py` | `Follow` | The camera: ahead of the hero, inside the level | |
+| `enemy.py` | `Enemy` | What all enemies share: walk, turn at walls and edges, be stomped | |
+| `walker.py`, `hopper.py`, ... | one each | What is special | `Enemy` |
+| `pickup.py`, `goal.py`, `checkpoint.py`, `spring.py`, `hazard.py`, `crumbling.py`, `box.py` | one each | One object each | `Level` |
+| `main_menu.py`, `level_button.py`, `hud.py`, `pause_menu.py`, `result.py`, `settings_panel.py`, `button.py` | one each | One part of the screen each | subscribe |
+
+`Level` publishes `coins_changed`, `star_found`, `lives_changed`, `level_done` and
+`game_over`; the interface only listens.
+
+**On the ground?** `genie.physics.circle_cast` moves a circle of the hero's width a little
+down from the feet; ground is a hit whose normal points up. Two timers add coyote time and
+the jump buffer.
+
+**A stomp** is a contact while the hero falls and its feet are above the middle of the
+enemy; anything else hurts. It is decided in one place, `Hero.touch(enemy)`.
+
+**Walking enemies** cast one ray ahead (a wall) and one down before their feet (an edge).
+
+## 7. Input, UI, audio, saving
+
+- Actions: `Move` (axis1d), `Jump`, `Pause` (buttons), for keyboard and gamepad. Menus use the
+  engine's `ui_navigate`, `ui_submit`, `ui_cancel`.
+- Interface: a canvas of 640 x 360, so that the kit's 17-pixel buttons appear at a whole scale;
+  panels and buttons are `Sliced` with 5-pixel borders; buttons use the kit's raised image for
+  *Normal* and its flat one for *Pressed*.
+- Pause: `genie.time.scale = 0`.
+- Sounds and music are made by `tools/make_audio.py`; music ends as `.ogg`.
+- Saved in `genie.storage` under `levels`: `{"1": {"done": true, "stars": 2, "coins": 31}}`. Volumes
+  and fullscreen are bound to `genie.settings`.
+
+## 8. Risks and engine gaps
+
+**Not worked around: each waits for a decision** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+How each was found is in [NOTES](NOTES.md).
+
+| # | The game needs | The engine now | Suggestion | Needed for |
+|---|---|---|---|---|
+| 1 | Animations from sprite sheets | The atlas wants one file per frame; *slices* give still pieces. The kit has 65 strips, and so has nearly every pack | An importer `sheet`: frame size, animation names, frame rate, pivot; an animated prefab as from Aseprite | every animated prefab |
+| 2 | Tiled maps in the side view | An imported map lies flat on the floor; from the side only its edge shows, and nothing collides as ground. Each map also gets a tileset and an atlas of its own | Options of `tiled`: `"view": "side"` (cells become south faces, height up), `"thickness"` with tiles for tops and sides, several maps with one tileset | levels from Tiled |
+| 3 | A platformer's physics in pixels | 1 unit is always 1 metre. So: gravity is fixed at 10 and the scene's *Gravity* is ignored in `Vertical` (every body needs *Gravity Scale* 60); speeds are cut at 400 without a warning; at 60 steps a landing hero sinks 2 pixels and rises back in most of a second | Scene *Gravity* also for `Vertical`, and a *Units per Metre* setting (Box2D has it) that scales limits and tolerances. The sinking alone is helped by `step_rate` 480: 0.3 pixels | good feel; the numbers above work without it |
+| 4 | Standing *on* a platform | **Bug:** a `floor` tile's collision is centred on its line, so feet rest 2 units above what is drawn (half of *Wall Thickness*) | The top of the shape on the line | planks |
+| 5 | Planks one can jump through | `one_way` counts only for `floor` faces, not for the front faces a side-scroller is painted with. A drawn plank needs a second, invisible tile above it and a copy of its image without collision | `one_way` on front faces: the top of the cell | planks |
+| 6 | Bodies that ignore some others: the hero while flashing, enemies among themselves, shots | Everything collides with everything | *Collision Layer* and *Collides With* on Rigidbody and Trigger, named in the project, also for casts | hurt hero, enemies |
+| 7 | Switching on *Backdrop* | `set_layer` and `create_layer` over MCP cannot set it (nor *Perspective*); the editor can | Add both fields | every scene made by an agent |
+| 8 | The kit's letters as a font | Fonts are TrueType only | Fonts from an image, later. Until then genie's own pixel font, which is a design choice and no workaround | nothing |
+
+**Order I would close them:** 1, 6, 4, 5, 2, 7, then 3; 8 can wait.
+
+| Risk | Check |
+|---|---|
+| The hero catches on the seams between tiles | Measured: 1 second over 7 tiles at full speed, never slower, height changes under 0.4 pixels. Again with real levels |
+| One-way platforms | Measured: jumped through from below and landed on |
+| Three to five depth rows of 128 columns cost too much | *Performance* panel in the first real level |
+| The view confuses: is that block in my row? | Far rows tinted; the user judges |
+| Feel of the jump | The user judges |
+
+## 9. Build order
+
+| # | Step | Result to check | Needs gaps | Status |
+|---|---|---|---|---|
+| 0 | The approved engine changes | Tests of each | | |
+| 1 | Project, `art/`, imports | It opens; every image and animation is in the Assets panel | 1, 2 | |
+| 2 | Hero in a test room | Runs, jumps, stands on planks | 3, 4, 5 | |
+| 3 | Pickups, checkpoint, goal, `Level` | A room can be finished | | |
+| 4 | Enemies | Each does what the GDD says; stomp and hurt | 6 | |
+| 5 | Traps and boxes | The same | 6 | |
+| 6 | Level 1, Meadow, with its depth rows | Played from start to flag | 7 | |
+| 7 | Level 2, Factory | The same | | |
+| 8 | HUD, pause, results | All reachable with mouse, keys, gamepad | | |
+| 9 | Main menu, level selection, settings, saving; levels 3 to 9 as copies | Nine levels start, results are kept | | |
+| 10 | Sound and music | Every event is heard | | |
+| 11 | Polish, packaged build | The GDD's checklist | | |
+
+## 10. Testing
+
+- **Rules:** progress and level rules without a scene, in the engine's interpreter, as in billiards.
+- **With real input:** `tests/play.py` over MCP: jump heights against section 2, a stomp and a side
+  hit for each enemy, each trap, a checkpoint, Meadow from start to flag, the menu to all nine
+  levels, results after a restart.
+- **By eye:** screenshots of both levels on both renderers.
+- **By hand:** feel, difficulty, sound, by the user.
