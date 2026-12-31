@@ -27,7 +27,28 @@
               "class": "CameraComponent",
               "fields": {
                 "background_color": [0.03, 0.09, 0.06, 1.0],
-                "orthographic_size": 51.43
+                "orthographic_size": 51.43,
+                "post_effects": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "#ee6e8d54": "postfx/chromatic_aberration.postfx",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "textures": {
+                              "$list": []
+                            },
+                            "weight": 1.0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -348,7 +369,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, -205.0, 0.0]
+                  }
                 },
                 {
                   "class": "TextComponent",
@@ -357,8 +380,10 @@
                     "color": [0.96, 0.84, 0.54, 1.0],
                     "font_name": "fonts/Karla.ttf",
                     "font_size": 92.0,
+                    "height": 110.0,
                     "text": "BILLIARDS",
-                    "vertical_align": "Middle"
+                    "vertical_align": "Middle",
+                    "width": 900.0
                   }
                 },
                 {
@@ -388,7 +413,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, -138.0, 0.0]
+                  }
                 },
                 {
                   "class": "TextComponent",
@@ -397,8 +424,10 @@
                     "color": [0.93, 0.95, 0.96, 1.0],
                     "font_name": "fonts/Karla.ttf",
                     "font_size": 26.0,
+                    "height": 34.0,
                     "text": "8-ball for two",
-                    "vertical_align": "Middle"
+                    "vertical_align": "Middle",
+                    "width": 900.0
                   }
                 },
                 {
@@ -440,8 +469,10 @@
                         "color": [0.93, 0.95, 0.96, 1.0],
                         "font_name": "fonts/Karla.ttf",
                         "font_size": 24.0,
+                        "height": 56.0,
                         "text": "Start Game",
-                        "vertical_align": "Middle"
+                        "vertical_align": "Middle",
+                        "width": 300.0
                       }
                     },
                     {
@@ -473,7 +504,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, -50.0, 0.0]
+                  }
                 },
                 {
                   "class": "PrefabInstanceComponent",
@@ -512,8 +545,10 @@
                   "fields": {
                     "draw_mode": "Sliced",
                     "emissive": 1.0,
+                    "height": 56.0,
                     "image": "textures/ui.atlas#button-normal",
-                    "size_mode": "Manual"
+                    "size_mode": "Manual",
+                    "width": 300.0
                   }
                 },
                 {
@@ -566,8 +601,10 @@
                         "color": [0.93, 0.95, 0.96, 1.0],
                         "font_name": "fonts/Karla.ttf",
                         "font_size": 24.0,
+                        "height": 56.0,
                         "text": "Settings",
-                        "vertical_align": "Middle"
+                        "vertical_align": "Middle",
+                        "width": 300.0
                       }
                     },
                     {
@@ -599,7 +636,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, 22.0, 0.0]
+                  }
                 },
                 {
                   "class": "PrefabInstanceComponent",
@@ -638,8 +677,10 @@
                   "fields": {
                     "draw_mode": "Sliced",
                     "emissive": 1.0,
+                    "height": 56.0,
                     "image": "textures/ui.atlas#button-normal",
-                    "size_mode": "Manual"
+                    "size_mode": "Manual",
+                    "width": 300.0
                   }
                 },
                 {
@@ -692,8 +733,10 @@
                         "color": [0.93, 0.95, 0.96, 1.0],
                         "font_name": "fonts/Karla.ttf",
                         "font_size": 24.0,
+                        "height": 56.0,
                         "text": "Credits",
-                        "vertical_align": "Middle"
+                        "vertical_align": "Middle",
+                        "width": 300.0
                       }
                     },
                     {
@@ -725,7 +768,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, 94.0, 0.0]
+                  }
                 },
                 {
                   "class": "PrefabInstanceComponent",
@@ -764,8 +809,10 @@
                   "fields": {
                     "draw_mode": "Sliced",
                     "emissive": 1.0,
+                    "height": 56.0,
                     "image": "textures/ui.atlas#button-normal",
-                    "size_mode": "Manual"
+                    "size_mode": "Manual",
+                    "width": 300.0
                   }
                 },
                 {
@@ -818,8 +865,10 @@
                         "color": [0.93, 0.95, 0.96, 1.0],
                         "font_name": "fonts/Karla.ttf",
                         "font_size": 24.0,
+                        "height": 56.0,
                         "text": "Quit",
-                        "vertical_align": "Middle"
+                        "vertical_align": "Middle",
+                        "width": 300.0
                       }
                     },
                     {
@@ -851,7 +900,9 @@
                 },
                 {
                   "class": "PoseComponent",
-                  "fields": {}
+                  "fields": {
+                    "position": [0.0, 166.0, 0.0]
+                  }
                 },
                 {
                   "class": "PrefabInstanceComponent",
@@ -890,8 +941,10 @@
                   "fields": {
                     "draw_mode": "Sliced",
                     "emissive": 1.0,
+                    "height": 56.0,
                     "image": "textures/ui.atlas#button-normal",
-                    "size_mode": "Manual"
+                    "size_mode": "Manual",
+                    "width": 300.0
                   }
                 },
                 {
@@ -3544,7 +3597,9 @@
             },
             {
               "class": "PoseComponent",
-              "fields": {}
+              "fields": {
+                "scale": [0.39685723, 0.39685723]
+              }
             },
             {
               "class": "UiCanvasComponent",
