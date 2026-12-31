@@ -21,6 +21,7 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/video_component.hpp"
+#include "src/scene/vision_component.hpp"
 #include "src/video/video_manager.hpp"
 #include "src/vision/vision_manager.hpp"
 #ifndef GENIE_PLAYER_ONLY
@@ -271,7 +272,12 @@ void scene_walk::run() {
 #endif
   // What the cull volumes hide (spec/67_cull_volumes): in the game's own
   // views, and in Scene views that preview them.
-  if (!f_.offscreen && (f_.game_view || (gs_.editor_manager && gs_.editor_manager->cull_preview())))
+#ifndef GENIE_PLAYER_ONLY
+  const bool cull_preview = gs_.editor_manager && gs_.editor_manager->cull_preview();
+#else
+  const bool cull_preview = false;
+#endif
+  if (!f_.offscreen && (f_.game_view || cull_preview))
     scene_volumes_ = gather_cull_volumes(f_.sc, /*settled=*/!f_.game_view);
 
   f_.sc.for_each_layer_ordered([&](key_t name, layer& lyr) { add_layer(name, lyr); });
