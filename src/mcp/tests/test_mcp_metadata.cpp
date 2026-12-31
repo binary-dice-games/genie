@@ -422,6 +422,15 @@ TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
   ok("undo");
   EXPECT_EQ(names(), (std::vector<std::string>{"Ground", "Actors", "Sky"}));
 
+  ok("set_layer", {{"layer", "Sky"}, {"fields", {{"backdrop", true}, {"perspective", false}}}});
+  with_context([](genie::context& gs) {
+    gs.scene_manager->find("L"_key)->for_each_layer_ordered([](bdg::bison::key_t, genie::layer& l) {
+      const bool sky = l.get_as<std::string>("name"_key, "") == "Sky";
+      EXPECT_EQ(l.backdrop(), sky);
+      EXPECT_EQ(l.perspective_enabled(), !sky);
+    });
+  });
+
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"fields", {{"locked", false}}}})["code"], "unknown_field");
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"name", "Ground"}})["code"], "invalid_argument");
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 3}})["code"], "out_of_range");
