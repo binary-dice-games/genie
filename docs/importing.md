@@ -1,6 +1,6 @@
 # genie — Importing assets
 
-Importers turn files of other tools (Aseprite, Tiled, 3D models) into genie
+Importers turn files of other tools (sprite sheets, Aseprite, Tiled, 3D models) into genie
 asset **sources**. Describe an import once in a `.meta` file; from then on every
 build runs it again when the art changed. Sounds need no importer
 ([below](#sounds-wav-mp3-flac-ogg)).
@@ -27,7 +27,7 @@ build runs it again when the art changed. Sounds need no importer
 
 | Key | Meaning |
 |---|---|
-| `"importer"` | `aseprite`, `tiled` or `glb`. |
+| `"importer"` | `sheet`, `aseprite`, `tiled` or `glb`. |
 | `"sources"` | The input files, relative to the `.meta`. |
 | `"options"` | Optional. The importer's options from the tables below, with `_` for `-`: `true` is a flag, an array gives several values (`"view": ["isometric", "top"]`). Options naming a file are relative to the `.meta`. Not `--name`, `--assets`, `--force` or `--device`. |
 
@@ -139,9 +139,14 @@ Place the map by instantiating the prefab ([prefabs.md](prefabs.md)). In a
 project that uses [packages](packages.md), put the new assets in one the
 scene links.
 
+Several maps in one command, or in one `"sources"` list, share the atlas and the
+tileset `<name>`, and make a prefab each, named after its file.
+
 | Option | Meaning |
 |---|---|
-| `--name` | Asset name (default: the input file name). |
+| `--name` | Asset name (default: the first input's file name). |
+| `--view top\|side` | The map lies on the floor (default), or [stands up](#maps-for-a-side-view). |
+| `--thickness N` | With `--view side`: how many cells deep the blocks are (default 1). |
 | `--force` | Overwrite assets this tool did not create. |
 
 ### How Tiled content maps
@@ -154,13 +159,32 @@ scene links.
 | Tile and terrain probability | Tile `weight` (tile probability times that of each terrain in it). |
 | Tileset image | A stamp group named after the tileset, laid out like the image; drag over it in the Tiles panel to paint any rectangle of it. A terrain tile appears in the stamp as a copy. |
 | Tile animation | An animated tile; one frame rate per tile, so longer frames are repeated. |
-| Tile custom properties | Tile properties; `collision`, `nav_cost` and `ramp_heights` set the built-ins. |
+| Tile custom properties | Tile properties; `collision`, `occluder`, `ambient_occluder` (string), `one_way` (bool), `nav_cost` and `ramp_heights` set the built-ins. |
 | Tile collision shapes | `collision: Full` (the shape itself is not kept). |
 | Layer name, offset, opacity, tint, visibility | Child object name, pose position, tilemap color, object visibility. Group layers are flattened. |
 | Finite and infinite maps | Cell coordinates are kept, including negative ones. |
 
 Tiles that are only later frames of an animation are left out unless the map
 uses them. Mirrored tiles are loose: they join no stamp or terrain.
+
+### Maps for a side view
+
+`--view side` makes the ground of a [side-scroller](tilemaps.md#side-view-platformers)
+from a map drawn as one sees it in Tiled. The map's lowest row is level 0 (in an
+infinite map, the row above y = 0). Every tile becomes a block whose front shows
+the tile, solid if the tile's `collision` is not `None`.
+
+| In Tiled | Effect |
+|---|---|
+| Tile property `top` (string) | The tile shown on the top of its blocks; without it, the front again. |
+| Tile property `side` | The same for left, right and bottom. |
+| Tile property `one_way` (bool) | A plank: only a front, and a top if it has one, to jump up through. |
+| Layer property `thickness` (int) | Depth of the layer's blocks in cells, instead of the option's. 0: only pictures, no blocks. |
+| Layer property `depth` (int) | The depth row of the layer's front, 0 by default. Negative rows are farther away: scenery that moves more slowly under [perspective](perspective.md). |
+
+`top` and `side` name tiles by their id in Tiled: `5` in the same tileset,
+`floors:5` in the map's tileset called `floors`, and `floors:0,1,2` for one of
+several, picked by cell. Hidden sides get no tile. Tiles with a ramp have only a front.
 
 ### Using Tiled as the map editor
 
@@ -253,6 +277,48 @@ cell; they are drawn at the cell's size, as wanted.
 
 Transparent materials get a hard edge at half opacity, and glowing materials
 glow only in `lit` images.
+
+## Sprite sheets (`.png`)
+
+```sh
+pip install Pillow
+python tools/import/sheet_import.py Idle.png Run.png --frame 32 32 --name hero --assets my_game/assets
+```
+
+For images with the frames of an animation side by side, all of one size, as
+most asset packs have them. In a `.meta`:
+
+```json
+{
+  "import": {
+    "importer": "sheet",
+    "sources": ["../../art/hero/Idle.png", "../../art/hero/Run.png"],
+    "options": {"frame": [32, 32], "animations": ["idle", "run"], "frame_rate": 20, "pivot": [16, 32]}
+  }
+}
+```
+
+| Output under `assets/` | Contents |
+|---|---|
+| `textures/<name>/`, `<name>.meta`, `.info` | One atlas with every frame. |
+| `prefabs/<sprite>.prefab`, `.meta`, `.info` | An object playing the sprite's first animation; the `.info` lists them all. |
+
+| Option | Meaning |
+|---|---|
+| `--frame W H` | Size of a frame in pixels. Needed. |
+| `--animations NAME...` | The name of each file's animation (default: the file name), or, for one file, of each of its rows. |
+| `--frame-rate` | Frames a second (default 12). |
+| `--pivot X Y` | The point of the frame placed at the object's position, in pixels (default: the middle). `16 32` is the feet in a frame of 32 x 32. |
+| `--name` | Atlas name, and the sprite's (default: the first file name). |
+| `--no-prefab` | Write the atlas only. |
+| `--force` | Overwrite assets this tool did not create. |
+
+- Blank frames at the end of a row are dropped. A file with several rows and one
+  name is one animation, read row by row.
+- **Several sprites in one atlas:** name animations `sprite/animation`, such as
+  `ruby/idle ruby/spin emerald/idle`. Each sprite gets a prefab.
+- The frame rate is the prefab's, for all its animations; change it where an animation is
+  played if one needs another.
 
 ## Aseprite sprites (`.aseprite`, `.ase`)
 

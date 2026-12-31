@@ -556,7 +556,17 @@ terrain groups with tile corners, and each tileset image becomes one stamp
 group, which stands for Tiled's selecting from
 the tileset (spec/30 section 6.2). It writes the tilemap `"chunks"`
 field as a `$bison` value, encoded per bison's `FORMAT.md`, so it needs no
-built engine.
+built engine. With `--view side` a layer's tiles become blocks standing in one
+depth row, several cells deep. Which tiles their tops and sides show is said by
+properties of the front tile, not by options, so that one tileset serves every
+map and stays editable in Tiled. Maps imported together share one tileset, with
+the tiles of equal Tiled tilesets stored once.
+
+`sheet_import.py` cuts sprite sheets into the frames of named animations. It
+shares the writing of atlas and prefabs with `aseprite_import.py`
+(`sprite_assets.py`). It is an importer rather than an option of the
+`texture_atlas` toolchain because a sheet says nothing about its animations:
+an importer has a place for their names, and makes the animated prefab too.
 
 ## See also
 

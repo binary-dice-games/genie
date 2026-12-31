@@ -19,15 +19,14 @@ a slice pivot becomes the image pivot. Needs Pillow.
 """
 
 import argparse
-import json
 import math
 import os
-import re
 import struct
 import sys
 import zlib
 
 import import_request
+from sprite_assets import CHANNEL_WORDS, ImportError_, sanitize, unique, warn, write_json, write_sprites  # noqa: F401
 
 try:
     from PIL import Image, ImageChops
@@ -38,7 +37,6 @@ except ImportError as error:
 
 IMPORT_TAG = "imported:aseprite"
 MIN_FRAME_MS = 10  # shortest atlas frame; keeps repeat counts bounded
-CHANNEL_WORDS = ("color", "albedo", "normal", "depth")
 
 LAYER_VISIBLE, LAYER_BACKGROUND, LAYER_REFERENCE = 1, 8, 64
 LAYER_GROUP, LAYER_TILEMAP = 1, 2
@@ -56,29 +54,6 @@ BLEND_MODES = {
     16: ImageChops.add,
     17: ImageChops.subtract,
 }
-
-
-class ImportError_(Exception):
-    """A malformed or unsupported input."""
-
-
-def warn(message):
-    print(f"warning: {message}", file=sys.stderr)
-
-
-def sanitize(name, fallback="sprite"):
-    """A name safe in atlas source files: ``_`` separates the channel token
-    and ``@``/``,`` are reserved for slices."""
-    return re.sub(r"[^A-Za-z0-9-]+", "-", name).strip("-") or fallback
-
-
-def unique(name, used):
-    candidate, n = name, 1
-    while candidate.lower() in used:
-        n += 1
-        candidate = f"{name}-{n}"
-    used.add(candidate.lower())
-    return candidate
 
 
 # ── Aseprite parsing ─────────────────────────────────────────────────────────
@@ -435,46 +410,7 @@ def convert(sprite, base):
     return images, sequences, step
 
 
-# ── Output ───────────────────────────────────────────────────────────────────
-
-def write_json(path, document):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(document, f, indent=2)
-        f.write("\n")
-
-
-def write_info(path, description, kind):
-    """Writes an ``.info`` sidecar; an existing one (maybe edited) is kept."""
-    if not os.path.exists(path):
-        write_json(path, {"format": 1, "description": description, "tags": [f"kind:{kind}", IMPORT_TAG],
-                          "authored_by": "human"})
-
-
-def is_imported(assets, relative):
-    try:
-        with open(os.path.join(assets, relative + ".info"), encoding="utf-8") as f:
-            return IMPORT_TAG in json.load(f).get("tags", [])
-    except (OSError, ValueError):
-        return False
-
-
-def build_prefab(base, atlas, size, sequences, step):
-    """An object that plays the first of @p sequences; without any, a plain
-    sprite, since genie draws an animated one only while it has an animation."""
-    image = f"{atlas}#{base}"
-    components = [
-        {"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
-        {"class": "SpriteComponent", "fields": {"image": image, "width": float(size[0]), "height": float(size[1]),
-                                              "pivot_source": "Image"}},
-    ]
-    if sequences:
-        components.append({"class": "AnimatedSpriteComponent", "fields": {
-            "image": image, "animation": next(iter(sequences)),
-            "frame_rate": 1000 / step, "loop": True, "playing": True}})
-    return {"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": base},
-                                        "components": components, "children": []}}
-
+# ── Import ───────────────────────────────────────────────────────────────────
 
 def import_files(sources, assets, name=None, prefabs=True, force=False):
     """Imports ``.aseprite`` files into one atlas of the @p assets source tree.
@@ -496,54 +432,7 @@ def import_files(sources, assets, name=None, prefabs=True, force=False):
             pivots.append({"image": base, "pivot_px": [float(v) for v in sprite.pivot]})
         sprites.append((base, os.path.basename(source), sprite.size, sequences, step))
 
-    # Refuse before writing anything.
-    targets = [("textures", name)] + ([("prefabs", s[0]) for s in sprites] if prefabs else [])
-    if not force:
-        for folder, asset in targets:
-            relative = f"{folder}/{asset}"
-            if is_imported(assets, relative):
-                continue
-            for existing in (relative + ".meta", relative if folder == "textures" else relative + ".prefab"):
-                if os.path.exists(os.path.join(assets, existing)):
-                    raise ImportError_(f"{existing} already exists; pass --name or --force")
-
-    written = []
-
-    def emit(relative, document):
-        write_json(os.path.join(assets, relative), document)
-        written.append(relative)
-
-    texture_dir = os.path.join(assets, "textures", name)
-    ours = is_imported(assets, f"textures/{name}")
-    os.makedirs(texture_dir, exist_ok=True)
-    if ours:  # drop images of a previous import that are gone now
-        for file in os.listdir(texture_dir):
-            if file.endswith(".png") and file[:-4] not in images:
-                os.remove(os.path.join(texture_dir, file))
-    for stem, image in sorted(images.items()):
-        image.save(os.path.join(texture_dir, stem + ".png"))
-        written.append(f"textures/{name}/{stem}.png")
-
-    meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": name}],
-            "output_name": name, "filter": "nearest", "padding": 2}
-    if pivots:
-        meta["pivots"] = pivots
-    emit(f"textures/{name}.meta", meta)
-    file_names = ", ".join(s[1] for s in sprites)
-    write_info(os.path.join(assets, f"textures/{name}.info"), f"Sprites imported from {file_names}.", "atlas")
-    written.append(f"textures/{name}.info")
-
-    if prefabs:
-        for base, file_name, size, sequences, step in sprites:
-            emit(f"prefabs/{base}.prefab", build_prefab(base, f"textures/{name}.atlas", size, sequences, step))
-            emit(f"prefabs/{base}.meta", {"toolchain": "prefab",
-                                          "sources": [{"role": "prefab", "path": f"{base}.prefab"}]})
-            listed = ", ".join(sequences) or "none"
-            write_info(os.path.join(assets, f"prefabs/{base}.info"),
-                       f"Sprite imported from {file_name}. Animations: {listed}; "
-                       f"{1000 / step:g} frames per second.", "prefab")
-            written.append(f"prefabs/{base}.info")
-    return written
+    return write_sprites(assets, name, images, pivots, sprites, IMPORT_TAG, prefabs, force)
 
 
 def main(argv=None):
