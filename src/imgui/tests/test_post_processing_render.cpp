@@ -13,6 +13,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/post_effect_asset.hpp"
+#include "src/config/config.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/scene/camera_component.hpp"
@@ -370,6 +371,14 @@ TEST_P(PostProcessingRenderTest, InvertAndWeight) {
   expect_near(frame(), 0.5f, 0.5f, 0.5f);
   cam_->set_effect_enabled(0, false);
   EXPECT_EQ(frame()[3], 0); // disabled: no chain at all
+}
+
+TEST_P(PostProcessingRenderTest, TheConfigurationCanTurnEffectsOff) {
+  cam_->add_effect(fx("invert"));
+  genie::config::load_layers({extensions::from_json(R"({"render": {"post_processing": false}})")});
+  EXPECT_EQ(frame()[3], 0); // no chain at all
+  genie::config::load_layers({});
+  expect_near(frame(), 1.0f - kBackground[0], 1.0f - kBackground[1], 1.0f - kBackground[2]);
 }
 
 TEST_P(PostProcessingRenderTest, ParamOverrideAndResolveTint) {

@@ -11,6 +11,11 @@ They use only the editor and Python scripts, no C++ extensions.
 
 ## Running one
 
+Play them in the browser: <https://binary-dice-games.github.io/genie/>. Every
+folder here with a `genie.project` is published there from `main`
+([how](../docs/releases.md#the-engine-in-the-browser)); playing over the
+network needs the desktop engine.
+
 From the repository root, after [building genie](../docs/building.md):
 
 ```sh

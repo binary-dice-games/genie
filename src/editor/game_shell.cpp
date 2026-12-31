@@ -14,6 +14,7 @@
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
+#include "src/player/view_fit.hpp"
 
 #include <ui/ui_importer.hpp>
 
@@ -105,7 +106,10 @@ void game_shell::on_init() {
     elem["__wish_id"_key] = id;
     scale_ui_sizes(*elem);
   }
-  tree.with("game.view", [&](const auto& e) { view_ = e; });
+  tree.with("game.view", [&](const auto& e) {
+    view_ = e;
+    apply_view_fit(*e, ""); // unset: the view fills the window
+  });
   auto id_of = [&](const char* path, key_t& out) {
     tree.with(path, [&](const auto& e) { out = e->template as<key_t>("__wish_id"_key); });
   };

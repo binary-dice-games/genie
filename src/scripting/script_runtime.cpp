@@ -9,6 +9,7 @@
 #include "src/scripting/script_runtime.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/packaging/vfs.hpp"
+#include "src/platform/platform.hpp"
 
 #include "src/loading/scene_loader.hpp"
 #include "src/persistence/save_directory.hpp"
@@ -33,6 +34,8 @@
 #include "net/http_client.hpp"
 #include "src/rmi/shared/ids.hpp"
 #include <ui/ui_elements/object_inspector.hpp>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -236,6 +239,41 @@ std::string url_host(const std::string& url) {
 
 /// What genie.open_url() accepts: http(s) with a host, printable characters
 /// only. Nothing else may reach the system, e.g. `file:` or an option.
+/// The groups of settings scripts may read: not those with tokens, folders and
+/// allowed hosts. "game" is the game's own.
+bool is_script_setting(const std::string& path) {
+  for (const char* group : {"game.", "video.", "render.", "audio.", "controls."})
+    if (path.rfind(group, 0) == 0)
+      return true;
+  return false;
+}
+
+/// The bool, number or string at dotted @p path of the configuration as JSON;
+/// "null" when it is not set or is something else.
+std::string config_scalar_json(const std::string& path) {
+  const dynamic* group = &config::root();
+  size_t start = 0;
+  for (size_t dot; (dot = path.find('.', start)) != std::string::npos; start = dot + 1) {
+    const auto* child = group->findField<dynamic_ptr>(key_t{path.substr(start, dot - start)});
+    if (!child || !*child)
+      return "null";
+    group = child->get();
+  }
+  const field* f = group->findField(key_t{path.substr(start)});
+  if (!f)
+    return "null";
+  nlohmann::json out;
+  if (const auto* b = f->get<bool>())
+    out = *b;
+  else if (const auto* i = f->get<int32_t>())
+    out = *i;
+  else if (const auto* s = f->get<std::string>())
+    out = *s;
+  else if (const auto* x = f->get<float>())
+    out = *x;
+  return out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 bool is_web_address(const std::string& url) {
   std::string scheme = url.substr(0, url.find("://"));
   std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -1393,7 +1431,7 @@ struct script_runtime::impl
       budget_warned = true;
       log_warning(
           kLogComponent,
-          "frame script budget (" + std::to_string(limits.frame_ms) +
+          "frame script budget (" + std::to_string(limits.frame_ms * limits.overrun) +
               " ms) exhausted; remaining scripts skip this frame");
     }
     return false;
@@ -3188,6 +3226,26 @@ struct script_runtime::impl
       if (rt->svc.request_quit)
         rt->svc.request_quit();
       py_newnone(py_retval());
+      return true;
+    });
+    // genie.platform
+    py_bindfunc(m, "platform_json", [](int argc, py_StackRef argv) -> bool {
+      (void)argv;
+      PY_CHECK_ARGC(0);
+      const platform::info& p = platform::current();
+      const nlohmann::json doc = {{"os", p.os}, {"mobile", p.mobile}, {"touch", p.touch}, {"quality", p.quality},
+          {"cpu_cores", p.cpu_cores}, {"memory_mb", p.memory_mb}, {"tags", p.tags()},
+          {"all_tags", platform::all_tags()}};
+      py_newstr(py_retval(), doc.dump().c_str());
+      return true;
+    });
+    py_bindfunc(m, "config_json", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      const std::string path = py_tostr(py_arg(0));
+      if (!is_script_setting(path))
+        return ValueError("platform.setting() reads game.*, video.*, render.*, audio.* and controls.*");
+      py_newstr(py_retval(), config_scalar_json(path).c_str());
       return true;
     });
     py_bindfunc(m, "open_url", [](int argc, py_StackRef argv) -> bool {

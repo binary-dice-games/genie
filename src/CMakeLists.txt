@@ -404,6 +404,8 @@ add_library(genie_core STATIC
   ${genie_module_inc}
   config/config.hpp
   config/config.cpp
+  platform/platform.hpp
+  platform/platform.cpp
   extensions/extension.hpp
   extensions/extension_registry.hpp
   extensions/extension_registry.cpp
@@ -549,6 +551,8 @@ add_library(genie_core STATIC
   input/input_gesture_recognizer.cpp
   input/input_manager.hpp
   input/input_injector.cpp
+  input/touch_overlay.hpp
+  input/touch_overlay.cpp
   input/input_manager.cpp
   input/cursor_manager.hpp
   input/cursor_manager.cpp
@@ -826,6 +830,9 @@ add_library(genie_core STATIC
   imgui/pipeline_guard.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
+  imgui/touch_controls.hpp
+  imgui/touch_controls.cpp
+  player/view_fit.hpp
   imgui/sight_pass.hpp
   imgui/sight_pass.cpp
   imgui/thumbnail_generator.hpp

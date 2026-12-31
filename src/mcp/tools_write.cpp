@@ -707,6 +707,8 @@ json undo_redo(tool_context& tc, const json& a, bool undo) {
 }
 
 json save_scene(tool_context& tc, const json& a) {
+  if (tc.em.in_play_session())
+    throw tool_error("busy", "play mode is on: the scene holds play-time state", "set_play_state \"stop\" first");
   auto sc = resolve_scene(tc, a);
   const std::string name = key_name(sc.key);
   const std::string path = a.value("path", "scenes/" + name + ".scene");

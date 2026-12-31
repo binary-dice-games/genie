@@ -129,11 +129,16 @@ output files that bake produced) is persisted at
 {
   "entries": [
     {"meta_path": "shaders/demo_tint.meta", "signature": "b2aaed31bcd5796e",
-     "content": "5f1c0a9e33d2b871",
+     "content": "5f1c0a9e33d2b871", "output_content": "0d4b7a1c9e22f630",
      "outputs": ["shaders/demo_tint.frag.spv", "shaders/demo_tint.shader"]}
   ]
 }
 ```
+
+`content` (the inputs' bytes) keeps an asset whose timestamps alone changed up
+to date, but only while `output_content` still matches the baked files. The
+editor's Save overwrites both a baked scene and its source; reverting the source
+then restores the recorded bytes, and the saved output must be baked over.
 
 Two deliberate departures from "just serialize a `dynamic` with
 `bison::extensions::to_json()`":

@@ -638,6 +638,13 @@ shipped.
   resolve. `pause()` freezes; `step()` (from edit mode it first plays)
   pauses and queues one frame. `enter_edit_mode()` is the shell's start
   state.
+- An editor session (`genie::server::set_editor_mode()`) is `stopped` from
+  its creation, not from the shell's: the app loads the scene first, and
+  frames drawn in between could run its scripts on the scene being edited.
+- No scene file is written during a play session (File > Save / Save As are
+  disabled, MCP `save_scene` refuses; prefabs refuse too): the live scene
+  holds play-created objects and script-set values, and
+  `genie.scene.load()` may even have put another scene under its name.
 - UI: centered Play/Pause/Step toolbar buttons (Play checked while playing
   or paused, its tooltip switching to Stop), Edit menu items, Ctrl+P
   (Play/Stop), Ctrl+Shift+P (Pause), Ctrl+Alt+P (Step), and the Scene tab

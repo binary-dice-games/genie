@@ -842,6 +842,14 @@ TEST_F(McpTest, SingleChangeCallsAreLabelledByTheChangeUnlessLabelled) {
   EXPECT_EQ(r["undo_label"], "AI: Nudge");
 }
 
+TEST_F(McpTest, SaveSceneIsRefusedDuringPlayMode) {
+  ok("create_scene", {{"name", "S"}});
+  ok("set_play_state", {{"state", "play"}});
+  fail("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});
+  ok("set_play_state", {{"state", "stop"}});
+  ok("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});
+}
+
 TEST_F(McpTest, SaveSceneReturnsItsSavePoint) {
   ok("create_scene", {{"name", "S"}});
   json r = ok("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});

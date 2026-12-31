@@ -9,6 +9,8 @@
 #include "src/packaging/vfs.hpp"
 
 #include "src/input/input_manager.hpp"
+
+#include "src/input/touch_overlay.hpp"
 #include "src/scene/ref_param.hpp"
 
 #include "src/input/input_config.hpp"
@@ -273,6 +275,39 @@ struct input_manager::impl {
   std::shared_ptr<const input_injector> injector;
   injected_state injected;
 
+  // set_touch_overlay(): on-screen controls.
+  std::shared_ptr<touch_overlay> overlay;
+  bool touch_controls_visible = true;
+
+  /// The overlay takes its fingers out of @p touches, and the mouse button
+  /// SDL presses for one of them.
+  void take_overlay_touches(std::vector<touch_point>& touches) {
+    if (!overlay)
+      return;
+    overlay->update(touches, touch_controls_visible && !captured);
+    if (overlay->any_held())
+      last_device = input_device::touch;
+    if (overlay->owns_pointer())
+      digital[key_t{"mouse_left"}] = false;
+  }
+
+  /// Adds what the on-screen controls hold to what the bindings resolved to.
+  void add_overlay_action(const std::string& map, const std::string& name, key_t kind, resolved_state& out) const {
+    if (!overlay || captured)
+      return;
+    const std::optional<touch_action> held = overlay->action(map, name);
+    if (!held)
+      return;
+    if (kind.id == "button"_key.id) {
+      out.pressed = out.pressed || held->pressed;
+    } else if (kind.id == "axis1d"_key.id) {
+      out.value = std::clamp(out.value + held->x, -1.0f, 1.0f);
+    } else if (kind.id == "axis2d"_key.id) {
+      out.value_x = std::clamp(out.value_x + held->x, -1.0f, 1.0f);
+      out.value_y = std::clamp(out.value_y + held->y, -1.0f, 1.0f);
+    }
+  }
+
   void overlay_injected_devices(bool resampled) {
     if (!injector)
       return;
@@ -387,6 +422,7 @@ struct input_manager::impl {
       sample_accelerometer_from_sdl();
     }
 
+    take_overlay_touches(touches);
     apply_touch_points(touches);
   }
 
@@ -780,7 +816,9 @@ void input_manager::debug_set_axis_value(key_t control, float value) {
 }
 
 void input_manager::debug_inject_touch_points(const std::vector<touch_point>& touches) {
-  impl_->apply_touch_points(touches);
+  std::vector<touch_point> left = touches;
+  impl_->take_overlay_touches(left);
+  impl_->apply_touch_points(left);
 }
 
 void input_manager::debug_advance_time(std::chrono::milliseconds delta) {
@@ -875,6 +913,35 @@ void input_manager::set_injector(std::shared_ptr<const input_injector> injector)
   impl_->injector = std::move(injector);
 }
 
+void input_manager::set_touch_overlay(std::shared_ptr<touch_overlay> overlay) {
+  impl_->overlay = std::move(overlay);
+}
+
+const std::shared_ptr<touch_overlay>& input_manager::get_touch_overlay() const {
+  return impl_->overlay;
+}
+
+void input_manager::set_touch_controls_visible(bool visible) {
+  impl_->touch_controls_visible = visible;
+}
+
+bool input_manager::touch_controls_visible() const {
+  return impl_->touch_controls_visible;
+}
+
+bool input_manager::has_enabled_action(const std::string& path) const {
+  const auto slash = path.find('/');
+  const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+  for (const auto& map_name : impl_->enabled_maps) {
+    if (slash != std::string::npos && path.compare(0, slash, map_name) != 0)
+      continue;
+    // Resolved on every tick from the one after the map was enabled.
+    if (impl_->last_resolved.count(map_name + "/" + name) != 0)
+      return true;
+  }
+  return false;
+}
+
 void input_manager::debug_tick() {
   resolve_and_emit(/*use_real_sdl=*/false);
 }
@@ -929,6 +996,7 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
         return;
 
       impl::resolved_state resolved = impl_->resolve_action(action);
+      impl_->add_overlay_action(map_name, action_name, action.get_as<key_t>("kind"_key, "button"_key), resolved);
       impl_->overlay_injected_action(
           map_name + "/" + action_name, action.get_as<key_t>("kind"_key, "button"_key), resolved);
       impl::resolved_state& prev = impl_->last_resolved[map_name + "/" + action_name];
@@ -1124,6 +1192,18 @@ void register_input_manager() {
           attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
           attr<Description>("Resolved value of an \"axis2d\" action, as of the most recent tick(). Params: "
                             "\"action_name\" (string). Returns \"x\"/\"y\" (float).")});
+  proto->addMethod(
+      "show_touch_controls"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<input_manager&>(self).set_touch_controls_visible(p.as<bool>("visible"_key));
+            return {};
+          },
+          attr<DisplayName>("show_touch_controls"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"visible:bool"}),
+          attr<Description>("Show or hide the on-screen touch controls, where the platform has them "
+                            "(docs/platforms.md). Params: \"visible\" (bool).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Input Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session input resolution engine: resolves device input into named actions and "

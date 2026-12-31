@@ -112,6 +112,7 @@ A project is a directory holding a `genie.project` manifest (JSON, read with
 | `resources_dir` | string | `"resources"` | Baked output; the session sandbox root. |
 | `folders` | (string \| `{path, name}`)[] | `[]` | External source folders, each mounted as the top-level folder `name` (default: its own). |
 | `input_maps` | string[] | `[]` | Action maps loaded and enabled at startup, in order. |
+| `platforms` | object | `{}` | Settings by platform tag (`mobile`, `browser`, `touch`, `low`, ...), merged over `settings` where the tag applies, in the order of `platform::info::tags()` (`src/platform/platform.hpp`, docs/platforms.md). An unknown tag fails the open. |
 | `settings` | object | `{}` | Same dotted-key tree as `genie.json` (`video.width`, `render.mode`, `render.fps`, `audio.master_volume`, ...), lowest-precedence layer of `genie::config`. |
 
 `genie::project::open(path)` (`src/server/project.hpp`) accepts the directory or the manifest file itself,

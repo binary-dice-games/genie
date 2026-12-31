@@ -1,0 +1,1 @@
+genie_add_test(genie_platform_tests test_platform.cpp test_view_fit.cpp)

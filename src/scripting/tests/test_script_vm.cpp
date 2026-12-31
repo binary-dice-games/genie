@@ -245,6 +245,29 @@ TEST(Sandbox, FrameBudgetIsShared) {
   EXPECT_GE(vm->frame_budget_remaining_ms(), 19.0);
 }
 
+// As in the browser: a slow script is told its budget but not stopped at once.
+TEST(Sandbox, AnOverrunIsAllowedUpToItsLimit) {
+  script_limits limits;
+  limits.callback_ms = 20;
+  limits.frame_ms = 50;
+  limits.overrun = 100;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  {
+    script_vm::entry e(*vm);
+    EXPECT_LE(vm->callback_remaining_ms(), 20.0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(vm->callback_remaining_ms(), 0.0);
+  }
+  const script_result r = vm->exec("n = 0\nfor i in range(1000):\n  n += i\n", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+
+  limits.overrun = 2;
+  auto strict = make_vm(limits);
+  strict->begin_frame();
+  EXPECT_TRUE(strict->exec("while True: pass", "<t>").timed_out);
+}
+
 TEST(Sandbox, RecursionStops) {
   script_limits limits;
   limits.callback_ms = 5000; // RecursionError, not a timeout, even on a busy machine

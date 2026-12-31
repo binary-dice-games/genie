@@ -177,6 +177,7 @@ pose.members()                           # what a reference exposes
 | `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
 | `genie.time.left` | Seconds this callback or coroutine step may still run before the engine stops the script ([long work](#long-work)). |
 | `genie.open_url(url)` | Open a web address (`https://` or `http://`, else `ValueError`) in the player's browser. `False` when it could not. |
+| `genie.platform.os`, `.mobile`, `.touch`, `.quality`, `.tags`, `.has(tag)`, `.setting(path, default)` | What the game runs on, and the project's settings for it ([platforms.md](platforms.md)). |
 | `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
 | `genie.cursor.set(path)`, `.reset()`, `.path`, `.mode` | The mouse cursor over the game: a `.cursor` asset ([cursors.md](cursors.md)), still or animated; `reset()` is the system's. `mode` is `'None'`, `'System'` or `'Sprite'` (drawn into the picture, so effects bend it too). Stop resets it. |
 | `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
@@ -281,7 +282,9 @@ they can only reach what genie hands them:
   `frame_ms` (50) for all scripts per frame, `load_ms` (1000) to load one
   script with its imports, `heap_mb` (64) per session,
   `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
-  (1024). A script that raises, runs out of time (an endless loop) or out
+  (1024). `overrun` (1; 10 in the browser, where scripts run slower) is how many
+  times over the three time limits a script may run before it is stopped;
+  `genie.time.left` does not count it. A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
   the Inspector; other scripts keep running. The time the engine takes to
   open a network session (`genie.multiplayer.host`/`connect`) or to start

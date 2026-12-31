@@ -77,11 +77,11 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   genie_add_test(genie_frame_count_tests bench/test_frame_counts.cpp)
 endif()
 
-# The script that packs a project for the WebAssembly player.
+# The scripts that pack projects and build the site for the WebAssembly player.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT EMSCRIPTEN)
   add_test(NAME genie_pack_project
-      COMMAND ${Python3_EXECUTABLE} -m unittest test_pack_project
+      COMMAND ${Python3_EXECUTABLE} -m unittest test_pack_project test_build_site
       WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/wasm)
 endif()
 
@@ -144,6 +144,7 @@ endif()
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/config/tests" "${CMAKE_BINARY_DIR}/src/config/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/platform/tests" "${CMAKE_BINARY_DIR}/src/platform/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src/assets/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/audio/tests" "${CMAKE_BINARY_DIR}/src/audio/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/physics/tests" "${CMAKE_BINARY_DIR}/src/physics/tests")

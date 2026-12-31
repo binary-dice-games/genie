@@ -104,6 +104,24 @@ TEST(ProjectTest, OpensManifestFileWithEveryKey) {
   fs::remove_all(dir);
 }
 
+TEST(ProjectTest, PlatformGroupsNeedKnownTags) {
+  auto dir = project_with(
+      R"({"startup_scene": "scenes/start.scene", "platforms": {"low": {"render": {"fps": 30}}, "touch": {}}})");
+  const auto p = genie::project::open(dir);
+  ASSERT_TRUE(p.platforms);
+  EXPECT_TRUE(p.platforms->findField<dynamic_ptr>("low"_key));
+  fs::remove_all(dir);
+
+  auto unknown = project_with(R"({"startup_scene": "scenes/start.scene", "platforms": {"phone": {}}})");
+  EXPECT_NE(open_error(unknown).find("unknown tag \"phone\""), std::string::npos);
+  EXPECT_NE(open_error(unknown).find("mobile"), std::string::npos); // names the ones there are
+  fs::remove_all(unknown);
+
+  auto wrong_type = project_with(R"({"startup_scene": "scenes/start.scene", "platforms": {"low": 3}})");
+  EXPECT_NE(open_error(wrong_type).find("\"low\" must be an object"), std::string::npos);
+  fs::remove_all(wrong_type);
+}
+
 TEST(ProjectTest, RejectsMissingWrongTypedAndFutureManifests) {
   auto missing = make_project_dir();
   EXPECT_NE(open_error(missing).find("no such project manifest"), std::string::npos);
@@ -255,6 +273,22 @@ TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
   params["name"_key] = "Level"_key;
   scenes.call("load"_key, std::move(params)).get();
   with_context([](genie::context& gs) { EXPECT_NE(gs.scene_manager->find("Level"_key), nullptr); });
+}
+
+// The app loads the scene before it creates the editor shell: an editor session
+// has to be in edit mode already, or the scene's scripts run on it meanwhile.
+class EditorSessionTest : public ProjectSessionTest {
+ protected:
+  void configure_server(genie::server& srv) override {
+    ProjectSessionTest::configure_server(srv);
+    srv.set_editor_mode(true);
+  }
+};
+
+TEST_F(EditorSessionTest, StartsInEditModeBeforeAnyShell) {
+  with_context([](genie::context& gs) {
+    EXPECT_EQ(gs.simulation_now(), genie::context::simulation_state::stopped);
+  });
 }
 
 /// A project with player settings of an earlier run, where saves go.

@@ -11,6 +11,7 @@
 #include "app/app_options.hpp"
 #include "app/install_layout.hpp"
 #include "src/config/config.hpp"
+#include "src/server/project.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -207,6 +208,31 @@ TEST(AppOptionsPrecedenceTest, CommandLineBeatsConfigFileBeatsProjectSettings) {
   EXPECT_TRUE(o.vsync);      // project settings
   EXPECT_EQ(o.max_fps, 30);  // project settings
   EXPECT_TRUE(o.mute);       // config file
+}
+
+TEST(AppOptionsPrecedenceTest, ThePlatformsSettingsLieBetweenTheProjectsAndTheConfigFile) {
+  bdg::genie::project p;
+  p.settings = bison::extensions::from_json(R"({"video": {"width": 800, "height": 600}, "render": {"fps": 60}})");
+  p.platforms = bison::extensions::from_json(
+      R"({"android": {"video": {"width": 640, "height": 360}, "render": {"fps": 30}}, "high": {"render": {"fps": 1}}})");
+  auto config_file = bison::extensions::from_json(R"({"video": {"height": 400}})");
+  auto flags = cli({{"platform", "android"}, {"width", "1600"}});
+  auto o = app::parse_app_options(flags);
+  bdg::genie::platform::info machine;
+  machine.quality = "high";
+  config::load_layers(app::config_layers(p, app::resolve_platform(o, machine), config_file, flags));
+  app::resolve_from_config(o);
+  EXPECT_EQ(o.max_fps, 30);
+  EXPECT_EQ(o.height, 400);
+  EXPECT_EQ(o.width, 1600);
+
+  try {
+    app::resolve_platform(app::parse_app_options(cli({{"platform", "phone"}})), machine);
+    FAIL() << "an unknown tag was accepted";
+  } catch (const app::app_error& e) {
+    EXPECT_EQ(e.code(), app::kExitBadOption);
+    EXPECT_NE(std::string(e.what()).find("\"phone\""), std::string::npos);
+  }
 }
 
 TEST(AppOptionsPrecedenceTest, FlagsLeftAtTheirDefaultsAreNotACommandLineLayer) {

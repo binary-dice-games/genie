@@ -1,0 +1,123 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file touch_overlay.hpp
+ * @brief On-screen sticks and buttons for touch screens: which finger holds
+ *        which control, and what the input actions they stand for get
+ *        (docs/platforms.md, "Touch controls").
+ */
+#pragma once
+
+#include "src/bison/bison_object.hpp"
+#include "src/input/input_gesture_recognizer.hpp"
+#include "src/math/rect.hpp"
+#include "src/math/vec2.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+/// @brief One stick or button of the overlay.
+struct touch_control {
+  bool stick = false;
+  std::string action;  ///< `"<map>/<action>"`, or a bare action name.
+  std::string label;   ///< Text on a button.
+  bool right = false;  ///< Placed from the right edge, else the left one.
+  bool top = false;    ///< Placed from the top edge, else the bottom one.
+  vec2 offset{0.2f, 0.2f}; ///< From that corner to the centre; 1 is the view's short side.
+  float size = 0.15f;  ///< Diameter, in the same unit.
+  float value = 1.0f;  ///< What a button gives to an axis action.
+};
+
+/// @brief What the overlay adds to an input action.
+struct touch_action {
+  bool pressed = false;
+  float x = 0.0f; ///< Axis1D value, or Axis2D x.
+  float y = 0.0f; ///< Axis2D y; down is positive, as on gamepads.
+};
+
+/// @brief Where the game is in the window, in window pixels.
+struct touch_view {
+  vec2 window{0.0f, 0.0f}; ///< The window's size.
+  rect area{};             ///< The part of the view that controls may use (its safe area).
+};
+
+/**
+ * @brief The overlay of one session. Render thread only.
+ *
+ * Every frame `input_manager` hands update() the fingers on the screen; the
+ * overlay keeps those that went down on a control until they lift, wherever
+ * they move, and leaves the others to the game. The view then draws the
+ * controls and says where it is with set_view(); a frame without one (another
+ * scene view, a menu over the game) releases everything.
+ */
+class touch_overlay {
+ public:
+  /// @brief Reads the settings group `"controls"`. Controls without an
+  ///        `"action"` are skipped.
+  explicit touch_overlay(const bison::dynamic& settings);
+
+  /// @brief The overlay the configuration asks for, or null when
+  ///        `controls.overlay` is off or there are no controls.
+  static std::shared_ptr<touch_overlay> from_config();
+
+  const std::vector<touch_control>& controls() const { return controls_; }
+  float opacity() const { return opacity_; }
+
+  /// @brief Show or hide one control (its action may not be in use now).
+  void set_shown(size_t control, bool shown);
+  bool shown(size_t control) const { return held_[control].shown; }
+
+  /// @brief The controls are on screen this frame, in @p view.
+  void set_view(const touch_view& view);
+
+  /**
+   * @brief Take this frame's fingers; call once per frame.
+   * @param touches  Every finger, in fractions of the window. The overlay's
+   *                 own are removed.
+   * @param enabled  False releases everything and takes no finger.
+   */
+  void update(std::vector<touch_point>& touches, bool enabled = true);
+
+  /// @brief What the held controls of @p map's action @p name add up to, or
+  ///        nothing when none is held.
+  std::optional<touch_action> action(const std::string& map, const std::string& name) const;
+
+  /// @brief Is the finger that also acts as the mouse on a control (or did it
+  ///        just leave one)? The mouse is then not the game's.
+  bool owns_pointer() const { return owns_pointer_; }
+  bool any_held() const;
+
+  /// @brief A control's place in window pixels, for drawing.
+  struct placed {
+    vec2 center{0.0f, 0.0f};
+    float radius = 0.0f;
+    vec2 knob{0.0f, 0.0f}; ///< Sticks: where the knob is, -1..1 on each axis.
+    bool held = false;
+  };
+  placed place(size_t control) const;
+
+ private:
+  struct hold {
+    std::optional<uint64_t> finger;
+    vec2 knob{0.0f, 0.0f};
+    bool shown = true;
+  };
+  bool taken(uint64_t finger) const;
+  void follow(size_t control, vec2 point);
+
+  std::vector<touch_control> controls_;
+  std::vector<hold> held_; ///< One per control.
+  float opacity_ = 0.35f;
+  float scale_ = 1.0f;
+  touch_view view_;
+  bool on_screen_ = false;             ///< set_view() since the last update().
+  std::vector<uint64_t> known_;        ///< The fingers of the last update().
+  std::optional<uint64_t> pointer_;    ///< The finger SDL turns into the mouse.
+  bool owns_pointer_ = false;
+};
+
+} // namespace bdg::genie

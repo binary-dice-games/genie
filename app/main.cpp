@@ -31,6 +31,7 @@
 #include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_directory.hpp"
+#include "src/platform/platform.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/texture_streamer.hpp"
@@ -58,6 +59,7 @@
 #include <gflags/gflags.h>
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_misc.h>
 
 #ifdef __EMSCRIPTEN__
@@ -175,6 +177,9 @@ renderer_pair make_backend(const app::app_options& o, const std::string& title) 
 }
 
 renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
+  // Trying a touch screen's settings on a desktop: the mouse is the finger.
+  if (genie::platform::current().simulated && genie::platform::current().touch)
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
   renderer_pair out = make_backend(o, title);
   // Automated runs need every image in their first frames.
   out.gpu->state<genie::texture_streamer>().set_enabled(
@@ -354,9 +359,16 @@ prepared prepare(int argc, char** argv) {
     throw app::app_error(app::kExitBadOption, e.what());
   }
 
-  // Project settings < --config file < explicit command-line flags.
-  genie::config::load_layers({out.project.settings, genie::config::read_file(out.options.config),
-      app::command_line_config_layer(flags)});
+  // Project settings < its settings for this platform < --config file <
+  // explicit command-line flags.
+  genie::platform::set_current(app::resolve_platform(out.options, genie::platform::detect()));
+  const genie::platform::info& platform = genie::platform::current();
+  genie::config::load_layers(
+      app::config_layers(out.project, platform, genie::config::read_file(out.options.config), flags));
+  std::string tags;
+  for (const std::string& tag : platform.tags())
+    tags += (tags.empty() ? "" : ", ") + tag;
+  genie::log_info("platform", "platform: " + tags + (platform.simulated ? " (--platform)" : ""));
   app::resolve_from_config(out.options);
 
   if (out.options.list_scenes) {
@@ -457,6 +469,7 @@ bison::rmi::shared::serializer_ptr rpc_serializer() {
 struct browser_app {
   bison::rmi::transport::memory_server_transport transport;
   std::unique_ptr<genie::server> server;
+  genie::deferred_capable_renderer* gpu = nullptr; ///< owned by `server`
   std::thread client_thread;
   std::atomic<bool> client_done{false};
   std::atomic<int> rc{0};
@@ -515,13 +528,22 @@ void browser_frame(void* arg) {
   } catch (const std::exception& e) {
     std::cerr << "[genie] render error: " << e.what() << "\n";
   }
-  if (running && !a->client_done.load())
+  if (running) {
+    if (a->client_done.load())
+      a->gpu->request_close(); // the next run_frame() tears the renderer down
     return;
+  }
   emscripten_cancel_main_loop();
-  a->server->stop();
-  if (a->client_thread.joinable())
-    a->client_thread.join();
-  std::cout << "[genie] exited (" << a->rc.load() << ")" << std::endl;
+  // Not on this thread: the threads that end here run work on the browser
+  // main thread (closing audio, writing saves), so joining them would hang
+  // the page.
+  std::thread([a] {
+    if (a->client_thread.joinable())
+      a->client_thread.join();
+    a->server->stop();
+    std::cout << "[genie] exited (" << a->rc.load() << ")" << std::endl;
+    MAIN_THREAD_EM_ASM({ if (Module['onGameEnded']) Module['onGameEnded']($0); }, a->rc.load());
+  }).detach();
 }
 
 int run_in_browser(prepared p) {
@@ -531,6 +553,7 @@ int run_in_browser(prepared p) {
   auto* a = new browser_app; // lives for the rest of the page
   auto rp = make_renderer(p.options, p.title);
   auto* gpu = rp.gpu;
+  a->gpu = gpu;
   a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer), rpc_serializer());
   a->server->set_project(p.project);
   a->server->set_editor_mode(p.options.mode == app::app_mode::editor);
