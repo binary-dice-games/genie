@@ -164,7 +164,7 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 17 | Reading back the speed a script has just set | `.velocity` is the old one until the next physics step. When a frame is shorter than a step, a jump is lost: the next frame reads 0 and sets it again | 30 steps a second and frames of 17 ms: two of three jumps lost. At the game's 240 steps it takes more than 240 frames a second | Approved, done in `c32bd79d` |
 | 18 | Escape opens the pause | The same press also closes it: `ui_cancel` is Escape too, and reaches the panel just opened. `P` and Start work | Escape and `P` sent to level 1 | Approved, done in `ecdbb6ad` |
 | 19 | A log without warnings | "tilemap: cell 32 x 32 does not divide the scene cell 16" for every map while its tileset is still loading | Opening any level in the editor | Approved, done in `5ca23133` |
-| 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | |
+| 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
 
 ## Ideas for the tutorial
 

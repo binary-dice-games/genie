@@ -1,7 +1,7 @@
 # Platformer — Technical Design Document
 
 How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
-**approved and built**; gap 20 of the [notes](NOTES.md#engine-gaps) waits for a decision. What is called
+**approved and built**; the engine gaps are in the [notes](NOTES.md#engine-gaps). What is called
 *measured* was tried in the engine first ([NOTES](NOTES.md)).
 
 ## 1. Overview
@@ -158,7 +158,7 @@ It is decided in one place, `Hero.on_contact`.
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building found (9 to 19) are closed; 8 comes later, 20 is open. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building found (9 to 20) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |
