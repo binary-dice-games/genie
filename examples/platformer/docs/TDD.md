@@ -32,7 +32,8 @@ How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
   tiles in view), *Perspective* 0.4, *Horizon* 3, *Level Cull* `All` for the rows in front.
   Its y is 16, the front face of the play row, which is then drawn exactly 1:1.
 - `"physics": {"step_rate": 240, "units_per_meter": 16, "layers": ["Hero", "Enemy"]}`; the scene's *Gravity* is 600.
-- `"platforms"`: a phone fills its screen (`video.fit` `expand`), and a touch screen has no cursor.
+- `"platforms"`: a phone keeps the 16:9 picture with bars (`video.fit` `keep`), since the camera cannot know how
+  much more a wider one shows (gap 21), and a touch screen has no cursor.
 - `"input_maps": ["input/platformer.inputmap"]`, `"folders": ["../shared"]`, one startup package.
 
 | Movement | Tiles | Units |

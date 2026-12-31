@@ -151,7 +151,8 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 - **Check:** `tests/play.py ... touch` holds the stick with one finger, jumps with another and pauses with a third.
   By hand on a real phone: open.
 - **Learned:** no script changed, since the controls stand for the same input actions as the keys. A floating stick is
-  easier to hit without looking than one that stays in its place.
+  easier to hit without looking than one that stays in its place. The game's page in a browser with a phone's
+  screen showed gap 21, which a window of 16:9 does not.
 
 ## Engine gaps
 
@@ -180,6 +181,8 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 18 | Escape opens the pause | The same press also closes it: `ui_cancel` is Escape too, and reaches the panel just opened. `P` and Start work | Escape and `P` sent to level 1 | Approved, done in `ecdbb6ad` |
 | 19 | A log without warnings | "tilemap: cell 32 x 32 does not divide the scene cell 16" for every map while its tileset is still loading | Opening any level in the editor | Approved, done in `5ca23133` |
 | 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
+| 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script cannot ask how large the picture is. *Follow* then stops the camera too late, and the picture shows what lies past the end of the level | `docs/images/11_wide.png`: the left end of level 1 on a screen of 874 x 393 | To decide; until then `keep`, with bars |
+| 22 | An ordinary button under a second finger | Only the first finger is the pointer: while the stick is held, the HUD's pause button does nothing. *TouchPause* lies over it for that | The third finger in `tests/play.py ... touch` | To decide |
 
 ## Ideas for the tutorial
 
