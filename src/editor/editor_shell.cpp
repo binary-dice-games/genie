@@ -974,6 +974,8 @@ void editor_shell::refresh_chrome(context& gs) {
     const bool prefab_mode = sc && prefab_scene_path(*sc);
     set("menu.file.close_prefab", "enabled"_key, prefab_mode);
     set("menu.file.save", "label"_key, std::string(prefab_mode ? "&Save Prefab" : "&Save Scene"));
+    set("menu.file.save", "enabled"_key, !em->in_play_session());
+    set("menu.file.save_as", "enabled"_key, !em->in_play_session());
   }
 
   const bool has_selection = em->current_selection().has_value();
@@ -1119,6 +1121,8 @@ void editor_shell::refresh_chrome(context& gs) {
   }
   if (!undo.empty())
     status += "  |  " + undo;
+  if (em->in_play_session())
+    status += "  |  play mode: changes are discarded on Stop, saving is off";
   set("menu.status", "text"_key, status);
 }
 
@@ -1177,6 +1181,11 @@ void editor_shell::run(context& gs, const bound_action& a) {
   sync_scene_views(gs); // the active one may just have been closed
   if (a.view != kActiveView)
     em->set_active_view(a.view);
+  // Not even the Save As dialog opens while playing (see save_scene()).
+  if ((a.act == action::save_scene || a.act == action::save_scene_as) && em->in_play_session()) {
+    log_warning(kLogEditor, "cannot save during play mode: stop first");
+    return;
+  }
   switch (a.act) {
   case action::new_scene:
     guard_unsaved(gs, [this](context& g) { new_scene(g); });
@@ -1624,6 +1633,12 @@ void editor_shell::new_scene(context& gs) {
 }
 
 bool editor_shell::save_scene(context& gs, const std::string& path) {
+  // Play mode runs on a throwaway copy, which may even be another scene loaded
+  // under this name: it must never reach a file (spec/21_editor_ux section 11).
+  if (gs.editor_manager && gs.editor_manager->in_play_session()) {
+    log_warning(kLogScene, "cannot save during play mode: stop first");
+    return false;
+  }
   try {
     std::error_code ec;
     std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);

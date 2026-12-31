@@ -103,7 +103,8 @@ In the editor: File > Build (Ctrl+B), Build and Run (Ctrl+Shift+B).
 The editor starts in **edit mode** (the simulation is frozen); Play
 (Ctrl+P) runs it, Pause (Ctrl+Shift+P) and Step (Ctrl+Alt+P) freeze or
 advance one frame, and Stop (Ctrl+P again) restores the scene as it was
-before Play. Panels dock by dragging their tabs (no Shift needed);
+before Play. Scenes cannot be saved while playing, so nothing play mode
+creates or changes reaches a file. Panels dock by dragging their tabs (no Shift needed);
 Window > Reset Layout restores the default arrangement.
 
 | Key | Action | Key | Action |

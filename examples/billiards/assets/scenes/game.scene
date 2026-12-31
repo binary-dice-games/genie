@@ -27,7 +27,28 @@
               "class": "CameraComponent",
               "fields": {
                 "background_color": [0.059, 0.071, 0.086, 1.0],
-                "orthographic_size": 51.43
+                "orthographic_size": 51.43,
+                "post_effects": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "#ee6e8d54": "postfx/chromatic_aberration.postfx",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "textures": {
+                              "$list": []
+                            },
+                            "weight": 1.0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {

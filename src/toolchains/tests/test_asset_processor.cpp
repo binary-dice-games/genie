@@ -264,6 +264,21 @@ TEST_F(AssetProcessorTest, MissingAssetsDirReturnsEmptyResultsWithoutThrowing) {
 
 // A cache written before content hashes existed gains them on the next run,
 // so a later timestamp-only change keeps the bake.
+// The editor's Save writes the baked file and the source. Reverting the source
+// brings back the bytes the cache knows, but the output is not their bake.
+TEST_F(AssetProcessorTest, RevertedSourceRebakesAnOverwrittenOutput) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+
+  std::ofstream(output_dir / "a.fake", std::ios::trunc) << "saved by the editor";
+  bump_mtime(assets_dir / "a.src"); // saved, then reverted
+
+  EXPECT_TRUE(make_processor().run()[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+  EXPECT_FALSE(make_processor().run()[0].processed);
+}
+
 TEST_F(AssetProcessorTest, OldCacheEntriesGainAContentHash) {
   write_asset("a");
   make_processor().run();

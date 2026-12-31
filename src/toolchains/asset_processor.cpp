@@ -37,6 +37,9 @@ struct cache_entry {
   /// whose content did not (a fresh checkout, an unpacked release archive)
   /// stays up to date. Empty in caches written before it existed.
   std::string content;
+  /// Hash of the outputs' bytes as baked: the editor's Save overwrites a
+  /// baked file, which then is not this bake's any more.
+  std::string output_content;
   std::vector<std::string> outputs;
 };
 using cache_map = std::unordered_map<std::string, cache_entry>;
@@ -127,6 +130,19 @@ std::string compute_content_hash(const std::vector<std::filesystem::path>& files
   return hash_to_string(h);
 }
 
+/// @brief The content hash of the baked files @p outputs under @p output_dir,
+///        or "?" when one cannot be read.
+std::string hash_outputs(const std::filesystem::path& output_dir, const std::vector<std::string>& outputs) {
+  std::vector<std::filesystem::path> files;
+  for (const auto& out : outputs)
+    files.push_back(output_dir / out);
+  try {
+    return compute_content_hash(files);
+  } catch (const std::exception&) {
+    return "?";
+  }
+}
+
 /// @brief Loads the persisted cache at @p cache_path. A missing or corrupt
 ///        cache is silently treated as empty -- safe, it just means every
 ///        asset reprocesses once.
@@ -165,6 +181,7 @@ cache_map load_cache(const std::filesystem::path& cache_path) {
     cache_entry ce;
     ce.signature = entry->get_as<std::string>("signature"_key, "");
     ce.content = entry->get_as<std::string>("content"_key, "");
+    ce.output_content = entry->get_as<std::string>("output_content"_key, "");
     if (const auto* outs = entry->findField<dynamic_ptr>("outputs"_key)) {
       for (size_t j = 0; j < (*outs)->size(); ++j) {
         field& of = (**outs)[j];
@@ -194,6 +211,7 @@ void save_cache(
     oss << "    {\"meta_path\": " << json_string(meta_rel)
         << ", \"signature\": " << json_string(entry.signature)
         << ", \"content\": " << json_string(entry.content)
+        << ", \"output_content\": " << json_string(entry.output_content)
         << ", \"outputs\": [";
     for (size_t i = 0; i < entry.outputs.size(); ++i) {
       if (i)
@@ -381,8 +399,11 @@ std::vector<asset_process_result> asset_processor::run() {
       for (size_t o = 0; !needs_process && o < cached->outputs.size(); ++o)
         needs_process = !std::filesystem::exists(options_.output_dir / cached->outputs[o]);
       if (!needs_process && cached->signature != signature) {
-        // Other timestamps, same bytes: up to date under the new signature.
-        needs_process = cached->content.empty() || cached->content != content_hash();
+        // Other timestamps, same bytes: up to date under the new signature,
+        // if the outputs are still the baked ones. A source saved by the
+        // editor and then reverted has the old bytes beside a newer output.
+        needs_process = cached->content.empty() || cached->content != content_hash() ||
+            cached->output_content != hash_outputs(options_.output_dir, cached->outputs);
         if (!needs_process)
           cache.withWLock([&](cache_map& c) { c[meta_rel].signature = signature; });
       } else if (!needs_process && cached->content.empty()) {
@@ -462,6 +483,7 @@ std::vector<asset_process_result> asset_processor::run() {
           ce.outputs.push_back(
               std::filesystem::relative(out, options_.output_dir)
                   .generic_string());
+        ce.output_content = hash_outputs(options_.output_dir, ce.outputs);
         cache.withWLock([&](cache_map& c) { c[meta_rel] = std::move(ce); });
       } else {
         cache.withWLock([&](cache_map& c) { c.erase(meta_rel); });
