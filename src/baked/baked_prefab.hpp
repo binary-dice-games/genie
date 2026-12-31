@@ -34,6 +34,10 @@ std::string int_runs_text(const std::vector<int32_t>& values);
 /// @throws std::runtime_error on anything else, or more than 16 million numbers.
 std::vector<int32_t> int_runs_from_text(const std::string& text);
 
+/// @brief The `{"$ints": ...}` value of @p values: int_runs_text() for more
+///        than 16 numbers, such as a tilemap's chunk, else an array.
+nlohmann::json ints_value(const std::vector<int32_t>& values);
+
 /// @brief Version of the baked `.prefab` format.
 inline constexpr uint32_t kPrefabBakedVersion = 1;
 

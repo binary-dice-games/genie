@@ -64,6 +64,16 @@ TEST(IntRuns, BakeAsTheNumbersTheyStandFor) {
   EXPECT_THROW(encode_prefab(prefab("4 x")), std::runtime_error);
 }
 
+TEST(IntRuns, LongArraysAreReadBackAsRuns) {
+  const auto tiles = [](const json& ints) {
+    const json doc{{"genie_prefab", 1}, {"root", {{"class", "Object"}, {"fields", {{"tiles", {{"$ints", ints}}}}}}}};
+    const auto bytes = encode_prefab(doc);
+    return decode_prefab(bytes.data(), bytes.size())["root"]["fields"]["tiles"]["$ints"];
+  };
+  EXPECT_EQ(tiles(json(std::vector<int>(256, 7))), "7*256");
+  EXPECT_EQ(tiles("7*3"), json({7, 7, 7}));
+}
+
 TEST(DocumentText, LongArraysTakeSixteenNumbersPerLine) {
   json tiles = json::array();
   for (int i = 0; i < 258; ++i)

@@ -168,7 +168,7 @@ match, nothing is hashed. Losing this file costs one hashing pass, no import.
 {"importers": [
   {"name": "aseprite", "script": "aseprite_import.py", "version": 1},
   {"name": "sheet", "script": "sheet_import.py", "version": 1},
-  {"name": "tiled", "script": "tmx_import.py", "version": 2},
+  {"name": "tiled", "script": "tmx_import.py", "version": 3},
   {"name": "glb", "script": "glb_import.py", "version": 1}
 ]}
 ```

@@ -211,11 +211,7 @@ json field_to_value(const field& value, const field* proto) {
   if (value.is<std::vector<int32_t>>()) {
     if (typed)
       return value.as<std::vector<int32_t>>();
-    const auto& v = value.as<std::vector<int32_t>>();
-    constexpr size_t kLong = 16; // e.g. a tilemap's chunk
-    if (v.size() > kLong)
-      return json{{"$ints", baked::int_runs_text(v)}};
-    return json{{"$ints", v}};
+    return baked::ints_value(value.as<std::vector<int32_t>>());
   }
   if (value.is<dynamic_ptr>())
     return nested_to_value(value.as<dynamic_ptr>());

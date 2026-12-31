@@ -330,7 +330,7 @@ json value_json(const dynamic& n, int depth = 0) {
     return json{{"$obj", std::move(obj)}};
   }
   case Ints:
-    return json{{"$ints", get<std::vector<int32_t>>(n, "v")}};
+    return ints_value(get<std::vector<int32_t>>(n, "v"));
   default:
     malformed("value kind");
   }
@@ -417,6 +417,13 @@ std::string int_runs_text(const std::vector<int32_t>& values) {
     i = end;
   }
   return out;
+}
+
+json ints_value(const std::vector<int32_t>& values) {
+  constexpr size_t kMostListed = 16;
+  if (values.size() > kMostListed)
+    return json{{"$ints", int_runs_text(values)}};
+  return json{{"$ints", values}};
 }
 
 std::vector<int32_t> int_runs_from_text(const std::string& text) {
