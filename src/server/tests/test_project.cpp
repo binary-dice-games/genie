@@ -256,6 +256,22 @@ TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
   with_context([](genie::context& gs) { EXPECT_NE(gs.scene_manager->find("Level"_key), nullptr); });
 }
 
+// The app loads the scene before it creates the editor shell: an editor session
+// has to be in edit mode already, or the scene's scripts run on it meanwhile.
+class EditorSessionTest : public ProjectSessionTest {
+ protected:
+  void configure_server(genie::server& srv) override {
+    ProjectSessionTest::configure_server(srv);
+    srv.set_editor_mode(true);
+  }
+};
+
+TEST_F(EditorSessionTest, StartsInEditModeBeforeAnyShell) {
+  with_context([](genie::context& gs) {
+    EXPECT_EQ(gs.simulation_now(), genie::context::simulation_state::stopped);
+  });
+}
+
 /// A project with player settings of an earlier run, where saves go.
 class ProjectSettingsTest : public ProjectSessionTest {
  protected:

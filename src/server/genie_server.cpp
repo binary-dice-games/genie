@@ -325,6 +325,13 @@ void server::on_session_created(wish::context& s) {
   const project* proj = project_ ? &*project_ : nullptr;
   static_cast<context&>(s).save_dir = save_directory_for(proj, editor_mode_, s.resource_dir);
   static_cast<context&>(s).attach_managers(sync_ctx);
+#ifndef GENIE_PLAYER_ONLY
+  // The editor's session is in edit mode before any scene can load: frames
+  // drawn while its shell is still to come must not run game logic on the
+  // scene to be edited (spec/21_editor_ux/DESIGN.md section 11).
+  if (auto& gs = static_cast<context&>(s); editor_mode_ && gs.editor_manager)
+    gs.editor_manager->enter_edit_mode(gs);
+#endif // GENIE_PLAYER_ONLY
   if (auto& sm = static_cast<context&>(s).save_manager) {
     if (proj && editor_mode_ &&
         genie::config::get_as<std::string>("persistence.dir", std::string{})

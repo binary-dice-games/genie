@@ -132,7 +132,8 @@ class server : public wish::server {
   void set_frame_source(deferred_capable_renderer* source) { frame_source_ = source; }
 
   /// @brief Tell extensions the editor workspace runs here
-  ///        (`extension_app_info::editor`). Call before `start()`.
+  ///        (`extension_app_info::editor`), and start sessions in edit mode
+  ///        (nothing simulates until Play). Call before `start()`.
   void set_editor_mode(bool editor) { editor_mode_ = editor; }
 
   /// @brief Whether the editor runs the project's stale imports once it is

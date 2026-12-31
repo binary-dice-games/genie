@@ -28,6 +28,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <thread>
@@ -664,6 +665,37 @@ TEST_F(EditorShellTest, StartsInEditModeAndThePlayButtonsDriveIt) {
   EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::editing);
   EXPECT_EQ(widget("scene")->get_as<std::string>("title"_key, ""), "Scene");
   EXPECT_EQ(widget("menu.edit.play")->get_as<std::string>("shortcut"_key, ""), "Ctrl+P");
+}
+
+// What play mode creates or changes is temporary: no way of saving writes it.
+TEST_F(EditorShellTest, PlayModeSavesNothing) {
+  const std::string dialog = root_ + "_dialog";
+  fire("menu.file.save_as");
+  (*ctx_->ui_objects.at(dialog + ".vbox.path"))["value"_key] = std::string{"scenes/one.scene"};
+  fire_at(dialog + ".vbox.buttons.ok");
+  fire_at(dialog, "closed"_key);
+  const auto file = [&] {
+    std::ifstream in(ctx_->resource_dir / "scenes/one.scene", std::ios::binary);
+    return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  };
+  const std::string before = file();
+  ASSERT_FALSE(before.empty());
+
+  fire("toolbar.play");
+  EXPECT_FALSE(widget("menu.file.save")->get_as<bool>("enabled"_key, true));
+  EXPECT_FALSE(widget("menu.file.save_as")->get_as<bool>("enabled"_key, true));
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.delete"); // the played scene now differs from the file
+  ASSERT_EQ(resolve(a_), nullptr);
+  fire("menu.file.save");
+  fire("menu.file.save_as");
+  EXPECT_FALSE(ctx_->top_level_objects.count(bison::key_t{dialog})) << "Save As does not open";
+  EXPECT_EQ(file(), before);
+
+  fire("toolbar.play"); // Stop
+  EXPECT_NE(resolve(a_), nullptr);
+  EXPECT_TRUE(widget("menu.file.save")->get_as<bool>("enabled"_key, false));
+  EXPECT_TRUE(widget("menu.file.save_as")->get_as<bool>("enabled"_key, false));
 }
 
 // ── The shell follows the editor's active scene (spec/22_mcp_server) ─────────
