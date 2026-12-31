@@ -29,6 +29,7 @@ class scene;
 
 class asset_manager;
 class rigidbody_component;
+class trigger_component;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
@@ -40,6 +41,9 @@ struct ray_cast_options {
   /// scene's depth row (spec/54_tilemap_levels DESIGN 3.4). Every world when
   /// unset.
   std::optional<int32_t> slice;
+  /// Only shapes on these collision layers, comma-separated; every one when
+  /// empty.
+  std::string layers;
 };
 
 /// @brief The closest hit of a ray.
@@ -206,6 +210,17 @@ class physics_manager : public bison::dynamic {
    */
   void set_step_rate(int32_t steps_per_second);
 
+  /**
+   * @brief Sets how many world units make a metre for the solver. Defaults to
+   * config `"physics.units_per_meter"`, else 1. It scales the solver's
+   * tolerances and its limits (the top speed, 400 metres a second), not the
+   * game's numbers: a game drawn in pixels sets the pixels of about a metre.
+   * Box2D holds it for the whole process: with several managers, the last one
+   * to start wins.
+   * @throws std::runtime_error once a scene has physics state.
+   */
+  void set_units_per_meter(float units);
+
   /// @brief The fixed steps a second in use.
   int32_t step_rate();
 
@@ -330,6 +345,10 @@ struct body_collider {
  * box. Starts loading the atlas if needed.
  */
 body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets);
+
+/// @brief The sensor shape of @p tr in its object's local space, as
+///        `rigidbody_collider()`.
+body_collider trigger_collider(const trigger_component& tr);
 
 /**
  * @brief Register `"__GeniePhysicsManager"` in the `"genie"` bison

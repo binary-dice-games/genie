@@ -97,7 +97,9 @@ options screen is pure data.
 Pointer input goes to the UI first, then to the world. Keyboard and gamepad
 move focus with the `ui_navigate`, `ui_submit` and `ui_cancel` actions
 (automatic spatial navigation, or explicit neighbours per widget). A modal
-panel blocks everything below it and traps focus.
+panel blocks everything below it and traps focus. `ui_cancel` closes the top
+panel when it has *Close On Back*, but not with the press that opened it, so
+Escape can be a game's pause key too.
 
 ## Scripts and events
 

@@ -42,7 +42,8 @@ if(NOT GENIE_PLAYER_ONLY)
   # Found beside genie_asset_processor (find_importers_dir()).
   install(FILES ${CMAKE_SOURCE_DIR}/tools/import/importers.json ${CMAKE_SOURCE_DIR}/tools/import/import_request.py
       ${CMAKE_SOURCE_DIR}/tools/import/aseprite_import.py ${CMAKE_SOURCE_DIR}/tools/import/glb_import.py
-      ${CMAKE_SOURCE_DIR}/tools/import/tmx_import.py
+      ${CMAKE_SOURCE_DIR}/tools/import/tmx_import.py ${CMAKE_SOURCE_DIR}/tools/import/sheet_import.py
+      ${CMAKE_SOURCE_DIR}/tools/import/sprite_assets.py
       DESTINATION tools/import)
 endif()
 install(FILES ${CMAKE_SOURCE_DIR}/packaging/README.md ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION ${genie_release_dest})

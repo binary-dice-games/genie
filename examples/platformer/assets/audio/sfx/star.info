@@ -1,0 +1,7 @@
+{
+  "description": "A star is found.",
+  "tags": [
+    "sound"
+  ],
+  "notes": "Made by tools/make_audio.py."
+}

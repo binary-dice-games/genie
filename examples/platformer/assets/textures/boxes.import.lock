@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "c6cf158315ff1b7f",
+  "inputs": [
+    {"path":"art/craftpix/3 Objects/Boxes/1_Break.png","hash":"2f93dd5fd5852d80"},
+    {"path":"art/craftpix/3 Objects/Boxes/1_Hit.png","hash":"9a2edde9dff6cd13"},
+    {"path":"art/craftpix/3 Objects/Boxes/1_Idle.png","hash":"e438e24bc5148c0f"},
+    {"path":"art/craftpix/3 Objects/Boxes/2_Break.png","hash":"b150095cad3f0ec2"},
+    {"path":"art/craftpix/3 Objects/Boxes/2_Hit.png","hash":"c223ceebb0c0cd07"},
+    {"path":"art/craftpix/3 Objects/Boxes/2_Idle.png","hash":"b292dfcdcf76a51d"},
+    {"path":"art/craftpix/3 Objects/Boxes/3_Break.png","hash":"ab64d7e257006360"},
+    {"path":"art/craftpix/3 Objects/Boxes/3_Hit.png","hash":"26ef2903ab4e7486"},
+    {"path":"art/craftpix/3 Objects/Boxes/3_Idle.png","hash":"a5ef657c87f1377f"}
+  ],
+  "outputs": [
+    {"path":"textures/boxes.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"boxes"}],"output_name":"boxes","filter":"nearest","padding":2,"pivots":[{"image":"wood","pivot_px":[16.0,16.0]},{"image":"plank","pivot_px":[16.0,16.0]},{"image":"metal","pivot_px":[16.0,16.0]}]}},
+    {"path":"textures/boxes/metal_color.png","hash":"8f181647463760cf"},
+    {"path":"textures/boxes/metal_color_break_01.png","hash":"c973d17452f5fae0"},
+    {"path":"textures/boxes/metal_color_hit_01.png","hash":"2994ac3f9c07336e"},
+    {"path":"textures/boxes/metal_color_hit_02.png","hash":"b0d73592eff85f61"},
+    {"path":"textures/boxes/metal_color_hit_03.png","hash":"62c99038916efe4f"},
+    {"path":"textures/boxes/metal_color_idle_01.png","hash":"8f181647463760cf"},
+    {"path":"textures/boxes/plank_color.png","hash":"82509120eabc0d91"},
+    {"path":"textures/boxes/plank_color_break_01.png","hash":"ea0dfb770eb5c948"},
+    {"path":"textures/boxes/plank_color_hit_01.png","hash":"2994ac3f9c07336e"},
+    {"path":"textures/boxes/plank_color_hit_02.png","hash":"6444d3ea790dcae0"},
+    {"path":"textures/boxes/plank_color_hit_03.png","hash":"5a479bad229013f5"},
+    {"path":"textures/boxes/plank_color_idle_01.png","hash":"82509120eabc0d91"},
+    {"path":"textures/boxes/wood_color.png","hash":"8648563abf31c807"},
+    {"path":"textures/boxes/wood_color_break_01.png","hash":"eb1803c512bbd5b0"},
+    {"path":"textures/boxes/wood_color_hit_01.png","hash":"2994ac3f9c07336e"},
+    {"path":"textures/boxes/wood_color_hit_02.png","hash":"859d0799f9b27d40"},
+    {"path":"textures/boxes/wood_color_hit_03.png","hash":"789f60dcfd958f21"},
+    {"path":"textures/boxes/wood_color_idle_01.png","hash":"8648563abf31c807"}
+  ]
+}

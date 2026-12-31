@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The cactus: walks, and jumps every 2 seconds.",
+  "tags": [
+    "enemy"
+  ],
+  "notes": "The position is at the feet.",
+  "authored_by": "ai"
+}

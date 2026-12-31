@@ -1,0 +1,19 @@
+{
+  "import": {
+    "importer": "tiled",
+    "sources": [
+      "../../art/levels/meadow.tmx",
+      "../../art/levels/factory.tmx"
+    ],
+    "options": {
+      "view": "side"
+    }
+  },
+  "toolchain": "tileset_definition",
+  "sources": [
+    {
+      "role": "definition",
+      "path": "levels.tileset.json"
+    }
+  ]
+}

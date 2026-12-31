@@ -438,8 +438,9 @@ them instead:
   exists the tile shows the type icon.
 - `update_session()` calls `thumbnail_generator::pump()` once per frame (also
   in editor edit mode). One job at a time: load the scene (or expand the
-  prefab into a private scratch scene), frame the whole scene (a prefab's
-  drawable bounds, or its camera), render offscreen, and repeat until assets stop loading; PNG
+  prefab into a private scratch scene), frame its whole content
+  (`scene_content_bounds()`; interface elements by their bounds or the
+  camera), render offscreen, and repeat until assets stop loading; PNG
   encoding and the file write run on a worker thread (write then rename).
   Failures are logged once and not retried this session.
 - `render_scene_offscreen()` (`genie_ui_renderer.cpp`) runs the normal
@@ -450,6 +451,12 @@ them instead:
   (GL: `glReadPixels` from the FBO; SDL_GPU: copy pass + fence wait, then a
   fresh command buffer continues the frame). One blocking readback per frame
   at most.
+- A prefab does not say which view it is made for. Its scratch scene takes
+  *Physics Plane* and *Cell Size* from the active scene
+  (`adopt_view_settings()`, also used by prefab edit mode), so a side-view
+  map is seen from the side. An existing sidecar stays until the prefab changes.
+- `sync_changed_image_pivots()` runs on the scratch scene before it is
+  measured: no manager does, and sprites get their size from their image.
 - The scratch scene is registered with `scene_manager` only during each render,
   so no manager ticks it (no scripts, physics, audio); only the
   `animation_manager` is ticked on it so animated spritees pick a frame.
@@ -560,8 +567,18 @@ writers of `resources/`. `tmx_import.py` turns a Tiled map into atlas images, a
 terrain groups with tile corners, and each tileset image becomes one stamp
 group, which stands for Tiled's selecting from
 the tileset (spec/30 section 6.2). It writes the tilemap `"chunks"`
-field as a `$bison` value, encoded per bison's `FORMAT.md`, so it needs no
-built engine.
+field in the prefab format's own form (a `$list` of `$ints` runs), so it needs
+no built engine. With `--view side` a layer's tiles become blocks standing in one
+depth row, several cells deep. Which tiles their tops and sides show is said by
+properties of the front tile, not by options, so that one tileset serves every
+map and stays editable in Tiled. Maps imported together share one tileset, with
+the tiles of equal Tiled tilesets stored once.
+
+`sheet_import.py` cuts sprite sheets into the frames of named animations. It
+shares the writing of atlas and prefabs with `aseprite_import.py`
+(`sprite_assets.py`). It is an importer rather than an option of the
+`texture_atlas` toolchain because a sheet says nothing about its animations:
+an importer has a place for their names, and makes the animated prefab too.
 
 ## See also
 

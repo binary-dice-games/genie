@@ -1,0 +1,2713 @@
+{
+  "format": 1,
+  "atlas": "textures/levels.atlas",
+  "grid": {
+    "tile_size": [
+      16,
+      16
+    ]
+  },
+  "properties": [],
+  "groups": [
+    {
+      "id": 1,
+      "name": "kit",
+      "kind": "Stamp",
+      "size": [
+        16,
+        11
+      ],
+      "anchor": [
+        0,
+        10
+      ],
+      "variants": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5,
+          0,
+          7,
+          8,
+          9,
+          10,
+          11,
+          0,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          0,
+          23,
+          24,
+          25,
+          26,
+          27,
+          0,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          0,
+          0,
+          0,
+          39,
+          40,
+          41,
+          0,
+          0,
+          0,
+          0,
+          46,
+          47,
+          48,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          65,
+          66,
+          67,
+          68,
+          69,
+          0,
+          71,
+          72,
+          73,
+          74,
+          75,
+          0,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82,
+          83,
+          84,
+          85,
+          0,
+          87,
+          88,
+          89,
+          90,
+          91,
+          0,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98,
+          99,
+          0,
+          0,
+          0,
+          103,
+          104,
+          105,
+          0,
+          0,
+          0,
+          0,
+          110,
+          111,
+          112,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          129,
+          130,
+          131,
+          132,
+          133,
+          0,
+          135,
+          136,
+          137,
+          138,
+          139,
+          0,
+          141,
+          142,
+          143,
+          0,
+          145,
+          146,
+          147,
+          148,
+          149,
+          0,
+          151,
+          152,
+          153,
+          154,
+          155,
+          0,
+          157,
+          158,
+          159,
+          0,
+          161,
+          162,
+          163,
+          0,
+          0,
+          0,
+          167,
+          168,
+          169,
+          0,
+          0,
+          0,
+          173,
+          174,
+          175,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 2,
+      "name": "frames",
+      "kind": "Stamp",
+      "size": [
+        15,
+        7
+      ],
+      "anchor": [
+        0,
+        6
+      ],
+      "variants": [
+        [
+          201,
+          202,
+          203,
+          204,
+          205,
+          0,
+          207,
+          208,
+          209,
+          210,
+          211,
+          0,
+          213,
+          214,
+          215,
+          216,
+          217,
+          218,
+          219,
+          220,
+          0,
+          222,
+          223,
+          224,
+          225,
+          226,
+          0,
+          0,
+          0,
+          0,
+          231,
+          232,
+          233,
+          0,
+          0,
+          0,
+          237,
+          238,
+          239,
+          0,
+          0,
+          0,
+          243,
+          244,
+          245,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          261,
+          262,
+          263,
+          264,
+          265,
+          0,
+          267,
+          268,
+          269,
+          270,
+          271,
+          0,
+          273,
+          274,
+          275,
+          276,
+          277,
+          278,
+          279,
+          280,
+          0,
+          282,
+          283,
+          284,
+          285,
+          286,
+          0,
+          0,
+          0,
+          0,
+          291,
+          292,
+          293,
+          0,
+          0,
+          0,
+          297,
+          298,
+          299,
+          0,
+          0,
+          0,
+          303,
+          304,
+          305
+        ]
+      ]
+    },
+    {
+      "id": 3,
+      "name": "floors",
+      "kind": "Stamp",
+      "size": [
+        4,
+        5
+      ],
+      "anchor": [
+        0,
+        4
+      ],
+      "variants": [
+        [
+          401,
+          402,
+          403,
+          404,
+          405,
+          406,
+          407,
+          408,
+          409,
+          410,
+          411,
+          412,
+          413,
+          414,
+          415,
+          416,
+          417,
+          418,
+          419,
+          420
+        ]
+      ]
+    }
+  ],
+  "tiles": [
+    {
+      "id": 1,
+      "image": "kit@0,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "image": "kit@1,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "image": "kit@2,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": 4,
+      "image": "kit@3,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": 5,
+      "image": "kit@4,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        0
+      ]
+    },
+    {
+      "id": 7,
+      "image": "kit@6,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        0
+      ]
+    },
+    {
+      "id": 8,
+      "image": "kit@7,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "image": "kit@8,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        0
+      ]
+    },
+    {
+      "id": 10,
+      "image": "kit@9,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        0
+      ]
+    },
+    {
+      "id": 11,
+      "image": "kit@10,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        0
+      ]
+    },
+    {
+      "id": 13,
+      "image": "kit@12,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        12,
+        0
+      ]
+    },
+    {
+      "id": 14,
+      "image": "kit@13,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        0
+      ]
+    },
+    {
+      "id": 15,
+      "image": "kit@14,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        0
+      ]
+    },
+    {
+      "id": 16,
+      "image": "kit@15,0",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "image": "kit@0,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": 18,
+      "image": "kit@1,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": 19,
+      "image": "kit@2,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": 20,
+      "image": "kit@3,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        1
+      ]
+    },
+    {
+      "id": 21,
+      "image": "kit@4,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        1
+      ]
+    },
+    {
+      "id": 23,
+      "image": "kit@6,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        1
+      ]
+    },
+    {
+      "id": 24,
+      "image": "kit@7,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        1
+      ]
+    },
+    {
+      "id": 25,
+      "image": "kit@8,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        1
+      ]
+    },
+    {
+      "id": 26,
+      "image": "kit@9,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        1
+      ]
+    },
+    {
+      "id": 27,
+      "image": "kit@10,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        1
+      ]
+    },
+    {
+      "id": 29,
+      "image": "kit@12,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        12,
+        1
+      ]
+    },
+    {
+      "id": 30,
+      "image": "kit@13,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        1
+      ]
+    },
+    {
+      "id": 31,
+      "image": "kit@14,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        1
+      ]
+    },
+    {
+      "id": 32,
+      "image": "kit@15,1",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        1
+      ]
+    },
+    {
+      "id": 33,
+      "image": "kit@0,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": 34,
+      "image": "kit@1,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": 35,
+      "image": "kit@2,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": 39,
+      "image": "kit@6,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        2
+      ]
+    },
+    {
+      "id": 40,
+      "image": "kit@7,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        2
+      ]
+    },
+    {
+      "id": 41,
+      "image": "kit@8,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        2
+      ]
+    },
+    {
+      "id": 46,
+      "image": "kit@13,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        2
+      ]
+    },
+    {
+      "id": 47,
+      "image": "kit@14,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        2
+      ]
+    },
+    {
+      "id": 48,
+      "image": "kit@15,2",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        2
+      ]
+    },
+    {
+      "id": 65,
+      "image": "kit@0,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": 66,
+      "image": "kit@1,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": 67,
+      "image": "kit@2,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        4
+      ]
+    },
+    {
+      "id": 68,
+      "image": "kit@3,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        4
+      ]
+    },
+    {
+      "id": 69,
+      "image": "kit@4,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        4
+      ]
+    },
+    {
+      "id": 71,
+      "image": "kit@6,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        4
+      ]
+    },
+    {
+      "id": 72,
+      "image": "kit@7,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": 73,
+      "image": "kit@8,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        4
+      ]
+    },
+    {
+      "id": 74,
+      "image": "kit@9,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        4
+      ]
+    },
+    {
+      "id": 75,
+      "image": "kit@10,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        4
+      ]
+    },
+    {
+      "id": 77,
+      "image": "kit@12,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        12,
+        4
+      ]
+    },
+    {
+      "id": 78,
+      "image": "kit@13,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        4
+      ]
+    },
+    {
+      "id": 79,
+      "image": "kit@14,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        4
+      ]
+    },
+    {
+      "id": 80,
+      "image": "kit@15,4",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        4
+      ]
+    },
+    {
+      "id": 81,
+      "image": "kit@0,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": 82,
+      "image": "kit@1,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        5
+      ]
+    },
+    {
+      "id": 83,
+      "image": "kit@2,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": 84,
+      "image": "kit@3,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        5
+      ]
+    },
+    {
+      "id": 85,
+      "image": "kit@4,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": 87,
+      "image": "kit@6,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        5
+      ]
+    },
+    {
+      "id": 88,
+      "image": "kit@7,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        5
+      ]
+    },
+    {
+      "id": 89,
+      "image": "kit@8,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        5
+      ]
+    },
+    {
+      "id": 90,
+      "image": "kit@9,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        5
+      ]
+    },
+    {
+      "id": 91,
+      "image": "kit@10,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        5
+      ]
+    },
+    {
+      "id": 93,
+      "image": "kit@12,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        12,
+        5
+      ]
+    },
+    {
+      "id": 94,
+      "image": "kit@13,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        5
+      ]
+    },
+    {
+      "id": 95,
+      "image": "kit@14,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        5
+      ]
+    },
+    {
+      "id": 96,
+      "image": "kit@15,5",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        5
+      ]
+    },
+    {
+      "id": 97,
+      "image": "kit@0,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        6
+      ]
+    },
+    {
+      "id": 98,
+      "image": "kit@1,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": 99,
+      "image": "kit@2,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        6
+      ]
+    },
+    {
+      "id": 103,
+      "image": "kit@6,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        6
+      ]
+    },
+    {
+      "id": 104,
+      "image": "kit@7,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        6
+      ]
+    },
+    {
+      "id": 105,
+      "image": "kit@8,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        6
+      ]
+    },
+    {
+      "id": 110,
+      "image": "kit@13,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        13,
+        6
+      ]
+    },
+    {
+      "id": 111,
+      "image": "kit@14,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        14,
+        6
+      ]
+    },
+    {
+      "id": 112,
+      "image": "kit@15,6",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        15,
+        6
+      ]
+    },
+    {
+      "id": 129,
+      "image": "kit@0,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        8
+      ]
+    },
+    {
+      "id": 130,
+      "image": "kit@1,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        8
+      ]
+    },
+    {
+      "id": 131,
+      "image": "kit@2,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        8
+      ]
+    },
+    {
+      "id": 132,
+      "image": "kit@3,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        8
+      ]
+    },
+    {
+      "id": 133,
+      "image": "kit@4,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        8
+      ]
+    },
+    {
+      "id": 135,
+      "image": "kit@6,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        8
+      ]
+    },
+    {
+      "id": 136,
+      "image": "kit@7,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        8
+      ]
+    },
+    {
+      "id": 137,
+      "image": "kit@8,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        8
+      ]
+    },
+    {
+      "id": 138,
+      "image": "kit@9,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        8
+      ]
+    },
+    {
+      "id": 139,
+      "image": "kit@10,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        8
+      ]
+    },
+    {
+      "id": 141,
+      "image": "kit@12,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        12,
+        8
+      ]
+    },
+    {
+      "id": 142,
+      "image": "kit@13,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        13,
+        8
+      ]
+    },
+    {
+      "id": 143,
+      "image": "kit@14,8",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        14,
+        8
+      ]
+    },
+    {
+      "id": 145,
+      "image": "kit@0,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        9
+      ]
+    },
+    {
+      "id": 146,
+      "image": "kit@1,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": 147,
+      "image": "kit@2,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        9
+      ]
+    },
+    {
+      "id": 148,
+      "image": "kit@3,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        9
+      ]
+    },
+    {
+      "id": 149,
+      "image": "kit@4,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        9
+      ]
+    },
+    {
+      "id": 151,
+      "image": "kit@6,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": 152,
+      "image": "kit@7,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        9
+      ]
+    },
+    {
+      "id": 153,
+      "image": "kit@8,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        9
+      ]
+    },
+    {
+      "id": 154,
+      "image": "kit@9,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        9
+      ]
+    },
+    {
+      "id": 155,
+      "image": "kit@10,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        9
+      ]
+    },
+    {
+      "id": 157,
+      "image": "kit@12,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        12,
+        9
+      ]
+    },
+    {
+      "id": 158,
+      "image": "kit@13,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        13,
+        9
+      ]
+    },
+    {
+      "id": 159,
+      "image": "kit@14,9",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        14,
+        9
+      ]
+    },
+    {
+      "id": 161,
+      "image": "kit@0,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        10
+      ]
+    },
+    {
+      "id": 162,
+      "image": "kit@1,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        10
+      ]
+    },
+    {
+      "id": 163,
+      "image": "kit@2,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        10
+      ]
+    },
+    {
+      "id": 167,
+      "image": "kit@6,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        10
+      ]
+    },
+    {
+      "id": 168,
+      "image": "kit@7,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        10
+      ]
+    },
+    {
+      "id": 169,
+      "image": "kit@8,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        10
+      ]
+    },
+    {
+      "id": 173,
+      "image": "kit@12,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        12,
+        10
+      ]
+    },
+    {
+      "id": 174,
+      "image": "kit@13,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        13,
+        10
+      ]
+    },
+    {
+      "id": 175,
+      "image": "kit@14,10",
+      "group": 1,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full",
+        "one_way": true
+      },
+      "stamp_cell": [
+        14,
+        10
+      ]
+    },
+    {
+      "id": 201,
+      "image": "frames@0,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 202,
+      "image": "frames@1,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": 203,
+      "image": "frames@2,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": 204,
+      "image": "frames@3,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": 205,
+      "image": "frames@4,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        4,
+        0
+      ]
+    },
+    {
+      "id": 207,
+      "image": "frames@6,0",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        0
+      ]
+    },
+    {
+      "id": 208,
+      "image": "frames@7,0",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        0
+      ]
+    },
+    {
+      "id": 209,
+      "image": "frames@8,0",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        0
+      ]
+    },
+    {
+      "id": 210,
+      "image": "frames@9,0",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        0
+      ]
+    },
+    {
+      "id": 211,
+      "image": "frames@10,0",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        0
+      ]
+    },
+    {
+      "id": 213,
+      "image": "frames@12,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        12,
+        0
+      ]
+    },
+    {
+      "id": 214,
+      "image": "frames@13,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        13,
+        0
+      ]
+    },
+    {
+      "id": 215,
+      "image": "frames@14,0",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        14,
+        0
+      ]
+    },
+    {
+      "id": 216,
+      "image": "frames@0,1",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": 217,
+      "image": "frames@1,1",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": 218,
+      "image": "frames@2,1",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": 219,
+      "image": "frames@3,1",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        1
+      ]
+    },
+    {
+      "id": 220,
+      "image": "frames@4,1",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        4,
+        1
+      ]
+    },
+    {
+      "id": 222,
+      "image": "frames@6,1",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        1
+      ]
+    },
+    {
+      "id": 223,
+      "image": "frames@7,1",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        1
+      ]
+    },
+    {
+      "id": 224,
+      "image": "frames@8,1",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        1
+      ]
+    },
+    {
+      "id": 225,
+      "image": "frames@9,1",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        9,
+        1
+      ]
+    },
+    {
+      "id": 226,
+      "image": "frames@10,1",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        10,
+        1
+      ]
+    },
+    {
+      "id": 231,
+      "image": "frames@0,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": 232,
+      "image": "frames@1,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": 233,
+      "image": "frames@2,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": 237,
+      "image": "frames@6,2",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        6,
+        2
+      ]
+    },
+    {
+      "id": 238,
+      "image": "frames@7,2",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        7,
+        2
+      ]
+    },
+    {
+      "id": 239,
+      "image": "frames@8,2",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        8,
+        2
+      ]
+    },
+    {
+      "id": 243,
+      "image": "frames@12,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        12,
+        2
+      ]
+    },
+    {
+      "id": 244,
+      "image": "frames@13,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        13,
+        2
+      ]
+    },
+    {
+      "id": 245,
+      "image": "frames@14,2",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        14,
+        2
+      ]
+    },
+    {
+      "id": 261,
+      "image": "frames@0,4",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": 262,
+      "image": "frames@1,4",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": 263,
+      "image": "frames@2,4",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        4
+      ]
+    },
+    {
+      "id": 264,
+      "image": "frames@3,4",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        4
+      ]
+    },
+    {
+      "id": 265,
+      "image": "frames@4,4",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        4
+      ]
+    },
+    {
+      "id": 267,
+      "image": "frames@6,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        6,
+        4
+      ]
+    },
+    {
+      "id": 268,
+      "image": "frames@7,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": 269,
+      "image": "frames@8,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        8,
+        4
+      ]
+    },
+    {
+      "id": 270,
+      "image": "frames@9,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        9,
+        4
+      ]
+    },
+    {
+      "id": 271,
+      "image": "frames@10,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        10,
+        4
+      ]
+    },
+    {
+      "id": 273,
+      "image": "frames@12,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        12,
+        4
+      ]
+    },
+    {
+      "id": 274,
+      "image": "frames@13,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        13,
+        4
+      ]
+    },
+    {
+      "id": 275,
+      "image": "frames@14,4",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        14,
+        4
+      ]
+    },
+    {
+      "id": 276,
+      "image": "frames@0,5",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": 277,
+      "image": "frames@1,5",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        5
+      ]
+    },
+    {
+      "id": 278,
+      "image": "frames@2,5",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": 279,
+      "image": "frames@3,5",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        3,
+        5
+      ]
+    },
+    {
+      "id": 280,
+      "image": "frames@4,5",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": 282,
+      "image": "frames@6,5",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        6,
+        5
+      ]
+    },
+    {
+      "id": 283,
+      "image": "frames@7,5",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        7,
+        5
+      ]
+    },
+    {
+      "id": 284,
+      "image": "frames@8,5",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        8,
+        5
+      ]
+    },
+    {
+      "id": 285,
+      "image": "frames@9,5",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        9,
+        5
+      ]
+    },
+    {
+      "id": 286,
+      "image": "frames@10,5",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        10,
+        5
+      ]
+    },
+    {
+      "id": 291,
+      "image": "frames@0,6",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        0,
+        6
+      ]
+    },
+    {
+      "id": 292,
+      "image": "frames@1,6",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": 293,
+      "image": "frames@2,6",
+      "group": 2,
+      "weight": 1.0,
+      "properties": {
+        "collision": "Full"
+      },
+      "stamp_cell": [
+        2,
+        6
+      ]
+    },
+    {
+      "id": 297,
+      "image": "frames@6,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        6,
+        6
+      ]
+    },
+    {
+      "id": 298,
+      "image": "frames@7,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        7,
+        6
+      ]
+    },
+    {
+      "id": 299,
+      "image": "frames@8,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        8,
+        6
+      ]
+    },
+    {
+      "id": 303,
+      "image": "frames@12,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        12,
+        6
+      ]
+    },
+    {
+      "id": 304,
+      "image": "frames@13,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        13,
+        6
+      ]
+    },
+    {
+      "id": 305,
+      "image": "frames@14,6",
+      "group": 2,
+      "weight": 1.0,
+      "stamp_cell": [
+        14,
+        6
+      ]
+    },
+    {
+      "id": 401,
+      "image": "floors@0,0",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 402,
+      "image": "floors@1,0",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": 403,
+      "image": "floors@2,0",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": 404,
+      "image": "floors@3,0",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": 405,
+      "image": "floors@0,1",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": 406,
+      "image": "floors@1,1",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": 407,
+      "image": "floors@2,1",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": 408,
+      "image": "floors@3,1",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        1
+      ]
+    },
+    {
+      "id": 409,
+      "image": "floors@0,2",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": 410,
+      "image": "floors@1,2",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": 411,
+      "image": "floors@2,2",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": 412,
+      "image": "floors@3,2",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        2
+      ]
+    },
+    {
+      "id": 413,
+      "image": "floors@0,3",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        3
+      ]
+    },
+    {
+      "id": 414,
+      "image": "floors@1,3",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": 415,
+      "image": "floors@2,3",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": 416,
+      "image": "floors@3,3",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        3
+      ]
+    },
+    {
+      "id": 417,
+      "image": "floors@0,4",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": 418,
+      "image": "floors@1,4",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": 419,
+      "image": "floors@2,4",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        2,
+        4
+      ]
+    },
+    {
+      "id": 420,
+      "image": "floors@3,4",
+      "group": 3,
+      "weight": 1.0,
+      "stamp_cell": [
+        3,
+        4
+      ]
+    }
+  ],
+  "next_tile_id": 421,
+  "next_group_id": 4
+}

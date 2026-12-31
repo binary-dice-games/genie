@@ -1,0 +1,72 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/3 Objects/Boxes/1_Idle.png",
+      "../../art/craftpix/3 Objects/Boxes/1_Hit.png",
+      "../../art/craftpix/3 Objects/Boxes/1_Break.png",
+      "../../art/craftpix/3 Objects/Boxes/2_Idle.png",
+      "../../art/craftpix/3 Objects/Boxes/2_Hit.png",
+      "../../art/craftpix/3 Objects/Boxes/2_Break.png",
+      "../../art/craftpix/3 Objects/Boxes/3_Idle.png",
+      "../../art/craftpix/3 Objects/Boxes/3_Hit.png",
+      "../../art/craftpix/3 Objects/Boxes/3_Break.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "animations": [
+        "wood/idle",
+        "wood/hit",
+        "wood/break",
+        "plank/idle",
+        "plank/hit",
+        "plank/break",
+        "metal/idle",
+        "metal/hit",
+        "metal/break"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        16,
+        16
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "boxes"
+    }
+  ],
+  "output_name": "boxes",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "wood",
+      "pivot_px": [
+        16.0,
+        16.0
+      ]
+    },
+    {
+      "image": "plank",
+      "pivot_px": [
+        16.0,
+        16.0
+      ]
+    },
+    {
+      "image": "metal",
+      "pivot_px": [
+        16.0,
+        16.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "What all enemies share: they walk, turn at walls and edges, and can be stomped. walker.py, hopper.py and the others add what is special.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

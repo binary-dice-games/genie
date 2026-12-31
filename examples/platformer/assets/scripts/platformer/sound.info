@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Plays the music of the scene, and a sound for each event of the game. The buttons make their own sounds, and the volumes are the engine's settings.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

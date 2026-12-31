@@ -1,0 +1,6 @@
+{
+  "description": "Running, jumping and pause, for keyboard and gamepad. Menus use the engine's own ui_ actions.",
+  "tags": [
+    "input"
+  ]
+}

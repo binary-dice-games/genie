@@ -8,7 +8,8 @@
  * `"#xxxxxxxx"` for an unregistered hash) and number arrays. Nested objects
  * stay readable: `{"$list": [...]}` for a classless collection keyed 0..n-1,
  * `{"$obj": {"class": name?, "fields": {...}}}` for any other (`null` for an
- * empty pointer), and `{"$ints": [...]}` for an int array no prototype names.
+ * empty pointer), and `{"$ints": [...]}` for an int array no prototype names
+ * (a long one as text, `baked::int_runs_text()`).
  * Anything else (byte and bool arrays, raw hashes, empty fields) is written
  * as `{"$bison": "<base64>"}` holding the field's bison serialization, so
  * every value round-trips exactly. Unlike MCP's `field_json`, nothing here

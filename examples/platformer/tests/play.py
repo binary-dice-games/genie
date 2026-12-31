@@ -1,0 +1,223 @@
+"""Plays the game like a person: real keys and clicks in a real window, sent through the
+MCP server (docs/mcp.md, `send_input`), and looks where the hero is.
+
+    python3 play.py <genie app> <project folder> <levels|hero|results> [renderer]
+
+levels starts all nine from the menu. hero runs, jumps, collects, stomps and pauses in the
+first one. results starts with a save and looks at the marks of the level buttons. Exits with 0 when everything went as expected, 1 when not, and 77 when this
+computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+SKIP = 77
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+# Buttons in the pixels of the 1280 x 720 window.
+PLAY = (640, 300)
+PAUSE = (1236, 40)
+PAUSE_TO_MENU = (640, 498)
+
+
+def level_button(number):
+    return 520 + (number - 1) % 3 * 120, 224 + (number - 1) // 3 * 112
+
+
+class Failure(Exception):
+    pass
+
+
+def check(condition, text):
+    if not condition:
+        raise Failure(text)
+    print('ok: ' + text)
+
+
+class Game:
+    def __init__(self, app, project, renderer):
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            self.port = s.getsockname()[1]
+        self.folder = tempfile.mkdtemp(prefix='platformer_')     # the saves go here
+        self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
+        self.command = [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
+                        '--mcp_port=%d' % self.port]
+        self.open()
+
+    def open(self):
+        env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
+        env.setdefault('SDL_VIDEODRIVER', 'offscreen')
+        self.process = subprocess.Popen(self.command, cwd=self.folder, env=env, stdout=self.log,
+                                        stderr=subprocess.STDOUT)
+        self.until(lambda: self.find('MainMenu'), 'the menu', 60)
+        time.sleep(0.5)
+
+    def restart(self):
+        """Ends the game and starts it again, with its saves."""
+        self.process.kill()
+        self.process.wait()
+        self.open()
+
+    def close(self):
+        self.process.kill()
+        self.process.wait()
+        self.log.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def output(self):
+        self.log.flush()
+        with open(self.log.name, errors='replace') as f:
+            return f.read()
+
+    def call(self, tool, **arguments):
+        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                           'params': {'name': tool, 'arguments': arguments}}).encode()
+        request = urllib.request.Request('http://127.0.0.1:%d/mcp' % self.port, body,
+                                         {'Content-Type': 'application/json'})
+        with WEB.open(request, timeout=30) as answer:
+            result = json.load(answer)['result']
+        for part in result['content']:
+            if part['type'] == 'text':
+                return json.loads(part['text'])
+
+    def find(self, name):
+        """The id of an object, or None."""
+        try:
+            found = self.call('find_objects', name=name, limit=100).get('objects', [])
+        except OSError:
+            return None
+        found = [o['id'] for o in found if o['name'] == name]
+        return found[0] if found else None
+
+    def fields(self, name, component):
+        found = self.find(name)
+        return self.call('get_object', object=found)['components'][component] if found else None
+
+    def place(self, name='Hero'):
+        """(x, height) of an object in tiles, or None."""
+        pose = self.fields(name, 'PoseComponent')
+        return (pose['position'][0] / 16, pose['position'][2] / 16) if pose else None
+
+    def text(self, name):
+        found = self.fields(name, 'TextComponent')
+        return found['text'] if found else None
+
+    def until(self, condition, what, seconds=10):
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.process.poll() is not None:
+                if 'renderer' in self.output().lower():
+                    print(self.output()[-2000:])
+                    sys.exit(SKIP)
+                raise Failure('the game ended while waiting for ' + what)
+            if condition():
+                return
+            time.sleep(0.05)
+        raise Failure('waited in vain for ' + what)
+
+    def send(self, *events):
+        self.call('send_input', target='game', events=list(events))
+
+    def click(self, at):
+        self.send({'type': 'click', 'x': at[0], 'y': at[1]})
+        time.sleep(0.4)
+
+    def start(self, number):
+        self.click(PLAY)
+        self.click(level_button(number))
+        self.until(lambda: self.place() is not None, 'level %d' % number)
+        time.sleep(0.5)
+
+    def highest(self, hold_ms):
+        """How many tiles the hero rises when the button is held that long."""
+        self.until(lambda: abs(self.place()[1] - 4) < 0.05, 'the ground')
+        hero, top, begin, down = self.find('Hero'), 0, time.time(), True
+        self.call('send_action', action='Platformer/Jump', hold=True)
+        while time.time() < begin + 1.0:
+            if down and time.time() > begin + hold_ms / 1000:
+                self.call('send_action', action='Platformer/Jump', release=True)
+                down = False
+            top = max(top, self.call('get_object', object=hero)['components']['PoseComponent']['position'][2] / 16)
+        return top - 4
+
+
+def levels(game):
+    for number in range(1, 10):
+        game.start(number)
+        found = re.findall(r'"number": (\d+)', json.dumps(game.fields('Level', 'ScriptComponent')))
+        check((int(found[0]) if found else 1) == number, 'level %d starts' % number)    # 1 is not stored: the default
+        game.click(PAUSE)
+        game.click(PAUSE_TO_MENU)
+        game.until(lambda: game.find('MainMenu') and not game.find('Hero'), 'the menu')
+        time.sleep(0.4)
+
+
+def hero(game):
+    game.start(1)
+    tap, full = game.highest(60), game.highest(600)
+    check(3.7 < full < 4.5, 'a full jump is about 4.25 tiles: %.2f' % full)
+    check(0.8 < tap < full - 1, 'a tap jumps lower: %.2f' % tap)
+    x = game.place()[0]
+    game.send({'type': 'key', 'key': 'd', 'hold_ms': 900})
+    check(game.place()[0] > x + 5, 'the hero runs')
+    check(int(game.text('CoinCount')) > 0, 'coins are collected: ' + game.text('CoinCount'))
+    for key in ('p', 'escape'):
+        game.send({'type': 'key', 'key': key, 'hold_ms': 50})
+        time.sleep(0.4)
+        walker = game.place('Walker')
+        time.sleep(0.3)
+        check(walker == game.place('Walker'), key + ' stops the walker')
+        game.send({'type': 'key', 'key': 'escape', 'hold_ms': 50})
+        time.sleep(0.4)
+        check(walker != game.place('Walker'), 'escape goes on')
+
+
+def results(game):
+    """The marks of the level selection, from a save in which level 1 is done with two stars."""
+    with open(os.path.join(PROJECT, 'genie.project')) as f:
+        name = json.load(f)['name']
+    saves = [os.path.join(d, name, 'saves') for d, folders, _ in os.walk(game.folder) if name in folders]
+    check(len(saves) == 1, 'the game has a folder of its own')
+    os.makedirs(saves[0], exist_ok=True)
+    with open(os.path.join(saves[0], 'storage.json'), 'w') as f:
+        json.dump({'levels': {'1': {'done': True, 'stars': 2, 'coins': 30}}}, f)
+    game.restart()
+    game.click(PLAY)
+    marks = []
+    for number in (1, 2):
+        children = game.call('get_object', object=game.find('Level%d' % number))['children']
+        parts = {c['name']: game.call('get_object', object=c['id'], include_hidden=True) for c in children}
+        gold = [parts['Star%d' % i]['components']['SpriteComponent']['color'][0] == 1 for i in (1, 2, 3)]
+        marks.append((parts['Done']['fields']['visible'], gold.count(True)))
+    check(marks == [(True, 2), (False, 0)], 'the level buttons show what was reached: %s' % marks)
+
+
+def main():
+    app, project, name = sys.argv[1:4]
+    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl')
+    try:
+        {'levels': levels, 'hero': hero, 'results': results}[name](game)
+        for line in game.output().splitlines():
+            if 'script' in line and ('error' in line or 'stopped' in line):
+                raise Failure('the log has: ' + line)
+        print('ok: no script errors')
+        return 0
+    except Failure as failure:
+        print('FAILED: %s' % failure)
+        print(game.output()[-3000:])
+        return 1
+    finally:
+        game.close()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

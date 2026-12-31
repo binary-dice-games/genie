@@ -30,6 +30,14 @@ bison::key_t prefab_scene_name(const std::string& path);
 std::optional<std::string> prefab_scene_path(const scene& sc);
 
 /**
+ * @brief Gives @p sc, made to show a prefab alone, the *Physics Plane* and
+ *        *Cell Size* of the active scene (while a prefab is edited, of that
+ *        prefab's scene): a prefab does not say which view it is made for.
+ *        Without an active scene the defaults stay.
+ */
+void adopt_view_settings(const context& gs, scene& sc);
+
+/**
  * @brief Open @p path in prefab edit mode (or switch to it if already open).
  * @return The prefab scene's name.
  * @throws std::runtime_error if the prefab cannot be expanded or the editor

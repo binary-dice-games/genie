@@ -1,0 +1,51 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/6 Traps/2.png",
+      "../../art/craftpix/6 Traps/5.png"
+    ],
+    "options": {
+      "frame": [
+        48,
+        48
+      ],
+      "animations": [
+        "saw/turn",
+        "plank/break"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        24,
+        24
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "movers"
+    }
+  ],
+  "output_name": "movers",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "saw",
+      "pivot_px": [
+        24.0,
+        24.0
+      ]
+    },
+    {
+      "image": "plank",
+      "pivot_px": [
+        24.0,
+        24.0
+      ]
+    }
+  ]
+}

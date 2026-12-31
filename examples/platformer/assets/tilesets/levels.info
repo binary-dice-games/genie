@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Tileset imported from meadow.tmx, factory.tmx.",
+  "tags": [
+    "kind:tileset",
+    "imported:tiled"
+  ],
+  "authored_by": "human"
+}

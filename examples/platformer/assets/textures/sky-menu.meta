@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "sky-menu"
+    }
+  ],
+  "output_name": "sky-menu",
+  "page_size": 64,
+  "filter": "nearest",
+  "padding": 0
+}

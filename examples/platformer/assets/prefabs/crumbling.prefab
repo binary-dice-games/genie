@@ -1,0 +1,74 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A plank that breaks half a second after it was stepped on, and comes back.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "break",
+          "frame_rate": 20.0,
+          "image": "textures/movers.atlas#plank",
+          "playing": false
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 8.0,
+          "width": 32.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Crumbling",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/crumbling.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/movers.atlas#plank_break_01",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Crumbling",
+      "sibling_order": 17
+    },
+    "node": "#9e17ec9b"
+  }
+}

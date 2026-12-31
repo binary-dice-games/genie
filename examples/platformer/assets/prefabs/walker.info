@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The TV: walks to and fro.",
+  "tags": [
+    "enemy"
+  ],
+  "notes": "The position is at the feet.",
+  "authored_by": "ai"
+}

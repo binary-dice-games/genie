@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Sprites imported from Idle.png, Run.png, Attack.png, Hit.png.",
+  "tags": [
+    "kind:atlas",
+    "imported:sheet"
+  ],
+  "authored_by": "human"
+}

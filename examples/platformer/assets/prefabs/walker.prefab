@@ -1,0 +1,83 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The TV: walks to and fro.",
+          "notes": "The position is at the feet.",
+          "tags": "enemy, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "run",
+          "frame_rate": 20.0,
+          "image": "textures/enemies.atlas#walker"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default, Hero",
+          "collision_layer": "Enemy",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 22.0,
+          "offset": [0.0, -11.0],
+          "width": 20.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Walker",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "half": 11.0
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/walker.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/enemies.atlas#walker",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Walker",
+      "sibling_order": 21,
+      "tags": "enemy"
+    },
+    "node": "#b87a037c"
+  }
+}

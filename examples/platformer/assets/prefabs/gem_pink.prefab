@@ -1,0 +1,76 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A pink gem, worth 5 coins.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "spin",
+          "frame_rate": 20.0,
+          "image": "textures/pickups.atlas#gem-pink"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Pickup",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "coins": 5
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/pickup.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/pickups.atlas#gem-pink",
+          "pivot_source": "Image"
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "radius": 8.0,
+          "shape": "Circle"
+        }
+      }
+    ],
+    "fields": {
+      "name": "GemPink",
+      "sibling_order": 8
+    },
+    "node": "#163395aa"
+  }
+}

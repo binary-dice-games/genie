@@ -58,6 +58,11 @@ void install(py_GlobalRef module, script_bridge_host* host);
 /// @brief Forget the current VM's host (VM teardown).
 void uninstall();
 
+/// @brief The key of a script-supplied @p name, registered so that it turns
+///        back into the name. Bounded, so a script cannot grow the
+///        process-wide name registry without limit.
+bison::key_t script_key(const std::string& name);
+
 /// @brief Wrap @p target as a `genie.Ref` in @p out (`None` if null).
 void push_ref(py_OutRef out, const bison::dynamic_ptr& target);
 

@@ -1,0 +1,132 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "ui"
+    }
+  ],
+  "output_name": "ui",
+  "page_size": 512,
+  "filter": "nearest",
+  "padding": 2,
+  "borders": [
+    {
+      "image": "button-green",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-green-pressed",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-blue",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-blue-pressed",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-grey",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-grey-pressed",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-red",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-red-pressed",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-gold",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "button-gold-pressed",
+      "border": [
+        5,
+        5,
+        5,
+        6
+      ]
+    },
+    {
+      "image": "panel-wood",
+      "border": [
+        16,
+        16,
+        16,
+        16
+      ]
+    },
+    {
+      "image": "panel-metal",
+      "border": [
+        16,
+        16,
+        16,
+        16
+      ]
+    },
+    {
+      "image": "panel-green",
+      "border": [
+        16,
+        16,
+        16,
+        16
+      ]
+    }
+  ]
+}

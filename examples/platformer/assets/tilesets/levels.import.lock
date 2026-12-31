@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "importer": "tiled",
+  "version": 3,
+  "settings": "628b0a671a4d562a",
+  "inputs": [
+    {"path":"art/craftpix/2 Locations/Tiles/Tileset.png","hash":"ea6c4f2bd0cc735c"},
+    {"path":"art/craftpix/5 GUI/Interface/Tileset.png","hash":"188a28ff24a7e387"},
+    {"path":"art/levels/factory.tmx","hash":"69928d2b6c854261"},
+    {"path":"art/levels/floors.tsx","hash":"814a8e79c391c605"},
+    {"path":"art/levels/frames.tsx","hash":"2f041adacf2c85ac"},
+    {"path":"art/levels/kit.tsx","hash":"4bf49580f39ce45e"},
+    {"path":"art/levels/meadow.tmx","hash":"aecab1efb8eac140"},
+    {"path":"art/own/floors.png","hash":"14abb91a6b71b164"}
+  ],
+  "outputs": [
+    {"path":"prefabs/factory.meta","document":{"toolchain":"prefab","sources":[{"role":"prefab","path":"factory.prefab"}]}},
+    {"path":"prefabs/factory.prefab","hash":"1c6738dbe370c996"},
+    {"path":"prefabs/meadow.meta","document":{"toolchain":"prefab","sources":[{"role":"prefab","path":"meadow.prefab"}]}},
+    {"path":"prefabs/meadow.prefab","hash":"2555c55a105bd26f"},
+    {"path":"textures/levels.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"levels"}],"output_name":"levels","filter":"nearest","padding":2,"slices":[{"image":"kit","tile_size":[16,16]},{"image":"frames","tile_size":[16,16]},{"image":"floors","tile_size":[16,16]}]}},
+    {"path":"textures/levels/floors_color.png","hash":"14abb91a6b71b164"},
+    {"path":"textures/levels/frames_color.png","hash":"11405b4481e5c07a"},
+    {"path":"textures/levels/kit_color.png","hash":"3e50fe3aea133305"},
+    {"path":"tilesets/levels.meta","document":{"toolchain":"tileset_definition","sources":[{"role":"definition","path":"levels.tileset.json"}]}},
+    {"path":"tilesets/levels.tileset.json","hash":"d0e6d7d336b15b86"}
+  ]
+}

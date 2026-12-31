@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/3 Objects/Checkpoints/End_Idle.png"
+    ],
+    "options": {
+      "frame": [
+        64,
+        64
+      ],
+      "animations": [
+        "shine"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        32,
+        64
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "cup"
+    }
+  ],
+  "output_name": "cup",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "cup",
+      "pivot_px": [
+        32.0,
+        64.0
+      ]
+    }
+  ]
+}

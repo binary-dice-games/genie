@@ -381,7 +381,7 @@ std::map<std::int32_t, nav_row> execute_vertical(
     // cells on it can be stood on.
     for (const auto& poly : row.platforms) {
       const rect box = bounds_of(poly);
-      const float line = (box.min.y + box.max.y) * 0.5f;
+      const float line = box.min.y;
       for_each_cell_in_polygon(grid,
           {{box.min.x, line}, {box.max.x, line}, {box.max.x, line + params.cell_size},
               {box.min.x, line + params.cell_size}},

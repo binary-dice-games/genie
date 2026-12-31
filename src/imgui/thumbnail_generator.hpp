@@ -121,6 +121,7 @@ class thumbnail_generator {
     std::filesystem::path thumbnail; ///< empty: none
     std::optional<scene_preview_info> info; ///< stored in the files of a scene
     bool asset = false; ///< twice the thumbnail's size, tagged by tag_asset_thumbnail()
+    bool halve = false; ///< larger than a thumbnail: made smaller in steps, as a scene's preview is
   };
   /// Whether the job in flight has waited stall_limit_ with no asset load
   /// finishing: a time, not a frame count, as quick frames outrun the loads.

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The interface of a level: coins, stars and lives; pause, results, game over, settings.",
+  "tags": [
+    "ui"
+  ],
+  "notes": "Put one in every level. GameMenu opens the panels, Hud shows the numbers.",
+  "authored_by": "ai"
+}

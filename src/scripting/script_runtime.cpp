@@ -2752,7 +2752,8 @@ struct script_runtime::impl
         return RuntimeError(
             "too many subscriptions on this script (limit %d)",
             rt->limits.max_subscriptions);
-      key_t channel{std::string{py_tostr(py_arg(1))}};
+      // Registered, so that event["channel"] is the name again.
+      const key_t channel = script_bridge::script_key(py_tostr(py_arg(1)));
       std::int64_t fn = rt->retain(py_arg(2));
       inst->generators.insert(fn); // released with the instance
       std::weak_ptr<impl> weak = rt->shared_from_this();
@@ -2897,7 +2898,7 @@ struct script_runtime::impl
       field params;
       if (!script_bridge::from_python(py_arg(2), params))
         return false;
-      key_t channel{std::string{py_tostr(py_arg(0))}};
+      const key_t channel = script_bridge::script_key(py_tostr(py_arg(0)));
       rt->svc.events->send(
           channel,
           key_t{source},

@@ -524,6 +524,8 @@ add_library(genie_core STATIC
   particle/particle_force_field_component.cpp
   particle/curve_editor_element.hpp
   particle/curve_editor_element.cpp
+  physics/collision_layers.hpp
+  physics/collision_layers.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
   physics/physics_task_pool.hpp

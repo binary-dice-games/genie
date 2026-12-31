@@ -197,7 +197,8 @@ TEST(ProjectTest, CreateProjectWritesAProjectThatOpens) {
   EXPECT_EQ(p.list_scenes(), (std::vector<std::string>{genie::kNewProjectScene}));
   EXPECT_TRUE(fs::exists(dir / "assets" / "main.package.meta"));
   EXPECT_TRUE(fs::exists(dir / "assets" / "scenes" / "main.meta"));
-  EXPECT_TRUE(fs::exists(dir / ".gitignore"));
+  for (const char* ignored : {"\nresources/\n", "\nbuild/\n", "\n.genie/\n"})
+    EXPECT_NE(read(dir / ".gitignore").find(ignored), std::string::npos) << ignored;
 
   // The scene is source text the scene toolchain bakes.
   EXPECT_NE(read(dir / "assets" / "scenes" / "main.meta").find("\"toolchain\": \"scene\""), std::string::npos);

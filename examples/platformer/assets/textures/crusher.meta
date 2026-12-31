@@ -1,0 +1,44 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/4 Enemies/5/Idle.png",
+      "../../art/craftpix/4 Enemies/5/Attack.png"
+    ],
+    "options": {
+      "frame": [
+        48,
+        48
+      ],
+      "animations": [
+        "idle",
+        "attack"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        24,
+        24
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "crusher"
+    }
+  ],
+  "output_name": "crusher",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "crusher",
+      "pivot_px": [
+        24.0,
+        24.0
+      ]
+    }
+  ]
+}

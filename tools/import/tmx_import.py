@@ -18,12 +18,15 @@ Corner Wang sets become terrains and transitions, tile probabilities become
 weights, and every tileset image becomes a stamp (drag over it in the Tiles
 panel to paint part of it, as in Tiled).
 
-A ``.tsx`` tileset produces everything but the prefab. Needs Pillow.
+A ``.tsx`` tileset produces everything but the prefab. Several maps share one
+tileset and make a prefab each. ``--view side`` stands the maps up as the ground
+of a side-scroller. Needs Pillow.
 """
 
 import argparse
 import base64
 import gzip
+import itertools
 import json
 import math
 import os
@@ -46,6 +49,10 @@ FLIP_H, FLIP_V, FLIP_D, ROTATE_HEX = 0x80000000, 0x40000000, 0x20000000, 0x10000
 GID_MASK = 0x0FFFFFFF
 CHUNK = 16  # genie's kTileChunkSize
 ANIM = "anim"
+# genie's tile_face values, and the packed block of a whole cell
+# (block_shape.hpp): the shape "cube", solid or not.
+FLOOR, SOUTH, WEST, EAST, BLOCK = 0, 1, 2, 4, 9
+CUBE_SOLID, CUBE_GHOST = 16, 16 | 3 << 13
 IMPORT_TAG = "imported:tiled"
 
 
@@ -278,7 +285,7 @@ def collect_layers(parent, offset=(0.0, 0.0), opacity=1.0, visible=True, tint=(1
             out += collect_layers(element, o, a, v, t)
         else:
             out.append({"name": name, "offset": o, "visible": v, "color": [t[0], t[1], t[2], t[3] * a],
-                        "cells": layer_cells(element)})
+                        "cells": layer_cells(element), "properties": parse_properties(element)})
     return out
 
 
@@ -307,8 +314,9 @@ class Builder:
     """Collects atlas images, atlas slices and tile definitions. A tile's id
     is its Tiled gid; flipped variants get ids above every gid."""
 
-    def __init__(self, tilesets):
+    def __init__(self, tilesets, side_view=False):
         self.tilesets = tilesets
+        self.side_view = side_view
         self.images = {}  # file stem -> PIL image
         self.slices = []
         self.tiles = {}  # id -> tile definition
@@ -420,8 +428,13 @@ class Builder:
     def _add_properties(self, tile, props):
         values = {}
         for name, (kind, value) in props.items():
-            builtin = {"collision": "key", "nav_cost": "float", "ramp_heights": "float_list"}.get(name)
-            if builtin == "key" and kind == "string":
+            builtin = {"collision": "key", "occluder": "key", "ambient_occluder": "key", "one_way": "bool",
+                       "nav_cost": "float", "ramp_heights": "float_list"}.get(name)
+            if self.side_view and name in ("top", "side"):
+                continue  # which tiles the block shows there, not data of the game
+            if builtin == "bool" and kind == "bool":
+                values[name] = value
+            elif builtin == "key" and kind == "string":
                 values[name] = value
             elif builtin == "float" and kind in ("float", "int"):
                 values[name] = float(value)
@@ -468,6 +481,35 @@ class Builder:
         self.gid_ids[raw_gid] = result
         return result
 
+    def owner(self, gid):
+        """``(tileset, local id)`` of @p gid without flip bits."""
+        tileset = [t for t in self.tilesets if t.first_gid <= gid][-1]
+        return tileset, gid - tileset.first_gid
+
+    def tile_property(self, raw_gid, name, default=None):
+        tileset, local = self.owner(raw_gid & GID_MASK)
+        return tileset.properties.get(local, {}).get(name, (None, default))[1]
+
+    def face_tile(self, raw_gid, name, x, row):
+        """The tile a block shows on its ``top`` or ``side``: one of those the
+        property of its front names, ``[tileset:]id[,id...]``, picked by cell;
+        without the property, the front itself."""
+        text = self.tile_property(raw_gid, name)
+        if text is None:
+            return self.tile_id(raw_gid)
+        tileset = self.owner(raw_gid & GID_MASK)[0]
+        owner, colon, ids = str(text).rpartition(":")
+        if colon:
+            tileset = next((t for t in self.tilesets if t.name == owner), None)
+            if tileset is None:
+                raise ImportError_(f"tile property '{name}': no tileset '{owner}' in the map")
+        try:
+            choices = [int(i) for i in ids.split(",")]
+        except ValueError:
+            raise ImportError_(f"tile property '{name}': '{text}' is not [tileset:]id[,id...]") from None
+        local = choices[((x * 73856093) ^ (row * 19349663)) // 7 % len(choices)]
+        return self.tile_id(tileset.first_gid + local)
+
     def definition(self, atlas, tile_size):
         defaults = {"bool": False, "int": 0, "float": 0.0, "string": ""}
         return {
@@ -484,47 +526,90 @@ class Builder:
 
 # ── Prefab ───────────────────────────────────────────────────────────────────
 
-def varint(value):
-    out = bytearray()
-    while True:
-        byte, value = value & 0x7F, value >> 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
+def int_runs(values):
+    """`values` as genie's ``$ints`` text: ``7*3`` stands for 7 7 7."""
+    runs = ((value, len(list(run))) for value, run in itertools.groupby(values))
+    return " ".join(f"{value}*{count}" if count > 1 else str(value) for value, count in runs)
 
 
-def encode_chunks(cells):
-    """The TilemapComponent ``"chunks"`` field in bison's binary field format
-    (bison FORMAT.md): an object whose index keys hold int arrays
-    ``[cx, cy, 256 ids row-major]``."""
+def encode_chunks(faces):
+    """The TilemapComponent ``"chunks"`` field: a list of int arrays
+    ``[cx, cy, 256 ids row-major]``, or ``[cx, cy, face, level, 256 ids]`` for
+    another face or level than the floor.
+    @param faces  ``{(face, level): {(x, y): id}}``."""
     chunks = {}
-    for (x, y), tile in cells.items():
-        if not (-32768 <= x <= 32767 and -32768 <= y <= 32767):
-            raise ImportError_(f"cell ({x}, {y}) is out of genie's range")
-        key = (x // CHUNK, y // CHUNK)
-        values = chunks.setdefault(key, [key[0], key[1]] + [0] * (CHUNK * CHUNK))
-        values[2 + (y % CHUNK) * CHUNK + x % CHUNK] = tile
-    out = bytearray([6, 1])  # tag: object, present
-    out += varint(len(chunks))
-    for index, key in enumerate(sorted(chunks)):
-        values = chunks[key]
-        out += struct.pack(">IB", index, 9) + varint(len(values))  # tag 9: int32 array
-        out += struct.pack(f">{len(values)}i", *values)
-    return {"$bison": base64.b64encode(bytes(out)).decode("ascii")}
+    for (face, level), cells in faces.items():
+        for (x, y), tile in cells.items():
+            if not (-32768 <= x <= 32767 and -32768 <= y <= 32767 and -256 <= level <= 255):
+                raise ImportError_(f"cell ({x}, {y}) is out of genie's range")
+            key = (x // CHUNK, y // CHUNK, face, level)
+            values = chunks.setdefault(key, [0] * (CHUNK * CHUNK))
+            values[(y % CHUNK) * CHUNK + x % CHUNK] = tile
+    return {"$list": [{"$ints": int_runs(list(key if any(key[2:]) else key[:2]) + chunks[key])}
+                      for key in sorted(chunks)]}
 
 
-def build_prefab(name, tileset_path, layers, builder):
+def whole_property(layer, name, default):
+    kind, value = layer["properties"].get(name, ("int", default))
+    if kind not in ("int", "float") or value != int(value):
+        raise ImportError_(f"layer '{layer['name']}': '{name}' must be a whole number")
+    return int(value)
+
+
+def side_faces(layer, height, thickness, builder):
+    """The faces of @p layer stood up: its rows are levels, the lowest one 0
+    in a map of @p height rows. Every tile is a block, @p thickness cells deep,
+    whose front lies in depth row ``depth``, a property of the layer. Planks to
+    jump through and ramps have no block, and a thickness of 0 makes pictures."""
+    front = whole_property(layer, "depth", 0)
+    thickness = whole_property(layer, "thickness", thickness)
+    if thickness < 0:
+        raise ImportError_(f"layer '{layer['name']}': 'thickness' is below 0")
+    cells = {}  # (column, level) -> raw gid
+    for (x, y), gid in layer["cells"].items():
+        if builder.tile_id(gid):
+            cells[(x, height - 1 - y)] = gid
+    faces = {}
+
+    def put(face, level, x, row, tile):
+        if tile:
+            faces.setdefault((face, level), {})[(x, row)] = tile
+
+    def is_block(cell):
+        gid = cells.get(cell)
+        return gid is not None and thickness > 0 and not builder.tile_property(gid, "one_way") and \
+            not str(builder.tile_property(gid, "collision", "None")).startswith("Ramp")
+
+    for (x, level), gid in sorted(cells.items()):
+        put(SOUTH, level, x, front, builder.tile_id(gid))
+        block = is_block((x, level))
+        solid = builder.tile_property(gid, "collision", "None") != "None"
+        for row in range(front - thickness + 1, front + 1):
+            if block:
+                put(BLOCK, level, x, row, CUBE_SOLID if solid else CUBE_GHOST)
+                for face, beside in ((WEST, x - 1), (EAST, x + 1)):
+                    if not is_block((beside, level)):
+                        put(face, level, x, row, builder.face_tile(gid, "side", x, row))
+                if not is_block((x, level - 1)):
+                    put(FLOOR, level, x, row, builder.face_tile(gid, "side", x, row))
+            if not is_block((x, level + 1)) and (block or builder.tile_property(gid, "top") is not None):
+                put(FLOOR, level + 1, x, row, builder.face_tile(gid, "top", x, row))
+    return faces
+
+
+def build_prefab(name, tileset_path, layers, builder, height=0, thickness=1):
     children, used = [], set()
     for index, layer in enumerate(layers):
-        cells = {}
-        for cell, gid in layer["cells"].items():
-            tile = builder.tile_id(gid)
-            if tile:
-                cells[cell] = tile
+        x, y = (float(v) for v in layer["offset"])
+        if builder.side_view:
+            faces, position = side_faces(layer, height, thickness, builder), [x, 0.0, -y]
+        else:
+            cells = {cell: builder.tile_id(gid) for cell, gid in layer["cells"].items()}
+            faces, position = {(FLOOR, 0): {c: t for c, t in cells.items() if t}}, [x, y, 0.0]
         key = unique(layer["name"], used)
         tilemap = {"tileset": tileset_path, "color": [float(c) for c in layer["color"]]}
-        if cells:
-            tilemap["chunks"] = encode_chunks(cells)
+        if any(faces.values()):
+            tilemap["chunks"] = encode_chunks(faces)
         fields = {"name": key, "sibling_order": index}
         if not layer["visible"]:
             fields["visible"] = False
@@ -533,8 +618,7 @@ def build_prefab(name, tileset_path, layers, builder):
             "class": "Object",
             "fields": fields,
             "components": [
-                {"class": "PoseComponent",
-                 "fields": {"position": [float(v) for v in layer["offset"]] + [0.0]}},
+                {"class": "PoseComponent", "fields": {"position": position}},
                 {"class": "TilemapComponent", "fields": tilemap},
             ],
             "children": [],
@@ -571,40 +655,95 @@ def is_imported(assets, name):
         return False
 
 
-def import_file(source, assets, name=None, force=False):
-    """Imports a ``.tmx`` or ``.tsx`` file into the @assets source tree.
+class Library:
+    """The tilesets of every map, each once. The first map keeps its gids."""
+
+    def __init__(self):
+        self.tilesets = []
+        self.known = {}  # what identifies a tileset -> Tileset
+
+    def add(self, element, base_dir):
+        """@return The tileset of a map's ``<tileset>`` element."""
+        if element.get("source"):
+            identity = os.path.abspath(os.path.join(base_dir, element.get("source")))
+        else:
+            copy = ET.fromstring(ET.tostring(element))
+            copy.attrib.pop("firstgid", None)
+            identity = (os.path.abspath(base_dir), ET.tostring(copy))
+        if identity not in self.known:
+            free = max((t.first_gid + max(t.images, default=0) + 1 for t in self.tilesets), default=1)
+            first = int(element.get("firstgid", 1))
+            self.known[identity] = Tileset(element, base_dir, max(first, free))
+            self.tilesets.append(self.known[identity])
+        return self.known[identity]
+
+
+def read_map(source, root, library):
+    """``(stem, tile size, layers, rows)`` of a ``.tmx``, its gids those of
+    @p library."""
+    if root.get("orientation", "orthogonal") != "orthogonal":
+        raise ImportError_(f"only orthogonal maps are supported, not {root.get('orientation')}")
+    base_dir = os.path.dirname(os.path.abspath(source))
+    own = sorted(((int(e.get("firstgid")), library.add(e, base_dir)) for e in root.findall("tileset")),
+                 key=lambda entry: entry[0])
+
+    def shared(raw):
+        gid = raw & GID_MASK
+        first, tileset = next(((f, t) for f, t in reversed(own) if f <= gid), (None, None))
+        if tileset is None:
+            raise ImportError_(f"map uses gid {gid}, which no tileset provides")
+        return (raw & ~GID_MASK) | (gid - first + tileset.first_gid)
+
+    layers = collect_layers(root)
+    for layer in layers:
+        layer["cells"] = {cell: shared(raw) for cell, raw in layer["cells"].items()}
+    # An infinite map has no last row: its row 0 is the ground's top.
+    rows = 0 if root.get("infinite") == "1" else int(root.get("height", 0))
+    return (os.path.splitext(os.path.basename(source))[0], (int(root.get("tilewidth")), int(root.get("tileheight"))),
+            layers, rows)
+
+
+def import_file(source, assets, name=None, force=False, side_view=False, thickness=1):
+    """`import_files()` of one file."""
+    return import_files([source], assets, name, force, side_view, thickness)
+
+
+def import_files(sources, assets, name=None, force=False, side_view=False, thickness=1):
+    """Imports ``.tmx`` maps, or a ``.tsx`` file, into the @assets source tree.
+    @param side_view  Stand the maps up (`side_faces()`).
+    @param thickness  Of a side view's layers, in cells.
     @return The paths written, relative to @assets.
     @raises ImportError_ on unsupported input or an existing asset of the
     same name that this tool did not create (unless @force)."""
-    root = parse_xml(source)
-    base_dir = os.path.dirname(os.path.abspath(source))
-    stem = os.path.splitext(os.path.basename(source))[0]
-    name = sanitize(name or stem)
-    layers = None
-    if root.tag == "map":
-        if root.get("orientation", "orthogonal") != "orthogonal":
-            raise ImportError_(f"only orthogonal maps are supported, not {root.get('orientation')}")
-        tile_size = (int(root.get("tilewidth")), int(root.get("tileheight")))
-        tilesets = [Tileset(e, base_dir, int(e.get("firstgid"))) for e in root.findall("tileset")]
-        layers = collect_layers(root)
-    elif root.tag == "tileset":
-        tilesets = [Tileset(root, base_dir, 1)]
-        tile_size = tilesets[0].tile_size
-    else:
-        raise ImportError_(f"{source}: not a Tiled map or tileset")
+    name = sanitize(name or os.path.splitext(os.path.basename(sources[0]))[0])
+    library, maps = Library(), []
+    for source in sources:
+        root = parse_xml(source)
+        if root.tag == "map":
+            maps.append(read_map(source, root, library))
+        elif root.tag == "tileset" and len(sources) == 1:
+            library.tilesets.append(Tileset(root, os.path.dirname(os.path.abspath(source)), 1))
+        else:
+            raise ImportError_(f"{source}: not a Tiled map" + (" or tileset" if len(sources) == 1 else ""))
+    tilesets = library.tilesets
+    tile_size = maps[0][1] if maps else tilesets[0].tile_size
+    if any(m[1] != tile_size for m in maps):
+        raise ImportError_("maps that share a tileset must have tiles of one size")
+    used = set()
+    prefab_names = [name] if len(maps) == 1 else [unique(sanitize(m[0]), used) for m in maps]
 
-    texture_dir = os.path.join(assets, "textures", name)
-    outputs = [f"textures/{name}.meta", f"tilesets/{name}.meta"] + ([f"prefabs/{name}.meta"] if layers is not None else [])
+    outputs = [f"textures/{name}.meta", f"tilesets/{name}.meta"] + [f"prefabs/{p}.meta" for p in prefab_names]
     ours = is_imported(assets, name)
     if not force and not ours:
         existing = [p for p in outputs + [f"textures/{name}"] if os.path.exists(os.path.join(assets, p))]
         if existing:
             raise ImportError_(f"{existing[0]} already exists; pass --name or --force")
 
-    builder = Builder(tilesets)
+    builder = Builder(tilesets, side_view)
     tileset_path = f"tilesets/{name}.tileset"
-    # Built before writing: it creates the flipped tile images the map needs.
-    prefab = None if layers is None else build_prefab(name, tileset_path, layers, builder)
+    # Built before writing: they create the flipped tile images the maps need.
+    prefabs = [(own, os.path.basename(source), build_prefab(own, tileset_path, layers, builder, rows, thickness))
+               for own, source, (_, _, layers, rows) in zip(prefab_names, sources, maps)]
     if not builder.images:
         raise ImportError_("no tile images to import")
 
@@ -614,6 +753,7 @@ def import_file(source, assets, name=None, force=False):
         write_json(os.path.join(assets, relative), document)
         written.append(relative)
 
+    texture_dir = os.path.join(assets, "textures", name)
     os.makedirs(texture_dir, exist_ok=True)
     if ours:  # drop images of a previous import that are gone now
         for file in os.listdir(texture_dir):
@@ -629,17 +769,17 @@ def import_file(source, assets, name=None, force=False):
     emit(f"tilesets/{name}.tileset.json", builder.definition(f"textures/{name}.atlas", tile_size))
     emit(f"tilesets/{name}.meta", {"toolchain": "tileset_definition",
                                    "sources": [{"role": "definition", "path": f"{name}.tileset.json"}]})
-    source_name = os.path.basename(source)
+    source_name = ", ".join(os.path.basename(s) for s in sources)
     write_info(os.path.join(assets, f"textures/{name}.info"), f"Tile images imported from {source_name}.", "atlas")
     write_info(os.path.join(assets, f"tilesets/{name}.info"), f"Tileset imported from {source_name}.", "tileset")
     written += [f"textures/{name}.info", f"tilesets/{name}.info"]
-    if prefab is not None:
-        emit(f"prefabs/{name}.prefab", prefab)
-        emit(f"prefabs/{name}.meta", {"toolchain": "prefab",
-                                      "sources": [{"role": "prefab", "path": f"{name}.prefab"}]})
-        write_info(os.path.join(assets, f"prefabs/{name}.info"),
-                   f"Tilemap imported from {source_name}: one child per Tiled layer.", "prefab")
-        written.append(f"prefabs/{name}.info")
+    for own, file_name, prefab in prefabs:
+        emit(f"prefabs/{own}.prefab", prefab)
+        emit(f"prefabs/{own}.meta", {"toolchain": "prefab",
+                                     "sources": [{"role": "prefab", "path": f"{own}.prefab"}]})
+        write_info(os.path.join(assets, f"prefabs/{own}.info"),
+                   f"Tilemap imported from {file_name}: one child per Tiled layer.", "prefab")
+        written.append(f"prefabs/{own}.info")
     return written
 
 
@@ -648,13 +788,18 @@ def main(argv=None):
     if len(argv) == 2 and argv[0] == "--request":
         return import_request.run(argv[1], main)
     parser = argparse.ArgumentParser(allow_abbrev=False, description="Import a Tiled .tmx map or .tsx tileset into genie assets.")
-    parser.add_argument("input", help=".tmx or .tsx file")
+    parser.add_argument("input", nargs="+", help=".tmx maps, or one .tsx file")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the input file name)")
+    parser.add_argument("--view", choices=("top", "side"), default="top",
+                        help="the maps lie on the floor (default), or stand as the ground of a side-scroller")
+    parser.add_argument("--thickness", type=int, default=1,
+                        help="with --view side: how many cells deep the blocks of a layer are (default 1), "
+                             "unless the layer has a property of that name")
     parser.add_argument("--force", action="store_true", help="overwrite assets this tool did not create")
     args = parser.parse_args(argv)
     try:
-        written = import_file(args.input, args.assets, args.name, args.force)
+        written = import_files(args.input, args.assets, args.name, args.force, args.view == "side", args.thickness)
     except (ImportError_, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

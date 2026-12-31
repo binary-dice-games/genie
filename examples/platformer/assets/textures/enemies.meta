@@ -1,0 +1,97 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/4 Enemies/1/Idle.png",
+      "../../art/craftpix/4 Enemies/1/Run.png",
+      "../../art/craftpix/4 Enemies/1/Jump.png",
+      "../../art/craftpix/4 Enemies/1/Fall.png",
+      "../../art/craftpix/4 Enemies/1/Hit.png",
+      "../../art/craftpix/4 Enemies/2/Idle.png",
+      "../../art/craftpix/4 Enemies/2/Run.png",
+      "../../art/craftpix/4 Enemies/2/Jump.png",
+      "../../art/craftpix/4 Enemies/2/Fall.png",
+      "../../art/craftpix/4 Enemies/2/Hit.png",
+      "../../art/craftpix/4 Enemies/3/Idle.png",
+      "../../art/craftpix/4 Enemies/3/Walk.png",
+      "../../art/craftpix/4 Enemies/3/Charge.png",
+      "../../art/craftpix/4 Enemies/3/Stun.png",
+      "../../art/craftpix/4 Enemies/3/Hit.png",
+      "../../art/craftpix/4 Enemies/4/Idle.png",
+      "../../art/craftpix/4 Enemies/4/Attack.png",
+      "../../art/craftpix/4 Enemies/4/Hit.png"
+    ],
+    "options": {
+      "frame": [
+        48,
+        48
+      ],
+      "animations": [
+        "walker/idle",
+        "walker/run",
+        "walker/jump",
+        "walker/fall",
+        "walker/hit",
+        "hopper/idle",
+        "hopper/run",
+        "hopper/jump",
+        "hopper/fall",
+        "hopper/hit",
+        "charger/idle",
+        "charger/walk",
+        "charger/charge",
+        "charger/stun",
+        "charger/hit",
+        "cannon/idle",
+        "cannon/attack",
+        "cannon/hit"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        24,
+        48
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "enemies"
+    }
+  ],
+  "output_name": "enemies",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "walker",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "hopper",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "charger",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "cannon",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    }
+  ]
+}

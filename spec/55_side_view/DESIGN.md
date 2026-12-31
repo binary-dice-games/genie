@@ -78,7 +78,7 @@ grid the game is played in. It is independent of the view's pitch.
 | Value | Simulated | Fixed | Gravity | Games |
 |---|---|---|---|---|
 | `Floor` (default) | x, y | level (54) | none; ramps and drops as 54 | top-down |
-| `Vertical` | x, z | depth row `y` | -z | side-scrolling |
+| `Vertical` | x, z | depth row `y` | -z, the scene's `"gravity"` | side-scrolling |
 
 In a `Vertical` scene nothing moves in or out along y. Perspective shows the
 other depth rows, but they are scenery.
@@ -175,13 +175,18 @@ physics plane fills its cell; a face across it is a thin edge.
 
 | Face | `Floor` plane (53, 54) | `Vertical` plane |
 |---|---|---|
-| `floor` | cell collision | platform along the line `z`; tile property `"one_way"` lets bodies jump up through |
-| `north`, `south` | thin strip | cell collision in (x, z): `Full`, ramps, `Sprite` |
+| `floor` | cell collision | platform whose top is the line `z`, `"wall_thickness"` thick; tile property `"one_way"` lets bodies jump up through |
+| `north`, `south` | thin strip | cell collision in (x, z): `Full`, ramps, `Sprite`; with `"one_way"`, a platform along the cell's top (`Full`) or the tile's own shape (`Sprite`) |
 | `east`, `west` | thin strip | thin wall along the column line |
 
 So a platformer's painted front face is solid ground with no extra setting, and
 its `RampLeft`/`RampRight` tiles keep their slopes. A block is solid if either
 of its `north` or `south` faces collides.
+
+A one-way front face needs no second, invisible floor tile: a drawn plank is one
+tile. Neighbouring ones merge into one shape, so that bodies do not catch on seams;
+contacts with the seams of the other solid shapes are dropped (spec/11_physics/DESIGN.md).
+Ramps ignore `"one_way"`: a body inside one could not tell falling from climbing.
 
 ### 3.5 Navigation
 

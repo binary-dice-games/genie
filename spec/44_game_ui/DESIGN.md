@@ -357,7 +357,7 @@ confirmation dialog). The `ui_manager` keeps a **panel stack** per canvas.
 |---|---|---|---|
 | `"open_on_start"` | `bool` | `false` | Pushed when the scene starts. Panels not open are hidden. |
 | `"modal"` | `bool` | `false` | Blocks pointer input to everything below it on the canvas and to the world; traps focus inside it. |
-| `"close_on_back"` | `bool` | `true` | The `ui_cancel` action pops it. |
+| `"close_on_back"` | `bool` | `true` | The `ui_cancel` action pops it, except in the frame that opened a panel: the same key may open it. |
 | `"hide_below"` | `bool` | `true` | Hide the panel underneath while this one is open (screen-style); `false` for popups over the previous panel. |
 | `"default_focus"` | object ref | none | Widget focused when the panel opens; first interactable if none. |
 | `"remember_focus"` | `bool` | `true` | Returning to this panel restores its last focused widget. |

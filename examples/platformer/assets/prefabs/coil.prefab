@@ -1,0 +1,74 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A Tesla coil that hurts while it flashes.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "flash",
+          "frame_rate": 20.0,
+          "image": "textures/traps.atlas#coil",
+          "playing": false
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Coil",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/coil.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/traps.atlas#coil_flash_01",
+          "pivot_source": "Image"
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "height": 44.0,
+          "offset": [0.0, -22.0],
+          "width": 32.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Coil",
+      "sibling_order": 16
+    },
+    "node": "#6cff8ab1"
+  }
+}

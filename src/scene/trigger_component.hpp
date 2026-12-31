@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -20,11 +21,15 @@ namespace bdg::genie {
  *
  * Fields (registered by `register_trigger_component()`):
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
+ *  - `"offset"` (`vec2`, default 0, 0) -- the shape's centre in the object's
+ *    local space, as on a `rigidbody_component`.
  *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents,
  *    matching `rigidbody_component`'s own convention. Ignored unless
  *    `"shape"` is `"Box"_key`.
  *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless
  *    `"shape"` is `"Circle"_key`.
+ *  - `"collision_layer"`/`"collides_with"` (string) -- as on a
+ *    `rigidbody_component`.
  *
  * **Holds zero live engine state** -- no `b2BodyId` is ever stored here,
  * the same principle `rigidbody_component` follows for its own live body.
@@ -85,6 +90,25 @@ class trigger_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached `"offset"` field: the shape's centre, local.
+  vec2 offset() const;
+
+  /// @brief Cached `get_as<string>("collision_layer"_key, "")`: the layer it
+  ///        is on (`collision_layers`).
+  std::string collision_layer() const {
+    return cached_field_or<std::string>(*this, collision_layer_field_, bison::key_t{"collision_layer"}, "");
+  }
+  /// @brief Cached `get_as<string>("collides_with"_key, "")`: the layers it
+  ///        touches, comma-separated; empty for every one.
+  std::string collides_with() const {
+    return cached_field_or<std::string>(*this, collides_with_field_, bison::key_t{"collides_with"}, "");
+  }
+
+ private:
+  mutable bison::field_cache offset_field_;
+  mutable bison::field_cache collision_layer_field_;
+  mutable bison::field_cache collides_with_field_;
 };
 
 /**

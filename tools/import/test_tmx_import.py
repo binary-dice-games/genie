@@ -35,23 +35,30 @@ TSX_BODY = """<image source="sheet_color.png" width="9" height="9"/>
 TSX_ATTRS = 'name="my_sheet" tilewidth="4" tileheight="4" spacing="1" tilecount="4" columns="2"'
 
 
-def chunk_ids(prefab_child):
-    """Decodes a TilemapComponent's "chunks" back to {(x, y): id}."""
-    fields = prefab_child["components"][1]["fields"]
-    data = base64.b64decode(fields["chunks"]["$bison"])
-    assert data[:2] == b"\x06\x01"
-    count, pos, cells = data[2], 3, {}
-    for _ in range(count):
-        _, tag = struct.unpack_from(">IB", data, pos)
-        pos += 5
-        assert tag == 9 and data[pos:pos + 2] == b"\x82\x02"  # varint 258
-        values = struct.unpack_from(">258i", data, pos + 2)
-        pos += 2 + 258 * 4
-        for i, tile in enumerate(values[2:]):
+def chunk_values(prefab_child):
+    """The int arrays of a TilemapComponent's "chunks"."""
+    for chunk in prefab_child["components"][1]["fields"]["chunks"]["$list"]:
+        runs = (run.partition("*") for run in chunk["$ints"].split(" "))
+        yield [int(value) for value, _, count in runs for _ in range(int(count or 1))]
+
+
+def face_ids(prefab_child):
+    """A TilemapComponent's "chunks" as {(face, level): {(x, y): id}}."""
+    faces = {}
+    for values in chunk_values(prefab_child):
+        assert len(values) in (258, 260)
+        key = tuple(values[2:4]) if len(values) == 260 else (0, 0)
+        for i, tile in enumerate(values[-256:]):
             if tile:
-                cells[(values[0] * 16 + i % 16, values[1] * 16 + i // 16)] = tile
-    assert pos == len(data)
-    return cells
+                faces.setdefault(key, {})[(values[0] * 16 + i % 16, values[1] * 16 + i // 16)] = tile
+    return faces
+
+
+def chunk_ids(prefab_child):
+    """A floor map's "chunks" as {(x, y): id}."""
+    faces = face_ids(prefab_child)
+    assert set(faces) <= {(0, 0)}
+    return faces.get((0, 0), {})
 
 
 class ImportTest(unittest.TestCase):
@@ -209,6 +216,72 @@ class ImportTest(unittest.TestCase):
         with self.assertRaises(tmx_import.ImportError_):
             tmx_import.import_file(source, self.assets, name="mine")
         self.assertEqual(self.load("textures/mine.meta"), {})
+
+    def side_map(self, layers, tiles, name="level.tmx"):
+        return self.write(name, f"""<map orientation="orthogonal" tilewidth="4" tileheight="4" width="3" height="2">
+ <tileset firstgid="1" name="ground" tilewidth="4" tileheight="4" spacing="1" tilecount="4" columns="2">
+  <image source="sheet_color.png" width="9" height="9"/>{tiles}</tileset>{layers}</map>""")
+
+    @staticmethod
+    def layer(name, rows, properties="", offset=""):
+        data = ",".join(str(v) for row in rows for v in row)
+        return (f'<layer name="{name}" width="3" height="2" {offset}><properties>{properties}</properties>'
+                f'<data encoding="csv">{data}</data></layer>')
+
+    def test_side_view_stands_the_map_up(self):
+        tiles = """<tile id="0"><properties><property name="collision" value="Full"/>
+ <property name="top" value="ground:1"/><property name="side" type="int" value="2"/></properties></tile>"""
+        path = self.side_map(self.layer("Ground", [[0, 0, 0], [1, 1, 0]], offset='offsetx="8" offsety="4"') +
+                             self.layer("Back", [[2, 0, 0], [0, 0, 0]], '<property name="depth" type="int" value="-8"/>'
+                                        '<property name="thickness" type="int" value="0"/>'), tiles)
+        tmx_import.import_files([path], self.assets, side_view=True, thickness=2)
+        ground, back = self.load("prefabs/level.prefab")["root"]["children"]
+        self.assertEqual(ground["components"][0]["fields"]["position"], [8.0, 0.0, -4.0])
+        both = {(0, 0), (1, 0), (0, -1), (1, -1)}
+        self.assertEqual(face_ids(ground), {
+            (tmx_import.BLOCK, 0): dict.fromkeys(both, tmx_import.CUBE_SOLID),
+            (tmx_import.SOUTH, 0): {(0, 0): 1, (1, 0): 1},
+            (tmx_import.WEST, 0): {(0, 0): 3, (0, -1): 3},
+            (tmx_import.EAST, 0): {(1, 0): 3, (1, -1): 3},
+            (tmx_import.FLOOR, 0): dict.fromkeys(both, 3),
+            (tmx_import.FLOOR, 1): dict.fromkeys(both, 2)})
+        self.assertEqual(face_ids(back), {(tmx_import.SOUTH, 1): {(0, -8): 2}})  # a picture, no block
+        tile = next(t for t in self.load("tilesets/level.tileset.json")["tiles"] if t["id"] == 1)
+        self.assertEqual(tile["properties"], {"collision": "Full"})
+
+    def test_side_view_planks_have_a_front_and_a_top(self):
+        tiles = """<tile id="0"><properties><property name="collision" value="Full"/><property name="top" value="1"/>
+ <property name="one_way" type="bool" value="true"/></properties></tile>"""
+        tmx_import.import_files([self.side_map(self.layer("Planks", [[0, 1, 0], [0, 0, 0]]), tiles)], self.assets,
+                                side_view=True, thickness=2)
+        faces = face_ids(self.load("prefabs/level.prefab")["root"]["children"][0])
+        self.assertEqual(faces, {(tmx_import.SOUTH, 1): {(1, 0): 1}, (tmx_import.FLOOR, 2): {(1, 0): 2, (1, -1): 2}})
+        tile = next(t for t in self.load("tilesets/level.tileset.json")["tiles"] if t["id"] == 1)
+        self.assertEqual(tile["properties"], {"collision": "Full", "one_way": True})
+
+    def test_side_view_refuses_a_tile_that_is_not_there(self):
+        for value in ("sky:1", "one"):
+            tiles = f'<tile id="0"><properties><property name="top" value="{value}"/></properties></tile>'
+            with self.assertRaises(tmx_import.ImportError_):
+                tmx_import.import_files([self.side_map(self.layer("G", [[1, 0, 0], [0, 0, 0]]), tiles)], self.assets,
+                                        side_view=True)
+
+    def test_several_maps_share_a_tileset(self):
+        self.write("other.tsx", """<tileset name="other" tilewidth="4" tileheight="4" spacing="1"
+ tilecount="4" columns="2"><image source="sheet_color.png" width="9" height="9"/></tileset>""")
+        maps = []
+        for name, first, second in (("one", "sheet.tsx", "other.tsx"), ("two", "other.tsx", "sheet.tsx")):
+            maps.append(self.write(f"{name}.tmx", f"""<map tilewidth="4" tileheight="4" width="3" height="2">
+ <tileset firstgid="1" source="{first}"/><tileset firstgid="5" source="{second}"/>
+ {self.layer("G", [[1, 5, 0], [0, 0, 0]])}</map>"""))
+        self.write("sheet.tsx", f"<tileset {TSX_ATTRS}>{TSX_BODY}</tileset>")
+        tmx_import.import_files(maps, self.assets, name="world")
+        one, two = (chunk_ids(self.load(f"prefabs/{m}.prefab")["root"]["children"][0]) for m in ("one", "two"))
+        self.assertEqual(one[(0, 0)], two[(1, 0)])
+        self.assertEqual(one[(1, 0)], two[(0, 0)])
+        self.assertNotEqual(one[(0, 0)], one[(1, 0)])
+        self.assertEqual(os.listdir(os.path.join(self.assets, "tilesets")).count("world.tileset.json"), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.assets, "prefabs/world.prefab")))
 
     def test_unsupported_map(self):
         with self.assertRaises(tmx_import.ImportError_):

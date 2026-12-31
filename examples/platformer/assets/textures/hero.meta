@@ -1,0 +1,50 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/1 Main Characters/3/Idle.png",
+      "../../art/craftpix/1 Main Characters/3/Run.png",
+      "../../art/craftpix/1 Main Characters/3/Jump.png",
+      "../../art/craftpix/1 Main Characters/3/Fall.png",
+      "../../art/craftpix/1 Main Characters/3/Hit.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "animations": [
+        "idle",
+        "run",
+        "jump",
+        "fall",
+        "hit"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        16,
+        32
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "hero"
+    }
+  ],
+  "output_name": "hero",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "hero",
+      "pivot_px": [
+        16.0,
+        32.0
+      ]
+    }
+  ]
+}

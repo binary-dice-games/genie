@@ -323,6 +323,16 @@ TEST_F(PrefabUiTest, EditModeSaveUpdatesInstancesAndCloseReturns) {
   EXPECT_EQ(ctx_->editor_manager->active_scene(), "Demo"_key);
 }
 
+TEST_F(PrefabUiTest, EditModeShowsThePrefabAsTheSceneItWasOpenedFromDoes) {
+  demo()["physics_plane"_key] = "Vertical"_key;
+  demo()["cell_size"_key] = 16.0f;
+  const auto name = genie::open_prefab_scene(*ctx_, "enemy.prefab");
+  auto sc = ctx_->scene_manager->find(name);
+  ASSERT_TRUE(sc);
+  EXPECT_TRUE(sc->vertical_physics());
+  EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f);
+}
+
 TEST_F(PrefabUiTest, EditModeCloseWithoutSaveLeavesTheFile) {
   const std::string before =
       ctx_->prefab_manager->read_file("enemy.prefab").value();

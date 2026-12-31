@@ -1,0 +1,2822 @@
+{
+  "fields": {
+    "cell_size": 16.0,
+    "description": "One of every prefab on a long meadow, to try them and to compare them. Not part of the game.",
+    "gravity": 600.0,
+    "physics_plane": "Vertical",
+    "tags": "test"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Sky"
+      },
+      "key": "Sky",
+      "objects": []
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World",
+        "order": 1
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Follows the hero"
+              }
+            },
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.6, 0.8, 0.6, 1.0],
+                "horizon": 3.0,
+                "level_cull": "All",
+                "orthographic_size": 120.0,
+                "perspective": 0.4,
+                "view_pitch": "Side"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [213.0, 16.0, 118.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Follow",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/follow.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Camera"
+          },
+          "id": "#8bd33f1a",
+          "key": "#87ef57d9"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Even light: the art has its light painted in"
+              }
+            },
+            {
+              "class": "LightComponent",
+              "fields": {
+                "light_type": "Ambient"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Light",
+            "sibling_order": 1
+          },
+          "id": "#84eecd51",
+          "key": "#4d4bfd11"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A plain floor with a wall at both ends"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "chunks": {
+                  "$list": [
+                    {"$ints": "0 -1 9 0*225 16*32"},
+                    {"$ints": "1 -1 9 0*225 16*32"},
+                    {"$ints": "2 -1 9 0*225 16*32"},
+                    {"$ints": "3 -1 9 0*225 16*32"},
+                    {"$ints": "4 -1 9 0*225 16*32"},
+                    {"$ints": "5 -1 9 0*225 16*32"},
+                    {"$ints": "6 -1 9 0*225 16*32"},
+                    {"$ints": "7 -1 9 0*225 16*32"},
+                    {"$ints": "8 -1 9 0*225 16*2 0*14 16*2 0*14"},
+                    {"$ints": "0*2 9 0 16*16 0*240"},
+                    {"$ints": "1 0 9 0 16*16 0*240"},
+                    {"$ints": "2 0 9 0 16*16 0*240"},
+                    {"$ints": "3 0 9 0 16*16 0*240"},
+                    {"$ints": "4 0 9 0 16*16 0*240"},
+                    {"$ints": "5 0 9 0 16*16 0*240"},
+                    {"$ints": "6 0 9 0 16*16 0*240"},
+                    {"$ints": "7 0 9 0 16*16 0*240"},
+                    {"$ints": "8 0 9 0 16*2 0*254"},
+                    {"$ints": "0 -1 9 1 0*224 16*32"},
+                    {"$ints": "1 -1 9 1 0*224 16*32"},
+                    {"$ints": "2 -1 9 1 0*224 16*32"},
+                    {"$ints": "3 -1 9 1 0*224 16*32"},
+                    {"$ints": "4 -1 9 1 0*224 16*32"},
+                    {"$ints": "5 -1 9 1 0*224 16*32"},
+                    {"$ints": "6 -1 9 1 0*224 16*32"},
+                    {"$ints": "7 -1 9 1 0*224 16*32"},
+                    {"$ints": "8 -1 9 1 0*224 16*2 0*14 16*2 0*14"},
+                    {"$ints": "0*2 9 1 16*16 0*240"},
+                    {"$ints": "1 0 9 1 16*16 0*240"},
+                    {"$ints": "2 0 9 1 16*16 0*240"},
+                    {"$ints": "3 0 9 1 16*16 0*240"},
+                    {"$ints": "4 0 9 1 16*16 0*240"},
+                    {"$ints": "5 0 9 1 16*16 0*240"},
+                    {"$ints": "6 0 9 1 16*16 0*240"},
+                    {"$ints": "7 0 9 1 16*16 0*240"},
+                    {"$ints": "8 0 9 1 16*2 0*254"},
+                    {"$ints": "0 -1 9 2 0*224 16*32"},
+                    {"$ints": "1 -1 9 2 0*224 16*32"},
+                    {"$ints": "2 -1 9 2 0*224 16*32"},
+                    {"$ints": "3 -1 9 2 0*224 16*32"},
+                    {"$ints": "4 -1 9 2 0*224 16*32"},
+                    {"$ints": "5 -1 9 2 0*224 16*32"},
+                    {"$ints": "6 -1 9 2 0*224 16*32"},
+                    {"$ints": "7 -1 9 2 0*224 16*32"},
+                    {"$ints": "8 -1 9 2 0*224 16*2 0*14 16*2 0*14"},
+                    {"$ints": "0*2 9 2 16*16 0*240"},
+                    {"$ints": "1 0 9 2 16*16 0*240"},
+                    {"$ints": "2 0 9 2 16*16 0*240"},
+                    {"$ints": "3 0 9 2 16*16 0*240"},
+                    {"$ints": "4 0 9 2 16*16 0*240"},
+                    {"$ints": "5 0 9 2 16*16 0*240"},
+                    {"$ints": "6 0 9 2 16*16 0*240"},
+                    {"$ints": "7 0 9 2 16*16 0*240"},
+                    {"$ints": "8 0 9 2 16*2 0*254"},
+                    {"$ints": "0*2 1 2*17 0*240"},
+                    {"$ints": "1 0 1 2*17 0*240"},
+                    {"$ints": "2 0 1 2*17 0*240"},
+                    {"$ints": "3 0 1 2*17 0*240"},
+                    {"$ints": "4 0 1 2*17 0*240"},
+                    {"$ints": "5 0 1 2*17 0*240"},
+                    {"$ints": "6 0 1 2*17 0*240"},
+                    {"$ints": "7 0 1 2*17 0*240"},
+                    {"$ints": "8 0 1 2*3 0*254"},
+                    {"$ints": "0*2 1 0 18*16 0*240"},
+                    {"$ints": "1 0 1 0 18*16 0*240"},
+                    {"$ints": "2 0 1 0 18*16 0*240"},
+                    {"$ints": "3 0 1 0 18*16 0*240"},
+                    {"$ints": "4 0 1 0 18*16 0*240"},
+                    {"$ints": "5 0 1 0 18*16 0*240"},
+                    {"$ints": "6 0 1 0 18*16 0*240"},
+                    {"$ints": "7 0 1 0 18*16 0*240"},
+                    {"$ints": "8 0 1 0 18*2 0*254"},
+                    {"$ints": "0*2 1*2 18*16 0*240"},
+                    {"$ints": "1 0 1*2 18*16 0*240"},
+                    {"$ints": "2 0 1*2 18*16 0*240"},
+                    {"$ints": "3 0 1*2 18*16 0*240"},
+                    {"$ints": "4 0 1*2 18*16 0*240"},
+                    {"$ints": "5 0 1*2 18*16 0*240"},
+                    {"$ints": "6 0 1*2 18*16 0*240"},
+                    {"$ints": "7 0 1*2 18*16 0*240"},
+                    {"$ints": "8 0 1*2 18*2 0*254"},
+                    {"$ints": "0 -1 0 3 0*224 402*32"},
+                    {"$ints": "1 -1 0 3 0*224 402*32"},
+                    {"$ints": "2 -1 0 3 0*224 402*32"},
+                    {"$ints": "3 -1 0 3 0*224 402*32"},
+                    {"$ints": "4 -1 0 3 0*224 402*32"},
+                    {"$ints": "5 -1 0 3 0*224 402*32"},
+                    {"$ints": "6 -1 0 3 0*224 402*32"},
+                    {"$ints": "7 -1 0 3 0*224 402*32"},
+                    {"$ints": "8 -1 0 3 0*224 402*2 0*14 402*2 0*14"},
+                    {"$ints": "0*3 3 402*16 0*240"},
+                    {"$ints": "1 0*2 3 402*16 0*240"},
+                    {"$ints": "2 0*2 3 402*16 0*240"},
+                    {"$ints": "3 0*2 3 402*16 0*240"},
+                    {"$ints": "4 0*2 3 402*16 0*240"},
+                    {"$ints": "5 0*2 3 402*16 0*240"},
+                    {"$ints": "6 0*2 3 402*16 0*240"},
+                    {"$ints": "7 0*2 3 402*16 0*240"},
+                    {"$ints": "8 0*2 3 402*2 0*254"},
+                    {"$ints": "0 -1 9 3 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 3 16 0*255"},
+                    {"$ints": "0 -1 9 4 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 4 16 0*255"},
+                    {"$ints": "0 -1 9 5 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 5 16 0*255"},
+                    {"$ints": "0 -1 9 6 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 6 16 0*255"},
+                    {"$ints": "0 -1 9 7 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 7 16 0*255"},
+                    {"$ints": "0 -1 9 8 0*224 16 0*15 16 0*15"},
+                    {"$ints": "0*2 9 8 16 0*255"},
+                    {"$ints": "0*2 1 3 135 0*255"},
+                    {"$ints": "0*2 1 4 135 0*255"},
+                    {"$ints": "0*2 1 5 135 0*255"},
+                    {"$ints": "0*2 1 6 135 0*255"},
+                    {"$ints": "0*2 1 7 135 0*255"},
+                    {"$ints": "0*2 1 8 135 0*255"},
+                    {"$ints": "0 -1 0 9 0*224 409 0*15 409 0*15"},
+                    {"$ints": "0*3 9 409 0*255"},
+                    {"$ints": "0 -1 4 3 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4 3 135 0*255"},
+                    {"$ints": "0 -1 4*2 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4*2 135 0*255"},
+                    {"$ints": "0 -1 4 5 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4 5 135 0*255"},
+                    {"$ints": "0 -1 4 6 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4 6 135 0*255"},
+                    {"$ints": "0 -1 4 7 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4 7 135 0*255"},
+                    {"$ints": "0 -1 4 8 0*224 135 0*15 135 0*15"},
+                    {"$ints": "0*2 4 8 135 0*255"},
+                    {"$ints": "8 -1 9 3 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 3 0 16 0*254"},
+                    {"$ints": "8 -1 9 4 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 4 0 16 0*254"},
+                    {"$ints": "8 -1 9 5 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 5 0 16 0*254"},
+                    {"$ints": "8 -1 9 6 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 6 0 16 0*254"},
+                    {"$ints": "8 -1 9 7 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 7 0 16 0*254"},
+                    {"$ints": "8 -1 9 8 0*225 16 0*15 16 0*14"},
+                    {"$ints": "8 0 9 8 0 16 0*254"},
+                    {"$ints": "8 0 1 3 0 135 0*254"},
+                    {"$ints": "8 0 1 4 0 135 0*254"},
+                    {"$ints": "8 0 1 5 0 135 0*254"},
+                    {"$ints": "8 0 1 6 0 135 0*254"},
+                    {"$ints": "8 0 1 7 0 135 0*254"},
+                    {"$ints": "8 0 1 8 0 135 0*254"},
+                    {"$ints": "8 -1 0 9 0*225 409 0*15 409 0*14"},
+                    {"$ints": "8 0*2 9 0 409 0*254"},
+                    {"$ints": "8 -1 2 3 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 3 0 135 0*254"},
+                    {"$ints": "8 -1 2 4 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 4 0 135 0*254"},
+                    {"$ints": "8 -1 2 5 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 5 0 135 0*254"},
+                    {"$ints": "8 -1 2 6 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 6 0 135 0*254"},
+                    {"$ints": "8 -1 2 7 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 7 0 135 0*254"},
+                    {"$ints": "8 -1 2 8 0*225 135 0*15 135 0*14"},
+                    {"$ints": "8 0 2 8 0 135 0*254"}
+                  ]
+                },
+                "tileset": "tilesets/levels.tileset"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground",
+            "sibling_order": 2
+          },
+          "id": "#2bef9c2e",
+          "key": "#995c5a3d"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The hero, a fox: runs, jumps, stomps enemies.",
+                "notes": "The position is at the feet. Its numbers are in docs/GDD.md, section 4.",
+                "tags": "hero, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/hero.atlas#hero"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [560.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/hero.prefab",
+                "synced_revision": "41a57a5aca100c62"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collision_layer": "Hero",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 26.0,
+                "offset": [0.0, -13.0],
+                "width": 16.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Hero",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/hero.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/hero.atlas#hero",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hero",
+            "sibling_order": 3,
+            "tags": "hero"
+          },
+          "id": "#f38d45c5",
+          "key": "#ba5719e4",
+          "node": "#01e3ebfa"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A coin, worth 1.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#coin"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [108.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/coin.prefab",
+                "synced_revision": "0456710a3cf94a1c"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 1
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#coin",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 8.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Coin",
+            "sibling_order": 4
+          },
+          "id": "#067cccc3",
+          "key": "#28d4a1e3",
+          "node": "#2d02655a"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A green gem, worth 5 coins.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#gem-green"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [132.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/gem_green.prefab",
+                "synced_revision": "ee2b9a5699905d20"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 5
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#gem-green",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 8.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "GemGreen",
+            "sibling_order": 5
+          },
+          "id": "#d2df83b4",
+          "key": "#68bc94b9",
+          "node": "#1f9fcd0e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A red gem, worth 5 coins.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#gem-red"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [156.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/gem_red.prefab",
+                "synced_revision": "76f268f0979df64c"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 5
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#gem-red",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 8.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "GemRed",
+            "sibling_order": 6
+          },
+          "id": "#8333287b",
+          "key": "#383cd9e0",
+          "node": "#b731f972"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A blue gem, worth 5 coins.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#gem-blue"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [180.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/gem_blue.prefab",
+                "synced_revision": "b76fb0a760ff3e30"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 5
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#gem-blue",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 8.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "GemBlue",
+            "sibling_order": 7
+          },
+          "id": "#ab96a6f7",
+          "key": "#12b896fe",
+          "node": "#31d1003f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A pink gem, worth 5 coins.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#gem-pink"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [204.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/gem_pink.prefab",
+                "synced_revision": "1221614c980bb762"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 5
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#gem-pink",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 8.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "GemPink",
+            "sibling_order": 8
+          },
+          "id": "#a35460fd",
+          "key": "#c4b21ae3",
+          "node": "#163395aa"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "One of the three stars of a level.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#star"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [228.0, 8.0, 60.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/star.prefab",
+                "synced_revision": "1bb59669284a46f6"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Pickup",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "star": true
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/pickup.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#star",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 9.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Star",
+            "sibling_order": 9
+          },
+          "id": "#c2ba35a8",
+          "key": "#2f6f08c8",
+          "node": "#2d39bda7"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A pole whose white flag unfurls at the first touch: the hero comes back here.",
+                "notes": "The position is at the foot.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "still",
+                "frame_rate": 20.0,
+                "image": "textures/flags.atlas#pole"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [276.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/checkpoint.prefab",
+                "synced_revision": "a30d02acbb9357f5"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Checkpoint",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/checkpoint.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/flags.atlas#pole",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "height": 64.0,
+                "offset": [0.0, -32.0],
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Checkpoint",
+            "sibling_order": 10
+          },
+          "id": "#c26fb26e",
+          "key": "#52f460d1",
+          "node": "#c833cd8e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A pole whose flag with the cup unfurls when the hero touches it: the level is done.",
+                "notes": "The position is at the foot.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "still",
+                "frame_rate": 20.0,
+                "image": "textures/flags.atlas#pole"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [2000.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/goal.prefab",
+                "synced_revision": "ecf1d108be4cafe6"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Goal",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/goal.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/flags.atlas#pole",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "height": 64.0,
+                "offset": [0.0, -32.0],
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goal",
+            "sibling_order": 11
+          },
+          "id": "#b6b2d443",
+          "key": "#001e2db2",
+          "node": "#58cb6ceb"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A golden arrow that points the way. Decoration.",
+                "notes": "Scale x by -1 to point to the left.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "shine",
+                "frame_rate": 20.0,
+                "image": "textures/flags.atlas#sign"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [372.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/sign.prefab",
+                "synced_revision": "f1611731e194fb01"
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/flags.atlas#sign",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Sign",
+            "sibling_order": 12
+          },
+          "id": "#7928a24d",
+          "key": "#8c957994",
+          "node": "#a77af17a"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Throws the hero 7 tiles up when landed on.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "jump",
+                "frame_rate": 20.0,
+                "image": "textures/traps.atlas#spring",
+                "playing": false
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [420.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/spring.prefab",
+                "synced_revision": "47b308e8ceb4ac87"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 13.0,
+                "offset": [0.0, -6.5],
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Spring",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/spring.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/traps.atlas#spring_jump_01",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Spring",
+            "sibling_order": 13
+          },
+          "id": "#00081b46",
+          "key": "#5b6b4477",
+          "node": "#75bff9f1"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Spikes that hurt; always out, or in and out by turns.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [468.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/spikes.prefab",
+                "synced_revision": "ab0fe9fdb4f8b02e"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Spikes",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/spikes.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/traps.atlas#spikes_move_03",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "height": 9.0,
+                "offset": [0.0, -4.5],
+                "width": 12.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Spikes",
+            "sibling_order": 14
+          },
+          "id": "#8653e939",
+          "key": "#cacfe86d",
+          "node": "#88bc334e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A turning saw that hurts; it may go to and fro.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "turn",
+                "frame_rate": 20.0,
+                "image": "textures/movers.atlas#saw"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [516.0, 8.0, 68.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/saw.prefab",
+                "synced_revision": "0378a670cf7e5f9e"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Saw",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/saw.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/movers.atlas#saw",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Saw",
+            "sibling_order": 15
+          },
+          "id": "#2bf41f7c",
+          "key": "#5917e55a",
+          "node": "#25320d0f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A Tesla coil that hurts while it flashes.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "flash",
+                "frame_rate": 20.0,
+                "image": "textures/traps.atlas#coil",
+                "playing": false
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [564.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/coil.prefab",
+                "synced_revision": "f7df4657964cdc78"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Coil",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/coil.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/traps.atlas#coil_flash_01",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "height": 44.0,
+                "offset": [0.0, -22.0],
+                "width": 32.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Coil",
+            "sibling_order": 16
+          },
+          "id": "#16a58ba0",
+          "key": "#804590c6",
+          "node": "#6cff8ab1"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A plank that breaks half a second after it was stepped on, and comes back.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "break",
+                "frame_rate": 20.0,
+                "image": "textures/movers.atlas#plank",
+                "playing": false
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [612.0, 8.0, 84.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/crumbling.prefab",
+                "synced_revision": "4ae8de61570262ca"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 8.0,
+                "width": 32.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Crumbling",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/crumbling.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/movers.atlas#plank_break_01",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Crumbling",
+            "sibling_order": 17
+          },
+          "id": "#280906fd",
+          "key": "#7801926e",
+          "node": "#9e17ec9b"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A wooden box: 1 hit, 1 coin. Hit it from below or land on it.",
+                "tags": "box, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/boxes.atlas#wood"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [660.0, 8.0, 100.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/box_wood.prefab",
+                "synced_revision": "7ec92aa8062a2b6a"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 22.0,
+                "width": 22.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Box",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 1,
+                                  "hits": 1
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/box.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/boxes.atlas#wood",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "BoxWood",
+            "sibling_order": 18,
+            "tags": "box"
+          },
+          "id": "#b79c8221",
+          "key": "#c64463bc",
+          "node": "#735c59aa"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A box of planks: 2 hits, 3 coins. Hit it from below or land on it.",
+                "tags": "box, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/boxes.atlas#plank"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [708.0, 8.0, 100.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/box_plank.prefab",
+                "synced_revision": "94a7e8df772c667b"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 22.0,
+                "width": 22.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Box",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 3,
+                                  "hits": 2
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/box.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/boxes.atlas#plank",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "BoxPlank",
+            "sibling_order": 19,
+            "tags": "box"
+          },
+          "id": "#1cb7b60c",
+          "key": "#72ce2016",
+          "node": "#bc3a8b39"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A box with metal edges: 3 hits, 5 coins. Hit it from below or land on it.",
+                "tags": "box, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/boxes.atlas#metal"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [756.0, 8.0, 100.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/box_metal.prefab",
+                "synced_revision": "302cfee60a998f95"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 22.0,
+                "width": 22.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Box",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "coins": 5,
+                                  "hits": 3
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/box.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/boxes.atlas#metal",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "BoxMetal",
+            "sibling_order": 20,
+            "tags": "box"
+          },
+          "id": "#398efb38",
+          "key": "#b8dcdfae",
+          "node": "#560125b0"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The TV: walks to and fro.",
+                "notes": "The position is at the feet.",
+                "tags": "enemy, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "run",
+                "frame_rate": 20.0,
+                "image": "textures/enemies.atlas#walker"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [804.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/walker.prefab",
+                "synced_revision": "260a59aeecd175e1"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default, Hero",
+                "collision_layer": "Enemy",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 22.0,
+                "offset": [0.0, -11.0],
+                "width": 20.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Walker",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "half": 11.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/walker.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/enemies.atlas#walker",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Walker",
+            "sibling_order": 21,
+            "tags": "enemy"
+          },
+          "id": "#f6a28dd3",
+          "key": "#c1b85b29",
+          "node": "#b87a037c"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The cactus: walks, and jumps every 2 seconds.",
+                "notes": "The position is at the feet.",
+                "tags": "enemy, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "run",
+                "frame_rate": 20.0,
+                "image": "textures/enemies.atlas#hopper"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [884.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/hopper.prefab",
+                "synced_revision": "a559118c1c115682"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default, Hero",
+                "collision_layer": "Enemy",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 24.0,
+                "offset": [0.0, -12.0],
+                "width": 20.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Hopper",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "half": 11.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/hopper.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/enemies.atlas#hopper",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hopper",
+            "sibling_order": 22,
+            "tags": "enemy"
+          },
+          "id": "#064261c1",
+          "key": "#c8826c23",
+          "node": "#37a815ad"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The dynamite: rushes at the hero; can only be defeated while it is dazed.",
+                "notes": "The position is at the feet.",
+                "tags": "enemy, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "walk",
+                "frame_rate": 20.0,
+                "image": "textures/enemies.atlas#charger"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [964.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/charger.prefab",
+                "synced_revision": "511a87ccd69f78e1"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default, Hero",
+                "collision_layer": "Enemy",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 24.0,
+                "offset": [0.0, -12.0],
+                "width": 20.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Charger",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "half": 11.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/charger.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/enemies.atlas#charger",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Charger",
+            "sibling_order": 23,
+            "tags": "enemy"
+          },
+          "id": "#5540edd9",
+          "key": "#1aff6e8b",
+          "node": "#c1b7fecc"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The elephant: stands still and fires at the hero.",
+                "notes": "The position is at the feet.",
+                "tags": "enemy, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/enemies.atlas#cannon"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1044.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/cannon.prefab",
+                "synced_revision": "c1774189fb5de546"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default, Hero",
+                "collision_layer": "Enemy",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 26.0,
+                "offset": [0.0, -13.0],
+                "width": 22.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Cannon",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/cannon.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/enemies.atlas#cannon",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Cannon",
+            "sibling_order": 24,
+            "tags": "enemy"
+          },
+          "id": "#1d71b716",
+          "key": "#672c6cb7",
+          "node": "#34a6d419"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The frog: walks, and shoots its tongue 3 tiles far.",
+                "notes": "The position is at the feet.",
+                "tags": "enemy, prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "run",
+                "frame_rate": 20.0,
+                "image": "textures/licker.atlas#licker"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1124.0, 8.0, 48.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/licker.prefab",
+                "synced_revision": "8bca53a2512e99fc"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default, Hero",
+                "collision_layer": "Enemy",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 22.0,
+                "offset": [0.0, -11.0],
+                "width": 18.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Licker",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "half": 10.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/licker.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/licker.atlas#licker",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Licker",
+            "sibling_order": 25,
+            "tags": "enemy"
+          },
+          "id": "#e05e50ed",
+          "key": "#54a8cc53",
+          "node": "#1c5329d1"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The red press: slams down when the hero is below. Its top can be stood on.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 20.0,
+                "image": "textures/crusher.atlas#crusher"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1204.0, 8.0, 128.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/crusher.prefab",
+                "synced_revision": "53d343674a50ea84"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "height": 30.0,
+                "offset": [0.0, -6.0],
+                "width": 28.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Crusher",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/crusher.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/crusher.atlas#crusher",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Crusher",
+            "sibling_order": 26
+          },
+          "id": "#03e89324",
+          "key": "#a8ce8ded",
+          "node": "#0d8a5115"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The ball of the cannon. Made by its script.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1264.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/cannonball.prefab",
+                "synced_revision": "fff07dbba5d9657d"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Shot",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/platformer/shot.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/shots.atlas#ball",
+                "pivot_source": "Image"
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Cannonball",
+            "sibling_order": 27
+          },
+          "id": "#eab9d230",
+          "key": "#b9449155",
+          "node": "#e92f09c9"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The rings of the hero disappearing and coming back.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "appear",
+                "frame_rate": 20.0,
+                "image": "textures/appear.atlas#appear"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1312.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/ring.prefab",
+                "synced_revision": "1481d12cc71995bf"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Effect",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "time": 0.34
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/effect.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/appear.atlas#appear",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ring",
+            "sibling_order": 28
+          },
+          "id": "#f762cc0a",
+          "key": "#d13ab247",
+          "node": "#cd08cd22"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The flash of something collected.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "vanish",
+                "frame_rate": 20.0,
+                "image": "textures/appear.atlas#appear"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1360.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/sparkle.prefab",
+                "synced_revision": "a849232f77c99be3"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Effect",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "time": 0.34
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/effect.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/appear.atlas#appear",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Sparkle",
+            "sibling_order": 29
+          },
+          "id": "#6f9f3399",
+          "key": "#0fe41673",
+          "node": "#8eb5a56d"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A coin thrown out of a box. It is already counted.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "spin",
+                "frame_rate": 20.0,
+                "image": "textures/pickups.atlas#coin"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1408.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/coin_pop.prefab",
+                "synced_revision": "0791add8bbd5cf23"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Effect",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "fall": 500.0,
+                                  "time": 0.6,
+                                  "up": 170.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/effect.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/pickups.atlas#coin",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "CoinPop",
+            "sibling_order": 30
+          },
+          "id": "#6c69095e",
+          "key": "#55c56c99",
+          "node": "#5c7c9aeb"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Colored paper that flies when the goal is reached.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "image": "textures/effects.atlas#dot",
+                "initial_direction_spread_degrees": 360.0,
+                "initial_speed": [20.0, 110.0],
+                "life": [0.6, 1.4],
+                "max_particles": 70,
+                "size": [2.0, 4.0],
+                "spawn_rate": 140.0,
+                "tint_min": [0.5, 0.3, 0.2, 1.0]
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1456.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/confetti.prefab",
+                "synced_revision": "b1443594314e39a1"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Effect",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "time": 2.5
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/effect.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Confetti",
+            "sibling_order": 31
+          },
+          "id": "#8bda4cb6",
+          "key": "#d84339de",
+          "node": "#57e604d2"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A little dust under the feet of the hero, when it jumps or lands.",
+                "tags": "prefab"
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "image": "textures/effects.atlas#dot",
+                "initial_direction_spread_degrees": 360.0,
+                "initial_speed": [10.0, 40.0],
+                "life": [0.15, 0.3],
+                "max_particles": 8,
+                "size": [1.5, 3.0],
+                "spawn_rate": 120.0,
+                "tint_min": [0.9, 0.9, 0.85, 0.8]
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [1504.0, 8.0, 118.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/dust.prefab",
+                "synced_revision": "905b1bccf7987210"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Effect",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "time": 0.45
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/effect.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Dust",
+            "sibling_order": 32
+          },
+          "id": "#2ed0b374",
+          "key": "#5044a796",
+          "node": "#b0e7633c"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The rules: coins, stars, lives, checkpoint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Level",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "width": 2080.0
+                                }
+                              }
+                            },
+                            "script": "scripts/platformer/level.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Level",
+            "sibling_order": 33
+          },
+          "id": "#1477fe4f",
+          "key": "#a6342151"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "UI",
+        "order": 2,
+        "screen_space": true
+      },
+      "key": "UI",
+      "objects": []
+    }
+  ]
+}

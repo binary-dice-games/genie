@@ -1,0 +1,36 @@
+{
+  "name": "Platformer",
+  "version": "0.1.0",
+  "format": 1,
+  "startup_scene": "scenes/menu.scene",
+  "startup_package": "main",
+  "folders": [
+    "../shared"
+  ],
+  "input_maps": [
+    "input/platformer.inputmap"
+  ],
+  "settings": {
+    "physics": {
+      "step_rate": 240,
+      "units_per_meter": 16,
+      "layers": [
+        "Hero",
+        "Enemy"
+      ]
+    },
+    "video": {
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "info": {
+    "description": "A side-scrolling platformer in perspective: run, jump, collect coins and stars, stomp enemies, reach the flag. An example for users of the engine: art and Tiled maps imported from their own files, a world of blocks seen from the side, with the editor and Python scripts only.",
+    "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
+    "tags": [
+      "genre:platformer",
+      "view:side",
+      "example"
+    ]
+  }
+}

@@ -126,7 +126,7 @@ All callbacks are optional; define only the ones you need.
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
-| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
+| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). A trigger's **Offset** moves its shape off the object's position, e.g. up from its foot. |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
 | `on_contact(contact)` | The same beginning as `on_collide`, with details: `contact['other']`, `['speed']` (how fast the two approached, world units per second: the volume of a hit), `['point']` (`vec2`) and `['normal']` (`vec2`, unit length, out of the other object). |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
@@ -154,6 +154,10 @@ pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera,
                                          #   cull_volume, ...
 pose.set_scale(2.0, 2.0)                 # methods take positional or keyword arguments
 self.object.get_component('TriggerComponent').width = 12.0
+self.object.find_child('Label').text.text = 'Go'   # by name, at any depth; None without one
+for child in self.object.children:       # Refs to the direct children, in the Hierarchy's order
+    child.visible = False
+self.object.parent                       # the object it is in, or None
 self.object.has_tag('enemy')             # Object "tags" is a comma-separated string
 pose.members()                           # what a reference exposes
 ```
@@ -352,8 +356,9 @@ Game-view screen position to a ground point.
 physics shape on the segment: `hit`, `object` (`None` without a hit) and its
 `object_id`, `x`, `y`, `normal_x`, `normal_y`,
 `distance`. Optional keywords: `ignore` (an object, usually the caster),
-`include_triggers` and `level` (the level, or a side-scroller's depth row, to cast
-in; every one by default). A shape the ray starts inside is not reported.
+`include_triggers`, `level` (the level, or a side-scroller's depth row, to cast
+in; every one by default) and `layers` (a string: only shapes on these
+[collision layers](#collision-layers), e.g. `'Default, Enemy'`). A shape the ray starts inside is not reported.
 
 `genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
 circle instead of a point: the path of a ball. It takes the same keywords and
@@ -377,6 +382,9 @@ An action of an input map publishes on its channels when it changes. Its params 
 | `axis2d` | `value_x`, `value_y` |
 | `gesture` | `gesture`, and what belongs to it, e.g. `x`, `y`, `direction`, `scale` |
 
+One function can take several channels and tell them apart by `event['channel']`,
+the name given to `subscribe`.
+
 ```python
 def on_start(self):
     self.subscribe('table_shoot', self.on_shoot)    # a channel of the input map
@@ -393,7 +401,7 @@ Use the component's methods, applied at the next physics step:
 
 | `self.object.rigidbody` | Effect |
 |---|---|
-| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`. |
+| `.set_linear_velocity(x, y)`, `.apply_linear_impulse(x, y)` | Change its motion; read it from `.velocity`, which has the speed you set at once (an impulse shows after the step). |
 | `.teleport(x, y)` | Put it somewhere else, with the same velocity. Nothing in between is touched. |
 
 The body is made in the object's first physics step. In `on_create` and `on_start` it does
@@ -412,3 +420,37 @@ Fields that make small, fast things such as balls behave:
   part of its own size in one step leaves in a wrong direction, or passes through
   what it should hit: raise the rate until it moves less than a tenth of its size.
   The cost grows with the rate.
+
+### Physics in pixels
+
+In a scene with a `Vertical` physics plane, the scene's **Gravity** pulls every
+body down, in world units per second squared, times the body's **Gravity Scale**.
+
+The solver takes one world unit for a metre. In a game drawn in pixels a hero is
+then as tall as a house: speeds are cut at 400 units a second, and a body
+that lands stays sunk in the ground for some time. Tell it how many units make about a
+metre, such as the size of a tile:
+
+```json
+"settings": {"physics": {"units_per_meter": 16}}
+```
+
+This changes only the solver's limits and tolerances, none of the game's numbers.
+
+### Collision layers
+
+By default everything collides with everything. To let a hurt hero pass through
+enemies, or enemies through each other, name layers in the project's settings:
+
+```json
+"settings": {"physics": {"layers": ["Hero", "Enemy"]}}
+```
+
+A Rigidbody and a Trigger have two fields for them:
+
+- **Collision Layer:** the one it is on; empty is `Default`, where tilemaps are too.
+- **Collides With:** the layers it touches, `Default, Hero`; empty is every one,
+  `None` is nothing.
+
+Two objects touch when each one's list has the other's layer. Both fields can change while
+playing: `self.object.rigidbody.collides_with = 'Default'`.

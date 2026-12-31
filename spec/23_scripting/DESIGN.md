@@ -533,7 +533,7 @@ a fixed process-wide budget, so they survive the round trip.
 | other `std::vector<float/int32_t/bool/uint8_t>` | a `list` copy (bytes for `uint8_t`) |
 | `dynamic_ptr` to a registered engine class | `genie.Ref` (7.1) |
 | `dynamic_ptr` to a plain/anonymous `dynamic` | `genie.Ref` too. Its fields are all scriptable when its owner's field is (e.g. `slot.params`) |
-| arrays of `dynamic_ptr` / named collections (`"children"`, `"components"`) | a read-only `list`/`dict` of `genie.Ref`. Mutation goes through the owner's methods (`add_child`, `set_component`) |
+| an object's `children`, `parent` | a new `list` of `genie.Ref` in the Hierarchy's order; the parent's `genie.Ref` or `None`. `find_child(name)` looks through every level. The structure changes through `genie.scene` |
 
 Reads return copies of value types. `obj.pose.position.x = 3` therefore
 does **not** write through, the same as for a Unity `Vector2` struct. The

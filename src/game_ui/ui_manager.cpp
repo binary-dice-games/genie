@@ -854,6 +854,7 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
   publish("ui_panel_opened"_key, id);
   want_default_focus_ = true;
   want_focus_ = 0;
+  panel_opened_ = true;
   update_pause(sc);
   return true;
 }
@@ -973,7 +974,10 @@ void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input&
   }
 
   const bool submit = nav.submit && !last_nav_.submit;
-  const bool cancel = nav.cancel && !last_nav_.cancel;
+  // The press that opened a panel (Escape as a game's pause key) does not
+  // also close it.
+  const bool opened = std::exchange(panel_opened_, false);
+  const bool cancel = nav.cancel && !last_nav_.cancel && !opened;
   const bool tab = nav.focus_next && !last_nav_.focus_next;
   last_nav_ = nav;
   const int current = scope.index_of(focused_);

@@ -1,0 +1,60 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/6 Traps/1.png",
+      "../../art/craftpix/6 Traps/4.png",
+      "../../art/craftpix/6 Traps/6.png"
+    ],
+    "options": {
+      "frame": [
+        48,
+        48
+      ],
+      "animations": [
+        "spring/jump",
+        "spikes/move",
+        "coil/flash"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        24,
+        48
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "traps"
+    }
+  ],
+  "output_name": "traps",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "spring",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "spikes",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    },
+    {
+      "image": "coil",
+      "pivot_px": [
+        24.0,
+        48.0
+      ]
+    }
+  ]
+}

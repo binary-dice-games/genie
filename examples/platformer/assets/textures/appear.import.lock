@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "da70029ca25535f8",
+  "inputs": [
+    {"path":"art/craftpix/1 Main Characters/Appearing.png","hash":"2b45c6e4007a758c"},
+    {"path":"art/craftpix/1 Main Characters/Desappearing.png","hash":"fea6e3176a568cd2"}
+  ],
+  "outputs": [
+    {"path":"textures/appear.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"appear"}],"output_name":"appear","filter":"nearest","padding":2,"pivots":[{"image":"appear","pivot_px":[48.0,48.0]}]}},
+    {"path":"textures/appear/appear_color.png","hash":"85ff59b177d0ee66"},
+    {"path":"textures/appear/appear_color_appear_01.png","hash":"85ff59b177d0ee66"},
+    {"path":"textures/appear/appear_color_appear_02.png","hash":"ccd832e1cf2977b0"},
+    {"path":"textures/appear/appear_color_appear_03.png","hash":"208fb0b2b8937a89"},
+    {"path":"textures/appear/appear_color_appear_04.png","hash":"f110b32d5ded978a"},
+    {"path":"textures/appear/appear_color_appear_05.png","hash":"37e1aab36611e46f"},
+    {"path":"textures/appear/appear_color_appear_06.png","hash":"c9a4bc5756d64fc5"},
+    {"path":"textures/appear/appear_color_appear_07.png","hash":"e5302fc8a5d90734"},
+    {"path":"textures/appear/appear_color_vanish_01.png","hash":"e5302fc8a5d90734"},
+    {"path":"textures/appear/appear_color_vanish_02.png","hash":"c9a4bc5756d64fc5"},
+    {"path":"textures/appear/appear_color_vanish_03.png","hash":"37e1aab36611e46f"},
+    {"path":"textures/appear/appear_color_vanish_04.png","hash":"f110b32d5ded978a"},
+    {"path":"textures/appear/appear_color_vanish_05.png","hash":"208fb0b2b8937a89"},
+    {"path":"textures/appear/appear_color_vanish_06.png","hash":"ccd832e1cf2977b0"},
+    {"path":"textures/appear/appear_color_vanish_07.png","hash":"85ff59b177d0ee66"}
+  ]
+}

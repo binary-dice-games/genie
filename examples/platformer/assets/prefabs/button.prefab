@@ -1,0 +1,124 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Caption"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -1.0, 0.0]
+            }
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/GenieSpritePx.ttf",
+              "font_size": 16.0,
+              "height": 24.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.6],
+              "shadow_offset": [1.0, 1.0],
+              "text": "Button",
+              "vertical_align": "Middle",
+              "width": 130.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, -2.0],
+              "offset_min": [0.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Label"
+        },
+        "key": "#64dfa745",
+        "node": "#6137baa3"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A button of the kit"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Button",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/button.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "draw_mode": "Sliced",
+          "emissive": 1.0,
+          "height": 26.0,
+          "image": "textures/ui.atlas#button-green",
+          "size_mode": "Manual",
+          "width": 130.0
+        }
+      },
+      {
+        "class": "UiButtonComponent",
+        "fields": {
+          "disabled_image": "textures/ui.atlas#button-grey",
+          "hover_image": "textures/ui.atlas#button-gold",
+          "hover_sound": "audio/sfx/hover.wav",
+          "press_sound": "audio/sfx/click.wav",
+          "pressed_image": "textures/ui.atlas#button-gold-pressed",
+          "selected_image": "textures/ui.atlas#button-gold"
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "offset_max": [65.0, 13.0],
+          "offset_min": [-65.0, -13.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "Button"
+    },
+    "node": "#850ae351"
+  }
+}

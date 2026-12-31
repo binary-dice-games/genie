@@ -211,7 +211,7 @@ json field_to_value(const field& value, const field* proto) {
   if (value.is<std::vector<int32_t>>()) {
     if (typed)
       return value.as<std::vector<int32_t>>();
-    return json{{"$ints", value.as<std::vector<int32_t>>()}};
+    return baked::ints_value(value.as<std::vector<int32_t>>());
   }
   if (value.is<dynamic_ptr>())
     return nested_to_value(value.as<dynamic_ptr>());
@@ -236,6 +236,8 @@ field value_to_field(const json& value, const field* proto) {
       return list_from_value(*it);
     if (auto it = value.find("$obj"); it != value.end())
       return object_from_value(*it);
+    if (auto it = value.find("$ints"); it != value.end() && it->is_string())
+      return field{baked::int_runs_from_text(it->get<std::string>())};
     if (auto it = value.find("$ints"); it != value.end() && it->is_array())
       return field{it->get<std::vector<int32_t>>()};
     throw std::runtime_error("field_codec: unexpected JSON object value");

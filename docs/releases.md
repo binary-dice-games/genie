@@ -46,7 +46,7 @@ genie --project=my_game         # opens it later (or run genie inside my_game/)
 `--new_project` writes `genie.project`, an empty startup scene
 (`assets/scenes/main.scene`), the startup package `main` covering all of
 `assets/` ([packages.md](packages.md)) and a `.gitignore` for the baked
-`resources/` and the `build/` output. Without arguments `genie` opens the
+`resources/`, the `build/` output and `.genie/`, the saves of the played game. Without arguments `genie` opens the
 demo project; its scenes show each feature.
 
 In the editor, File > New Scene and File > Save Scene As add scenes; the

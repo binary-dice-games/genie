@@ -1,0 +1,269 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Caption"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/GenieSpritePx.ttf",
+              "font_size": 24.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.6],
+              "shadow_offset": [1.0, 1.0],
+              "text": "1",
+              "vertical_align": "Middle"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, -10.0],
+              "offset_min": [0.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Label"
+        },
+        "key": "#57c0b111",
+        "node": "#0d8d0281"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Shown once the level is done"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-check",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [23.5, -6.5],
+              "offset_min": [6.5, -23.5]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Done",
+          "sibling_order": 1
+        },
+        "key": "#31409405",
+        "node": "#cd4cb614"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [-6.75, 16.25],
+              "offset_min": [-15.25, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star1",
+          "sibling_order": 2
+        },
+        "key": "#105d18d9",
+        "node": "#3d65980a"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [4.25, 16.25],
+              "offset_min": [-4.25, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star2",
+          "sibling_order": 3
+        },
+        "key": "#a8559503",
+        "node": "#e7901acb"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [15.25, 16.25],
+              "offset_min": [6.75, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star3",
+          "sibling_order": 4
+        },
+        "key": "#c3aa42fc",
+        "node": "#ec8ba1df"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Starts a level"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "LevelButton",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/platformer/level_button.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "draw_mode": "Sliced",
+          "emissive": 1.0,
+          "image": "textures/ui.atlas#button-blue",
+          "size_mode": "Manual"
+        }
+      },
+      {
+        "class": "UiButtonComponent",
+        "fields": {
+          "hover_image": "textures/ui.atlas#button-gold",
+          "hover_sound": "audio/sfx/hover.wav",
+          "press_sound": "audio/sfx/click.wav",
+          "pressed_image": "textures/ui.atlas#button-gold-pressed",
+          "selected_image": "textures/ui.atlas#button-gold"
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "offset_max": [22.0, 22.0],
+          "offset_min": [-22.0, -22.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "LevelButton"
+    },
+    "node": "#133d22ed"
+  }
+}

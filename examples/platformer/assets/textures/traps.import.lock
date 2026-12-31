@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "18cefe46d0f9f26b",
+  "inputs": [
+    {"path":"art/craftpix/6 Traps/1.png","hash":"87d0badcfcc0a1db"},
+    {"path":"art/craftpix/6 Traps/4.png","hash":"8a174a68e61bcaab"},
+    {"path":"art/craftpix/6 Traps/6.png","hash":"96737e6c06fd92"}
+  ],
+  "outputs": [
+    {"path":"textures/traps.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"traps"}],"output_name":"traps","filter":"nearest","padding":2,"pivots":[{"image":"spring","pivot_px":[24.0,48.0]},{"image":"spikes","pivot_px":[24.0,48.0]},{"image":"coil","pivot_px":[24.0,48.0]}]}},
+    {"path":"textures/traps/coil_color.png","hash":"479fe8dd78334087"},
+    {"path":"textures/traps/coil_color_flash_01.png","hash":"479fe8dd78334087"},
+    {"path":"textures/traps/coil_color_flash_02.png","hash":"d67616b12b24d95a"},
+    {"path":"textures/traps/coil_color_flash_03.png","hash":"807aa0d76ebf26ed"},
+    {"path":"textures/traps/coil_color_flash_04.png","hash":"cad9ddc9d13aa3f0"},
+    {"path":"textures/traps/coil_color_flash_05.png","hash":"654c59505be0fa65"},
+    {"path":"textures/traps/coil_color_flash_06.png","hash":"4a725ea4f3dada5c"},
+    {"path":"textures/traps/coil_color_flash_07.png","hash":"2445f3e0132e4010"},
+    {"path":"textures/traps/spikes_color.png","hash":"f3b0de5b34abf8eb"},
+    {"path":"textures/traps/spikes_color_move_01.png","hash":"f3b0de5b34abf8eb"},
+    {"path":"textures/traps/spikes_color_move_02.png","hash":"723b1d7730e40012"},
+    {"path":"textures/traps/spikes_color_move_03.png","hash":"9c6aa5ae1bf8b005"},
+    {"path":"textures/traps/spikes_color_move_04.png","hash":"21a751b9efbdab80"},
+    {"path":"textures/traps/spikes_color_move_05.png","hash":"21a751b9efbdab80"},
+    {"path":"textures/traps/spikes_color_move_06.png","hash":"660e0de0f9a0c4f2"},
+    {"path":"textures/traps/spikes_color_move_07.png","hash":"a06a3d375e6d3134"},
+    {"path":"textures/traps/spring_color.png","hash":"6145afb77533ca9f"},
+    {"path":"textures/traps/spring_color_jump_01.png","hash":"6145afb77533ca9f"},
+    {"path":"textures/traps/spring_color_jump_02.png","hash":"c37dcb960081d868"},
+    {"path":"textures/traps/spring_color_jump_03.png","hash":"e4ac184800e43071"},
+    {"path":"textures/traps/spring_color_jump_04.png","hash":"6d51294711e9678"},
+    {"path":"textures/traps/spring_color_jump_05.png","hash":"571f2c38f1e40d9"},
+    {"path":"textures/traps/spring_color_jump_06.png","hash":"f3e3b3ea946c2450"},
+    {"path":"textures/traps/spring_color_jump_07.png","hash":"6ab70742c10a3ec2"}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The hero, a fox: runs, jumps, stomps enemies.",
+  "tags": [
+    "hero"
+  ],
+  "notes": "The position is at the feet. Its numbers are in docs/GDD.md, section 4.",
+  "authored_by": "ai"
+}

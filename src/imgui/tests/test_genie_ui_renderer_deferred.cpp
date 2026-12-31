@@ -46,6 +46,7 @@
 #include "src/scene/vision_component.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/server/prefab_manager.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -2154,6 +2155,35 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorSkipsAnUnloadableFileAndKee
   }
   EXPECT_TRUE(std::filesystem::exists(sidecar));
   EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "missing.scene.thumbnail.png"));
+  sa.stop();
+}
+
+// The atlas is loaded by nothing else, and gives the sprite its shape.
+TEST_F(RenderViewportDeferredTest, APrefabThumbnailShowsASpriteAtTheSizeOfItsImage) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  std::ofstream(gs->resource_dir / "wide.atlas", std::ios::binary) << genie::test::baked_atlas(
+      R"({"page_size": 64, "channels": {"albedo": 1},
+          "images": [{"name": "plank", "page": 0, "x": 0, "y": 0, "w": 64, "h": 16}]})");
+  auto obj = genie::object::create("Plank");
+  obj->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+  auto sprite = dynamic::create_instance("genie"_key, "SpriteComponent"_key);
+  (*sprite)["image"_key] = std::string{"wide.atlas#plank"};
+  obj->set_component("SpriteComponent"_key, sprite);
+  gs->prefab_manager->create_from_object(*obj, "plank.prefab", false);
+
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  gs->thumbnails->request("plank.prefab");
+  mock_deferred_renderer renderer;
+  const auto sidecar = gs->resource_dir / "plank.prefab.thumbnail.png";
+  for (int frame = 0; frame < 400 && !std::filesystem::exists(sidecar); ++frame) {
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_TRUE(std::filesystem::exists(sidecar));
+  ASSERT_FALSE(renderer.pass_descs.empty());
+  EXPECT_EQ(renderer.pass_descs.back().width, 4 * renderer.pass_descs.back().height);
   sa.stop();
 }
 

@@ -532,8 +532,19 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
 
   // The facing faces of a row are the cells of a planar map in (x, height),
   // so its collision is that of one.
-  std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
+  std::map<int32_t, std::shared_ptr<tilemap_component>> planes, one_way_planes;
   std::map<int32_t, slice_collision> rows;
+  // Facing cells one can jump up through, by row and level: their columns.
+  std::map<std::pair<int32_t, int32_t>, std::set<int32_t>> planks;
+  const auto one_way = [&](int32_t id) {
+    const auto value = ts.property(id, "one_way");
+    const bool* set = value ? std::get_if<bool>(&*value) : nullptr;
+    return set && *set;
+  };
+  // A platform's top is its line, so that bodies stand where it is drawn.
+  const auto platform = [&](float left, float right, float line) {
+    return collision_polygon{{left, line}, {right, line}, {right, line + 2.0f * half}, {left, line + 2.0f * half}};
+  };
   for (const face_ref& at : map.faces()) {
     if (is_ramp(at.face))
       continue; // ramps are floors of the top-down plane (spec/54)
@@ -553,7 +564,14 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
             const float left = static_cast<float>(cell.x) * size.x, right = left + size.x;
             const float bottom = static_cast<float>(-at.level) * size.y, top = bottom - size.y;
             if (at.face == tile_face::north || at.face == tile_face::south) {
-              std::shared_ptr<tilemap_component>& plane = planes[cell.y];
+              const tile_collision kind = ts.collision(id);
+              const bool jump_through =
+                  (kind == tile_collision::Full || kind == tile_collision::Sprite) && one_way(id);
+              if (jump_through && kind == tile_collision::Full) {
+                planks[{cell.y, at.level}].insert(cell.x);
+                continue;
+              }
+              std::shared_ptr<tilemap_component>& plane = (jump_through ? one_way_planes : planes)[cell.y];
               if (!plane) {
                 plane = bison::dynamic::instantiate<tilemap_component>(
                     bison::key_t{"genie"}, bison::key_t{"TilemapComponent"});
@@ -561,12 +579,8 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
               }
               plane->set_tiles({{cell.x, -at.level - 1}}, {id});
             } else if (at.face == tile_face::floor) {
-              // A platform along the top of the floor's height.
-              const auto value = ts.property(id, "one_way");
-              const bool* one_way = value ? std::get_if<bool>(&*value) : nullptr;
-              (one_way && *one_way ? rows[cell.y].one_way : rows[cell.y].platforms)
-                  .push_back({{left, bottom - half}, {right, bottom - half}, {right, bottom + half},
-                      {left, bottom + half}});
+              // A platform along the floor's height.
+              (one_way(id) ? rows[cell.y].one_way : rows[cell.y].platforms).push_back(platform(left, right, bottom));
             } else {
               const float x = at.face == tile_face::west ? left : right;
               rows[cell.y].walls.push_back(
@@ -604,12 +618,23 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
           }
         },
         std::nullopt, {tile_face::block, level});
-  for (auto& [row, plane] : planes) {
-    tilemap_component& slice = *plane;
-    for (tile_coord chunk : slice.chunk_coords())
-      for (collision_polygon& poly : tilemap_chunk_collision(slice, ts, chunk))
-        rows[row].polygons.push_back(std::move(poly));
-  }
+  // Neighbouring planks make one, without seams to catch on.
+  for (const auto& [at, columns] : planks)
+    for (auto it = columns.begin(); it != columns.end();) {
+      const int32_t first = *it;
+      int32_t last = first;
+      while (++it != columns.end() && *it == last + 1)
+        ++last;
+      rows[at.first].one_way.push_back(platform(static_cast<float>(first) * size.x,
+          static_cast<float>(last + 1) * size.x, static_cast<float>(-at.second - 1) * size.y));
+    }
+  for (const bool jump_through : {false, true})
+    for (auto& [row, plane] : jump_through ? one_way_planes : planes) {
+      tilemap_component& slice = *plane;
+      for (tile_coord chunk : slice.chunk_coords())
+        for (collision_polygon& poly : tilemap_chunk_collision(slice, ts, chunk))
+          (jump_through ? rows[row].one_way : rows[row].polygons).push_back(std::move(poly));
+    }
   for (auto& [row, slice] : rows) {
     slice.row = row;
     out.push_back(std::move(slice));

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A box: breaks after some hits from below or stomps, and throws out coins.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

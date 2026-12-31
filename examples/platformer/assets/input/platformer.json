@@ -1,0 +1,32 @@
+{
+  "action_maps": [
+    {
+      "name": "Platformer",
+      "actions": [
+        {"name": "Move", "kind": "axis1d", "deadzone": 0.25, "channels": ["hero_move"],
+         "bindings": [
+           {"device": "keyboard", "control": "a", "axis_role": "negative"},
+           {"device": "keyboard", "control": "left", "axis_role": "negative"},
+           {"device": "keyboard", "control": "d", "axis_role": "positive"},
+           {"device": "keyboard", "control": "right", "axis_role": "positive"},
+           {"device": "gamepad", "control": "left_stick_x"},
+           {"device": "gamepad", "control": "dpad_left", "axis_role": "negative"},
+           {"device": "gamepad", "control": "dpad_right", "axis_role": "positive"}
+         ]},
+        {"name": "Jump", "kind": "button", "channels": ["hero_jump"],
+         "bindings": [
+           {"device": "keyboard", "control": "space"},
+           {"device": "keyboard", "control": "w"},
+           {"device": "keyboard", "control": "up"},
+           {"device": "gamepad", "control": "button_south"}
+         ]},
+        {"name": "Pause", "kind": "button", "channels": ["pause"],
+         "bindings": [
+           {"device": "keyboard", "control": "escape"},
+           {"device": "keyboard", "control": "p"},
+           {"device": "gamepad", "control": "button_start"}
+         ]}
+      ]
+    }
+  ]
+}

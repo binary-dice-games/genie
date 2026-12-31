@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Any button: tells whoever listens that it was clicked. The event is named after the button, so a button called `Resume` publishes `clicked_Resume`.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

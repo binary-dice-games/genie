@@ -306,6 +306,31 @@ std::optional<key_t> result_object_id(const dynamic& result) {
   return f->as<key_t>();
 }
 
+/// @brief `obj.find_child(name)`: a Ref, or `None`.
+bool ref_find_child(int argc, py_StackRef argv) {
+  PY_CHECK_ARGC(2);
+  PY_CHECK_ARG_TYPE(1, tp_str);
+  dynamic_ptr target;
+  if (!live_target(py_arg(0), target))
+    return false;
+  const auto* obj = dynamic_cast<object*>(target.get());
+  if (obj == nullptr)
+    return TypeError("find_child() is a method of objects");
+  if (const object* child = obj->find_child(py_tostr(py_arg(1))))
+    push_object_ref(py_retval(), child->id().id);
+  else
+    py_newnone(py_retval());
+  return true;
+}
+
+/// @brief A list of Refs to @p obj's children, in the Hierarchy's order.
+void push_children(py_OutRef out, const object& obj) {
+  const std::vector<object*> children = obj.ordered_children();
+  py_newlistn(out, static_cast<int>(children.size()));
+  for (std::size_t i = 0; i < children.size(); ++i)
+    push_object_ref(py_list_getitem(out, static_cast<int>(i)), children[i]->id().id);
+}
+
 // ── Python magic methods of genie.Ref ───────────────────────────────────────
 
 bool ref_getattr(int argc, py_StackRef argv) {
@@ -320,6 +345,20 @@ bool ref_getattr(int argc, py_StackRef argv) {
       py_tosv(py_arg(1)).data,
       static_cast<std::size_t>(py_tosv(py_arg(1)).size)};
   key_t k{name};
+  if (auto* obj = dynamic_cast<object*>(target.get())) {
+    if (name == "children") {
+      push_children(py_retval(), *obj);
+      return true;
+    }
+    if (name == "parent") {
+      const object* parent = obj->linked_parent();
+      if (parent != nullptr)
+        push_object_ref(py_retval(), parent->id().id);
+      else
+        py_newnone(py_retval());
+      return true;
+    }
+  }
   if (!is_reserved(k)) {
     if (const field* f = target->findField(k)) {
       if (member_exposed(*target, *f)) {
@@ -688,18 +727,6 @@ std::string type_name_of(py_Ref v) {
   return py_tpname(py_typeof(v));
 }
 
-/// Key for a script-supplied name, registered so the engine side (and the
-/// round trip back to Python) keeps the readable name. Bounded so a script
-/// cannot grow the process-wide name registry without limit.
-key_t script_key(const std::string& name) {
-  static std::atomic<int> registered{0};
-  key_t k{name};
-  if (!lookup_registered_key_name(k.id) && registered.fetch_add(1) < 100000) {
-    register_key_name(k.id, name);
-  }
-  return k;
-}
-
 } // namespace
 
 // ── public API ──────────────────────────────────────────────────────────────
@@ -722,6 +749,7 @@ void install(py_GlobalRef module, script_bridge_host* host) {
   py_bindproperty(st.ref_type, "object_id", &ref_object_id, nullptr);
   py_bindmethod(st.ref_type, "is_a", &ref_is_a);
   py_bindmethod(st.ref_type, "members", &ref_members);
+  py_bindmethod(st.ref_type, "find_child", &ref_find_child);
   py_bindmethod(st.ref_type, "get_component", &ref_get_component);
   py_tphookattributes(st.ref_type, nullptr, &ref_setattr, nullptr, nullptr);
 
@@ -736,6 +764,15 @@ void install(py_GlobalRef module, script_bridge_host* host) {
 
 void uninstall() {
   state() = bridge_state{};
+}
+
+key_t script_key(const std::string& name) {
+  static std::atomic<int> registered{0};
+  key_t k{name};
+  if (!lookup_registered_key_name(k.id) && registered.fetch_add(1) < 100000) {
+    register_key_name(k.id, name);
+  }
+  return k;
 }
 
 void push_ref(py_OutRef out, const dynamic_ptr& target) {

@@ -84,7 +84,9 @@ std::filesystem::path create_project(const std::filesystem::path& dir, const std
 
   write_text(assets / (std::string(kNewProjectPackage) + ".package.meta"),
       "{\n  \"description\": \"Startup package: every scene and asset of the game.\"\n}\n");
-  write_text(root / ".gitignore", "# Baked from assets/ by the editor, and the --build output.\nresources/\nbuild/\n");
+  write_text(root / ".gitignore", 
+      "# Baked from assets/ by the editor, the --build output, and the editor's saves of the played game.\n"
+      "resources/\nbuild/\n.genie/\n");
 
   const std::string title = name.empty() ? root.filename().string() : name;
   write_text(manifest,

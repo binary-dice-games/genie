@@ -80,6 +80,14 @@ value_kind kind_of(const json& v, const std::string& where, int depth = 0) {
       return Key;
     if (auto it = v.find("$bison"); it != v.end() && it->is_string())
       return Bison;
+    if (auto it = v.find("$ints"); it != v.end() && it->is_string()) {
+      try {
+        int_runs_from_text(it->get_ref<const std::string&>());
+      } catch (const std::exception& e) {
+        invalid(where, e.what());
+      }
+      return Ints;
+    }
     if (auto it = v.find("$ints"); it != v.end() && it->is_array()) {
       for (const json& e : *it)
         if (!is_int32(e))
@@ -214,6 +222,10 @@ void set_value(dynamic& n, const json& v) {
     break;
   }
   case Ints: {
+    if (v["$ints"].is_string()) {
+      n[key_t{"v"}] = int_runs_from_text(v["$ints"].get_ref<const std::string&>());
+      break;
+    }
     std::vector<int32_t> out;
     for (const json& e : v["$ints"])
       out.push_back(e.get<int32_t>());
@@ -318,7 +330,7 @@ json value_json(const dynamic& n, int depth = 0) {
     return json{{"$obj", std::move(obj)}};
   }
   case Ints:
-    return json{{"$ints", get<std::vector<int32_t>>(n, "v")}};
+    return ints_value(get<std::vector<int32_t>>(n, "v"));
   default:
     malformed("value kind");
   }
@@ -390,6 +402,59 @@ json scene_tree(const json& doc) {
 }
 
 } // namespace
+
+std::string int_runs_text(const std::vector<int32_t>& values) {
+  std::string out;
+  for (size_t i = 0; i < values.size();) {
+    size_t end = i + 1;
+    while (end < values.size() && values[end] == values[i])
+      ++end;
+    if (!out.empty())
+      out += ' ';
+    out += std::to_string(values[i]);
+    if (end - i > 1)
+      out += '*' + std::to_string(end - i);
+    i = end;
+  }
+  return out;
+}
+
+json ints_value(const std::vector<int32_t>& values) {
+  constexpr size_t kMostListed = 16;
+  if (values.size() > kMostListed)
+    return json{{"$ints", int_runs_text(values)}};
+  return json{{"$ints", values}};
+}
+
+std::vector<int32_t> int_runs_from_text(const std::string& text) {
+  constexpr size_t kMostNumbers = size_t{1} << 24;
+  const auto bad = [&] { return std::runtime_error("\"$ints\" text is not numbers and runs (\"0 7*3\")"); };
+  std::vector<int32_t> out;
+  const char* at = text.data();
+  const char* const end = at + text.size();
+  while (at != end) {
+    int32_t value = 0;
+    auto read = std::from_chars(at, end, value);
+    if (read.ec != std::errc{})
+      throw bad();
+    at = read.ptr;
+    uint32_t count = 1;
+    if (at != end && *at == '*') {
+      read = std::from_chars(at + 1, end, count);
+      if (read.ec != std::errc{} || count == 0)
+        throw bad();
+      at = read.ptr;
+    }
+    if (count > kMostNumbers - out.size())
+      throw std::runtime_error("\"$ints\" text has too many numbers");
+    out.insert(out.end(), count, value);
+    if (at == end)
+      break;
+    if (*at != ' ' || ++at == end)
+      throw bad();
+  }
+  return out;
+}
 
 double short_double(float f) {
   char buf[32];

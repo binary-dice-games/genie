@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Sprites imported from Checkpoint_No_Flag.png, Checkpoint_Flag_Out1.png, Checkpoint_Flag_Idle1.png, Checkpoint_Flag_Out2.png, Checkpoint_Flag_Idle2.png, Pointer_Idle.png.",
+  "tags": [
+    "kind:atlas",
+    "imported:sheet"
+  ],
+  "authored_by": "human"
+}

@@ -16,6 +16,7 @@ using namespace bdg::bison;
 void rigidbody_component::set_linear_velocity(float x, float y) {
   vec2_field_view(*ensured_field(*this, pending_velocity_field_, "pending_velocity"_key)) = vec2{x, y};
   *ensured_field(*this, velocity_request_id_field_, "velocity_request_id"_key) = velocity_request_id() + 1;
+  observe_velocity(x, y); // reads back at once, also before the next step
 }
 
 void rigidbody_component::apply_linear_impulse(float x, float y) {
@@ -168,12 +169,29 @@ void register_rigidbody_component() {
           attr<Description>("Reduces angular velocity over time."),
           attr<Category>("Body"), attr<Order>(4)});
   proto->addField(
+      "collision_layer"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Collision Layer"),
+          attr<Description>("The layer this is on, one of physics.layers in the project settings. Empty: "
+                            "\"Default\", where tilemaps are too."),
+          attr<Category>("Collision"), attr<Order>(20)});
+  proto->addField(
+      "collides_with"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Collides With"),
+          attr<Description>("Comma-separated layers this touches, e.g. \"Default, Enemy\". Empty: every one; "
+                            "\"None\": nothing. Two objects touch when each one's list has the other's layer."),
+          attr<Category>("Collision"), attr<Order>(21)});
+  proto->addField(
       "velocity"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<Replicated>(),
           attr<DisplayName>("Velocity (read-only)"),
-          attr<Description>("Last-synced linear velocity, written by physics_manager every tick. "
+          attr<Description>("Linear velocity, written by physics_manager every step and by "
+                            "set_linear_velocity(). "
                             "Hand-editing this field has no effect -- use set_linear_velocity()."),
           attr<Category>("Runtime"), attr<Order>(13)});
   proto->addField(

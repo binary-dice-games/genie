@@ -105,6 +105,16 @@ TEST_F(PrefabCodecTest, UntypedAmbiguousValuesAreTagged) {
   field ints{std::vector<int32_t>{1, 2}};
   EXPECT_TRUE(genie::field_to_value(ints).contains("$ints"));
   EXPECT_EQ(bytes_of(round_trip(ints)), bytes_of(ints));
+
+  // A long one, such as a tilemap's chunk, as runs; the array is read too.
+  std::vector<int32_t> chunk(258, 0);
+  chunk[0] = -1;
+  chunk[20] = 7;
+  chunk[21] = 7;
+  const field tiles{chunk};
+  EXPECT_EQ(genie::field_to_value(tiles)["$ints"], "-1 0*19 7*2 0*236");
+  EXPECT_EQ(bytes_of(round_trip(tiles)), bytes_of(tiles));
+  EXPECT_EQ(bytes_of(genie::value_to_field(genie::json{{"$ints", chunk}}, nullptr)), bytes_of(tiles));
 }
 
 TEST_F(PrefabCodecTest, NestedObjectsBytesAndNonFiniteFloatsUseBisonEscape) {

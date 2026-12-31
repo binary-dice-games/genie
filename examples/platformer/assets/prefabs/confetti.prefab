@@ -1,0 +1,66 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Colored paper that flies when the goal is reached.",
+          "tags": "prefab"
+        }
+      },
+      {
+        "class": "ParticleEmitterComponent",
+        "fields": {
+          "image": "textures/effects.atlas#dot",
+          "initial_direction_spread_degrees": 360.0,
+          "initial_speed": [20.0, 110.0],
+          "life": [0.6, 1.4],
+          "max_particles": 70,
+          "size": [2.0, 4.0],
+          "spawn_rate": 140.0,
+          "tint_min": [0.5, 0.3, 0.2, 1.0]
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Effect",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "time": 2.5
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/effect.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Confetti",
+      "sibling_order": 31
+    },
+    "node": "#57e604d2"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The elephant: stands still and fires at the hero.",
+  "tags": [
+    "enemy"
+  ],
+  "notes": "The position is at the feet.",
+  "authored_by": "ai"
+}

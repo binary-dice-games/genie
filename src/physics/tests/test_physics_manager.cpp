@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/config/config.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/physics/physics_manager.hpp"
@@ -102,6 +103,10 @@ struct PhysicsManagerTest : public ::testing::Test {
         }});
   }
 
+  static genie::vec2 velocity_of(genie::rigidbody_component& rb) {
+    return static_cast<genie::vec2>(genie::vec2_field_view(rb["velocity"_key]));
+  }
+
   static float position_y(genie::object& obj) {
     auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
     return static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key])).y;
@@ -182,6 +187,59 @@ TEST_F(PhysicsManagerTest, ColliderOffsetShiftsTheShapeRelativeToTheObjectOrigin
   for (int i = 0; i < 300; ++i)
     physics->debug_step(*sc, kFixedDt);
   EXPECT_NEAR(position_y(*box), 1.5f, 0.3f);
+}
+
+TEST_F(PhysicsManagerTest, AMirroredBodyKeepsItsRotationAndMirrorsItsOffset) {
+  auto [sc, lyr] = make_scene();
+  auto obj = make_object_with_pose("Body", 0.0f, 0.0f);
+  auto rb = add_rigidbody(*obj, "Dynamic"_key);
+  (*rb)["gravity_scale"_key] = 0.0f;
+  (*rb)["offset"_key] = std::vector<float>{3.0f, -2.0f};
+  obj->pose()->set_scale(-1.0f, 1.0f);
+  lyr->add_object("Body"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  physics->debug_step(*sc, kFixedDt);
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(obj->pose()->as<float>("rotation"_key), 0.0f, 1e-4f);
+  EXPECT_TRUE(physics->ray_cast(*sc, {-3.0f, -9.0f}, {-3.0f, 9.0f}));
+  EXPECT_FALSE(physics->ray_cast(*sc, {3.0f, -9.0f}, {3.0f, 9.0f}));
+
+  // Turned round while playing, as a character that walks the other way.
+  obj->pose()->set_scale(1.0f, 1.0f);
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(obj->pose()->as<float>("rotation"_key), 0.0f, 1e-4f);
+  EXPECT_TRUE(physics->ray_cast(*sc, {3.0f, -9.0f}, {3.0f, 9.0f}));
+  EXPECT_FALSE(physics->ray_cast(*sc, {-3.0f, -9.0f}, {-3.0f, 9.0f}));
+}
+
+TEST_F(PhysicsManagerTest, SetLinearVelocityReadsBackBeforeTheNextStep) {
+  auto obj = make_object_with_pose("Body", 0.0f, 0.0f);
+  auto rb = add_rigidbody(*obj, "Dynamic"_key);
+  rb->set_linear_velocity(3.0f, -4.0f);
+  EXPECT_EQ(velocity_of(*rb).x, 3.0f);
+  EXPECT_EQ(velocity_of(*rb).y, -4.0f);
+}
+
+TEST_F(PhysicsManagerTest, TriggerOffsetMovesAndMirrorsWithTheObject) {
+  auto [sc, lyr] = make_scene();
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  auto tr = add_trigger(*zone, 2.0f, 2.0f);
+  (*tr)["offset"_key] = std::vector<float>{10.0f, 0.0f};
+  auto visitor = make_object_with_pose("Visitor", 10.0f, 0.0f);
+  auto rb = add_rigidbody(*visitor, "Dynamic"_key);
+  (*rb)["gravity_scale"_key] = 0.0f;
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+  std::vector<bison::key_t> entered, left;
+  record_calls_on(*zone, "on_enter"_rkey, entered);
+  record_calls_on(*zone, "on_exit"_rkey, left);
+  for (int i = 0; i < 3; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(entered.size(), 1u);
+  EXPECT_TRUE(left.empty());
+  zone->pose()->set_scale(-1.0f, 1.0f); // now at -10
+  for (int i = 0; i < 3; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(left.size(), 1u);
 }
 
 TEST_F(PhysicsManagerTest, ResetWorldsRestartsTheSimulationFromSceneState) {
@@ -1094,6 +1152,7 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
 TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1131,6 +1190,7 @@ TEST_F(PhysicsManagerTest, VerticalSceneCollidesAFlatMapByDepthRow) {
   // (spec/57_one_tilemap_model/DESIGN.md section 3.3).
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1159,13 +1219,14 @@ TEST_F(PhysicsManagerTest, VerticalSceneCollidesAFlatMapByDepthRow) {
 
   const auto* on = dynamic_cast<genie::pose_component*>(on_row->find_component("PoseComponent"_key));
   const auto* off = dynamic_cast<genie::pose_component*>(off_row->find_component("PoseComponent"_key));
-  EXPECT_NEAR(on->z(), 0.6f, 0.1f); // resting on its row's floor at height 0
+  EXPECT_NEAR(on->z(), 0.5f, 0.02f); // resting on its row's floor at height 0
   EXPECT_LT(off->z(), -3.0f); // another row: nothing to land on
 }
 
 TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1191,12 +1252,151 @@ TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
   rb->set_linear_velocity(0.0f, -10.0f); // up
   for (int i = 0; i < 300; ++i)
     physics->debug_step(*sc, kFixedDt);
-  EXPECT_NEAR(pose->z(), 3.6f, 0.2f); // resting on the platform
+  EXPECT_NEAR(pose->z(), 3.5f, 0.02f); // resting on the platform
+}
+
+TEST_F(PhysicsManagerTest, OneWayFrontFacesArePlatformsAlongTheTopOfTheirCell) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["wall_thickness"_key] = 0.2f;
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0});
+  // Painted as a side-scroller is: the plank's cell spans heights 2 to 3.
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, 2});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  auto tileset = physics_tileset();
+  tileset->set_property(false, 1, "one_way", genie::tile_property_value{true});
+  map->use_assets(tileset, nullptr);
+
+  auto box = make_object_with_pose("Box", 3.0f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_z(1.0f);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 1u); // no seams
+  rb->set_linear_velocity(0.0f, -9.0f); // up, from below
+  for (int i = 0; i < 300; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(pose->z(), 3.5f, 0.02f);
+}
+
+TEST_F(PhysicsManagerTest, ABodyPushedAgainstAWallSlidesPastTheSeamsOfItsTiles) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 1.0f; // slowly past the seam, as at the top of a jump
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["wall_thickness"_key] = 0.2f;
+  // A wall with a floor face in the line of its side, whose top the body
+  // overlaps by the solver's slop as it is pushed against the wall.
+  for (int32_t level = 0; level < 8; ++level)
+    map->set_tiles({{4, 0}}, {1}, std::nullopt, {genie::tile_face::south, level});
+  map->set_tiles({{4, 0}, {5, 0}}, {1, 1}, std::nullopt, {genie::tile_face::floor, 4});
+  // The ground, in two rows of tiles.
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0});
+  for (int32_t level : {-1, -2})
+    map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, level});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+
+  auto box = make_object_with_pose("Box", 3.4f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  (*rb)["friction"_key] = 0.0f;
+  (*rb)["fixed_rotation"_key] = true;
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_z(4.6f);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 300; ++i) {
+    rb->set_linear_velocity(4.0f, velocity_of(*rb).y);
+    physics->debug_step(*sc, kFixedDt);
+  }
+  EXPECT_NEAR(pose->z(), 0.5f, 0.02f); // slid down to the ground, and rests on it
+  EXPECT_NEAR(pose->position().x, 3.5f, 0.02f);
+  for (int i = 0; i < 60; ++i) {
+    rb->set_linear_velocity(-2.0f, velocity_of(*rb).y);
+    physics->debug_step(*sc, kFixedDt);
+  }
+  EXPECT_NEAR(pose->z(), 0.5f, 0.02f);
+  EXPECT_NEAR(pose->position().x, 1.5f, 0.05f); // no tile of the ground caught it
+}
+
+TEST_F(PhysicsManagerTest, VerticalSceneFallsWithTheScenesGravity) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 600.0f;
+  auto box = make_object_with_pose("Box", 0.0f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  const auto falling = [&] { return static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key])).y; };
+  for (int i = 0; i < 30; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(falling(), 300.0f, 1.0f);
+  (*sc)["gravity"_key] = 0.0f; // changed while it plays
+  for (int i = 0; i < 30; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(falling(), 300.0f, 1.0f);
+}
+
+TEST_F(PhysicsManagerTest, UnitsPerMeterRaiseTheSpeedLimitAndKeepLandingsFirm) {
+  // How long boxes 16 units tall, dropped from about 30 units, stay sunk in
+  // the ground by more than a quarter unit, and how fast one can be thrown.
+  const auto measure = [&](float units) {
+    auto manager = genie::physics_manager::instantiate(events);
+    manager->set_units_per_meter(units);
+    auto [sc, lyr] = make_scene();
+    (*sc)["cell_size"_key] = 16.0f;
+    (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+    (*sc)["gravity"_key] = 600.0f;
+    auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+    auto ground_rb = add_rigidbody(*ground, "Static"_key);
+    (*ground_rb)["width"_key] = 1000.0f;
+    (*ground_rb)["height"_key] = 16.0f;
+    lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+    std::vector<std::shared_ptr<genie::object>> boxes;
+    for (int i = 0; i < 8; ++i) {
+      const std::string name = "Box" + std::to_string(i);
+      auto box = make_object_with_pose(name, 40.0f * static_cast<float>(i), 0.0f);
+      auto rb = add_rigidbody(*box, "Dynamic"_key);
+      (*rb)["width"_key] = 12.0f;
+      (*rb)["height"_key] = 16.0f;
+      box->pose()->set_z(44.0f + 0.5f * static_cast<float>(i));
+      lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+      boxes.push_back(box);
+    }
+    std::vector<int> sunk(boxes.size(), 0);
+    for (int i = 0; i < 90; ++i) {
+      manager->debug_step(*sc, kFixedDt);
+      for (size_t n = 0; n < boxes.size(); ++n)
+        sunk[n] += boxes[n]->pose()->z() < 15.75f;
+    }
+    auto* rb = dynamic_cast<genie::rigidbody_component*>(boxes[0]->find_component("RigidbodyComponent"_key));
+    rb->set_linear_velocity(0.0f, -1000.0f);
+    manager->debug_step(*sc, kFixedDt);
+    const float speed = -static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key])).y;
+    return std::pair{*std::max_element(sunk.begin(), sunk.end()), speed};
+  };
+  const auto [steps_in_metres, speed_in_metres] = measure(1.0f);
+  const auto [steps, speed] = measure(16.0f);
+  measure(1.0f); // Box2D keeps it for the process: back to the default
+  EXPECT_GT(steps_in_metres, 20);
+  EXPECT_LE(steps, 4);
+  EXPECT_LE(speed_in_metres, 400.0f);
+  EXPECT_NEAR(speed, 990.0f, 5.0f);
 }
 
 TEST_F(PhysicsManagerTest, VerticalSceneBodyJumpsAcrossAGap) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1532,6 +1732,7 @@ TEST_F(PhysicsManagerTest, AFloorAgentFallsOffALedgeUnderTheScenesGravity) {
 TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyToAnother) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 10.0f;
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1965,4 +2166,103 @@ TEST(PhysicsWorkers, TheCountIsFixedOnceAWorldExists) {
   EXPECT_LE(physics->worker_count(), 4u);
   physics->debug_step(*sc, 1.0f / 60.0f);
   EXPECT_THROW(physics->set_workers(2), std::runtime_error);
+}
+
+// ── collision layers (spec/11_physics "Collision layers") ────────────────────
+
+namespace {
+
+struct CollisionLayerTest : BallTest {
+  void SetUp() override {
+    dynamic_ptr settings = extensions::from_json(R"({"physics": {"layers": ["Player", "Enemy"]}})");
+    genie::config::load_layers({settings});
+    BallTest::SetUp();
+  }
+  void TearDown() override { genie::config::load_layers({}); }
+
+  static void put_on(const ball& b, const char* layer, const char* collides_with) {
+    (*b.rb)["collision_layer"_key] = std::string{layer};
+    (*b.rb)["collides_with"_key] = std::string{collides_with};
+  }
+};
+
+} // namespace
+
+TEST_F(CollisionLayerTest, BodiesTouchWhenEachListHasTheOther) {
+  // Whether a ball thrown at another moves it.
+  const auto meets = [&](const char* mine, const char* my_list, const char* other, const char* others_list) {
+    std::tie(sc, lyr) = make_scene();
+    physics->reset_worlds();
+    auto a = add_ball("A", 0.0f, 0.0f);
+    auto b = add_ball("B", 10.0f, 0.0f);
+    put_on(a, mine, my_list);
+    put_on(b, other, others_list);
+    step(1);
+    a.rb->set_linear_velocity(60.0f, 0.0f);
+    step(30);
+    return b.velocity().x > 1.0f;
+  };
+  EXPECT_TRUE(meets("Player", "", "Enemy", ""));
+  EXPECT_TRUE(meets("Player", "Default, Enemy", "Enemy", "Player"));
+  EXPECT_FALSE(meets("Player", "Default", "Enemy", ""));
+  EXPECT_FALSE(meets("Player", "", "Enemy", "Default"));
+  EXPECT_FALSE(meets("Enemy", "Default, Player", "Enemy", "Default, Player"));
+  EXPECT_FALSE(meets("", "None", "", ""));
+  EXPECT_TRUE(meets("Misspelt", "", "", "Default")); // counts as Default
+}
+
+TEST_F(CollisionLayerTest, ALayerChangedWhilePlayingAppliesToTheNextStep) {
+  auto a = add_ball("A", 0.0f, 0.0f);
+  auto b = add_ball("B", 10.0f, 0.0f);
+  put_on(b, "Enemy", "");
+  step(1);
+  put_on(a, "Player", "Default"); // hurt: enemies pass through
+  a.rb->set_linear_velocity(60.0f, 0.0f);
+  step(20);
+  EXPECT_GT(a.at().x, 15.0f);
+  EXPECT_EQ(b.velocity().x, 0.0f);
+  put_on(a, "Player", "");
+  a.rb->set_linear_velocity(-60.0f, 0.0f);
+  step(20);
+  EXPECT_LT(b.velocity().x, -1.0f);
+}
+
+TEST_F(CollisionLayerTest, TriggersNoticeOnlyTheirLayers) {
+  auto zone = make_object_with_pose("Zone", 10.0f, 0.0f);
+  auto trigger = add_trigger(*zone, 4.0f, 4.0f);
+  (*trigger)["collides_with"_key] = std::string{"Player"};
+  std::vector<bison::key_t> entered;
+  record_calls_on(*zone, "on_enter"_key, entered);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+  auto enemy = add_ball("EnemyBall", 0.0f, 1.0f);
+  auto player = add_ball("PlayerBall", -10.0f, -1.0f);
+  put_on(enemy, "Enemy", "");
+  put_on(player, "Player", "");
+  step(1);
+  enemy.rb->set_linear_velocity(30.0f, 0.0f);
+  player.rb->set_linear_velocity(30.0f, 0.0f);
+  step(60);
+  ASSERT_EQ(entered.size(), 1u);
+  EXPECT_EQ(entered[0].id, player.obj->id().id);
+}
+
+TEST_F(CollisionLayerTest, CastsMeetTheLayersTheyAskFor) {
+  auto enemy = add_ball("EnemyBall", 10.0f, 0.0f);
+  auto player = add_ball("PlayerBall", 20.0f, 0.0f);
+  put_on(enemy, "Enemy", "None"); // touches nothing, but can be seen
+  put_on(player, "Player", "Default");
+  step(1);
+  genie::ray_cast_options options;
+  const auto first = [&] {
+    const auto hit = physics->ray_cast(*sc, {0.0f, 0.0f}, {40.0f, 0.0f}, options);
+    return hit ? hit->object_id.id : 0u;
+  };
+  EXPECT_EQ(first(), enemy.obj->id().id);
+  options.layers = "Player";
+  EXPECT_EQ(first(), player.obj->id().id);
+  const auto swept = physics->circle_cast(*sc, {0.0f, 0.0f}, {40.0f, 0.0f}, 1.0f, options);
+  ASSERT_TRUE(swept);
+  EXPECT_EQ(swept->object_id.id, player.obj->id().id);
+  options.layers = "Default";
+  EXPECT_EQ(first(), 0u);
 }

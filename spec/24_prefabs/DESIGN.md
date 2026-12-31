@@ -26,7 +26,9 @@ In scope:
    components, added child objects. Revert and apply, per field, per
    component or for the whole instance.
 5. Propagation: an applied or externally edited prefab updates its loaded
-   instances; a scene loaded later is brought up to date on load.
+   instances; a scene loaded later is brought up to date on load. After a
+   package build `context::reload_built_assets()` syncs them, in edit mode or
+   once the game is stopped.
 6. Nested prefabs (a prefab containing instances of other prefabs).
 7. Prefab edit mode: opening a `.prefab` in an isolated editor scene.
 8. MCP tools for agents.
@@ -163,7 +165,8 @@ document"); `prefab_manager::write_prefab()` writes both.
 - `"fields"` holds the instance's fields that differ from their class default
   (spec/40_binary_baked_assets/DESIGN.md "Scene sources"), keyed by registered name (`"#hex"` for an unregistered key).
   Values are plain JSON for bool, int, float, string, key and number
-  arrays; anything else (nested objects, byte arrays) is written as
+  arrays, and `{"$ints": "0 -2 7*3 0*253"}` for long int arrays such as a
+  tilemap's chunks, `7*3` being 7 7 7 (D13); anything else (nested objects, byte arrays) is written as
   `{"$bison": "<base64 of the bison-serialized field>"}`, so the format is
   lossless for every field type.
 - `"key"` on a child or component entry is its collection key when it
@@ -461,6 +464,11 @@ command keeps the exact old bytes so undo is exact.
   parsed prefab on every call; it is a deep copy plus nested syncs, cheap
   next to the file I/O around it. A cache keyed by expanded revision can be
   added if profiling shows a need.
+- **D13. Tile data as runs, not left out of instances.** A scene holds a copy
+  of an instance's map (D1), megabytes with one number per tile. Leaving out
+  what equals the prefab would make a scene unloadable without it. Written as
+  runs, a map takes a sixth of the space, each chunk is one line of a diff,
+  and the scene stays complete. The array form is still read.
 - **D10. Create templates stay.** A JSON template is an unlinked one-object
   recipe for the Create menu; a prefab is a linked asset. A template may
   point at a prefab (section 5.3), so the menu covers both.

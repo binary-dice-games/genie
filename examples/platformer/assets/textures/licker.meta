@@ -1,0 +1,48 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/4 Enemies/6 (48x72)/Idle.png",
+      "../../art/craftpix/4 Enemies/6 (48x72)/Run.png",
+      "../../art/craftpix/4 Enemies/6 (48x72)/Attack.png",
+      "../../art/craftpix/4 Enemies/6 (48x72)/Hit.png"
+    ],
+    "options": {
+      "frame": [
+        72,
+        48
+      ],
+      "animations": [
+        "idle",
+        "run",
+        "attack",
+        "hit"
+      ],
+      "frame_rate": 20,
+      "pivot": [
+        48,
+        48
+      ],
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "licker"
+    }
+  ],
+  "output_name": "licker",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "licker",
+      "pivot_px": [
+        48.0,
+        48.0
+      ]
+    }
+  ]
+}

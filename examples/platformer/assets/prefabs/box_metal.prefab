@@ -1,0 +1,79 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A box with metal edges: 3 hits, 5 coins. Hit it from below or land on it.",
+          "tags": "box, prefab"
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 20.0,
+          "image": "textures/boxes.atlas#metal"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "height": 22.0,
+          "width": 22.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Box",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "coins": 5,
+                            "hits": 3
+                          }
+                        }
+                      },
+                      "script": "scripts/platformer/box.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/boxes.atlas#metal",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "BoxMetal",
+      "sibling_order": 20,
+      "tags": "box"
+    },
+    "node": "#560125b0"
+  }
+}

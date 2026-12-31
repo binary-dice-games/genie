@@ -280,12 +280,15 @@ if(Python3_FOUND)
   add_test(NAME aseprite_import
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_aseprite_import.py)
   set_tests_properties(aseprite_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+  add_test(NAME sheet_import
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_sheet_import.py)
+  set_tests_properties(sheet_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
   # Its render tests also need Blender's bpy module and skip without it.
   add_test(NAME glb_import
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_glb_import.py)
   set_tests_properties(glb_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
   if(TARGET genie_asset_processor)
-    set_tests_properties(tmx_import aseprite_import glb_import PROPERTIES
+    set_tests_properties(tmx_import aseprite_import sheet_import glb_import PROPERTIES
         ENVIRONMENT "GENIE_ASSET_PROCESSOR=$<TARGET_FILE:genie_asset_processor>")
   endif()
 endif()
@@ -415,6 +418,25 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/billiards/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/billiards ${game})
     set_tests_properties(example_billiards_${game} PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                         SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
+# The platformer example: all nine levels start from the menu; the hero runs,
+# jumps and collects, and the pause stops the game; the level buttons show the
+# results of a save.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  add_custom_target(genie_platformer_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/platformer/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/platformer/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/platformer/resources
+      VERBATIM)
+  add_dependencies(genie_platformer_assets genie_asset_processor)
+  foreach(game levels hero results)
+    add_test(NAME example_platformer_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/platformer/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/platformer ${game})
+    set_tests_properties(example_platformer_${game} PROPERTIES TIMEOUT 120 RESOURCE_LOCK genie_window
                          SKIP_RETURN_CODE 77)
   endforeach()
 endif()

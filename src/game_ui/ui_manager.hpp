@@ -417,6 +417,7 @@ class ui_manager : public bison::dynamic {
   bool pausing_ = false;
   float paused_scale_ = 1.0f;
   bool back_requested_ = false;
+  bool panel_opened_ = false; ///< Since the last `navigate()`.
   std::vector<std::pair<std::uint32_t, bool>> panel_requests_;
   std::uint32_t top_panel_ = 0;
   bool focus_requested_ = false;

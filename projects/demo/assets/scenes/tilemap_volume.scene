@@ -5,6 +5,7 @@
         "tilesets"
       ]
     },
+    "gravity": 300.0,
     "physics_plane": "Vertical"
   },
   "genie_scene": 1,
@@ -461,7 +462,7 @@
               "fields": {
                 "body_type": "Dynamic",
                 "friction": 0.4,
-                "gravity_scale": 30.0,
+                "gravity_scale": 1.0,
                 "offset": [0.0, -16.0],
                 "radius": 12.0,
                 "shape": "#812746a9"
@@ -500,7 +501,7 @@
               "fields": {
                 "body_type": "Dynamic",
                 "friction": 0.4,
-                "gravity_scale": 30.0,
+                "gravity_scale": 1.0,
                 "offset": [0.0, -16.0],
                 "radius": 12.0,
                 "shape": "#812746a9"
@@ -539,7 +540,7 @@
               "fields": {
                 "body_type": "Dynamic",
                 "friction": 0.4,
-                "gravity_scale": 30.0,
+                "gravity_scale": 1.0,
                 "offset": [0.0, -16.0],
                 "radius": 12.0,
                 "shape": "#812746a9"
