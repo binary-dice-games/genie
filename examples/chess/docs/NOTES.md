@@ -360,7 +360,7 @@ to work around them came after step 15.
 
 ### Waiting for the user's decision
 
-See the gaps 17 to 20 in the [notes of Billiards](../../billiards/docs/NOTES.md#engine-gaps), found
+See the gaps 18 to 20 in the [notes of Billiards](../../billiards/docs/NOTES.md#engine-gaps), found
 while preparing both games for phones.
 
 ### Changed in the engine without asking first

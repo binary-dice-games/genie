@@ -326,11 +326,16 @@ says what was added.
 | 15 | The end of *Hover* when a button is hidden | It kept the state, and its script heard nothing | Step 8, the hand cursor | Approved, done: it goes back to `Normal`, with the event |
 | 16 | Starting music | Opening the file counted for the script's 20 ms. On a busy computer the script was stopped, and all sounds with it | Step 9. 4 ms normally | Approved, done for `play_music()` and `crossfade_to()` |
 
-Found while preparing the phone version, **waiting for the user's decision**:
+Found while preparing the phone version, and **fixed** in the engine:
+
+| # | The game needs | What the engine did | Now |
+|---|---|---|---|
+| 17 | The whole picture in a phone's browser | The page was `100vh` high, which on phones counts the browser's address bar too: the bottom of the game was cut off | `100dvh`, the visible height, in `app/wasm/shell.html` |
+
+Found then too, **waiting for the user's decision**:
 
 | # | The game needs | What the engine does | How it was found |
 |---|---|---|---|
-| 17 | The whole picture in a phone's browser | The page is `100vh` high, which on phones counts the browser's address bar too: the bottom of the game is cut off | A screenshot from a phone; `app/wasm/shell.html`. `100dvh` is the visible height |
 | 18 | A sharp picture on a phone | The game view is drawn in the page's units and enlarged, not in the pixels of the screen (2 to 3 times as many) | The same screenshot; `resolve_viewport_size()` in `src/imgui/genie_ui_renderer.cpp`, from reading the code |
 | 19 | A button that looks normal after a tap | It keeps its *Hover* look, because the pointer stays where the finger was | `route_ui_input()` in `src/imgui/viewport_input.cpp`, on touch screens |
 | 20 | `canvas.match = 1.0` in a script | A syntax error: `match` is a keyword. `setattr()` works | `phone.py` |
