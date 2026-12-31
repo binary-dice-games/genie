@@ -38,6 +38,10 @@ The game is played with the cursor alone. The keyboard is only for typing text.
 The cursor is the game's own: an arrow, a hand over buttons and over a piece
 that can move, and a running hourglass while the computer thinks.
 
+**On a phone** a tap is the click, and there is no cursor. The board has nearly the whole height
+of the screen, with the bar's buttons beside it, and buttons and windows are larger. In a browser
+the menu has no Host Game and Join Game: a web page cannot open those connections.
+
 ## 4. Mechanics
 
 ### Rules

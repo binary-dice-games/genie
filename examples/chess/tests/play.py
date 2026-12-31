@@ -1,7 +1,7 @@
 """Plays the game like a person: real clicks in real windows, sent through the
 MCP server (docs/mcp.md, `send_input`), and reads the texts on the screen.
 
-    python3 play.py <genie app> <project folder> <local|draw|computer|network|settings> [renderer]
+    python3 play.py <genie app> <project folder> <local|draw|computer|network|settings|touch> [renderer]
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this
 computer cannot open the renderer. With GENIE_CHESS_SHOTS set to a folder the
@@ -49,7 +49,7 @@ def free_port():
 class Game:
     """One running game."""
 
-    def __init__(self, name, app, project, renderer, folder=None):
+    def __init__(self, name, app, project, renderer, folder=None, flags=()):
         self.name = name
         self.port = free_port()
         # The player's own folder: neither yours nor the other game's.
@@ -65,7 +65,7 @@ class Game:
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         self.process = subprocess.Popen(
             [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
-             '--mcp_port=%d' % self.port], cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
+             '--mcp_port=%d' % self.port] + list(flags), cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.until(lambda: self.text('GameTitle') == 'CHESS', 'the menu', 60)
         time.sleep(0.5)
 
@@ -313,20 +313,35 @@ def settings(start):
     again.picture('board')
 
 
+def touch(start):
+    """In a phone's browser: no network game, large buttons, a larger board."""
+    game = start('touch', flags=['--platform=browser,mobile'])
+    game.picture('menu')
+    game.send({'type': 'click', 'x': 640, 'y': 360})        # Local Game: the second of five, not of seven
+    game.says('Status', 'White to move')
+    for square in ('e2', 'e4'):
+        column, row = 'abcdefgh'.index(square[0]), 8 - int(square[1])
+        game.send({'type': 'click', 'x': 640 + 76.8 * (column - 3.5), 'y': 374 + 76.8 * (row - 3.5)})
+    game.says('Status', 'Black to move')
+    game.send({'type': 'click', 'x': 120, 'y': 44})
+    game.opened('GameMenu')
+    game.picture('game-menu')
+
+
 def main():
     app, project, name = sys.argv[1:4]
     renderer = sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl'
     games = []
 
-    def start(title, folder=None):
+    def start(title, folder=None, flags=()):
         # In the list before it runs, so that a failed start is closed too.
         game = Game.__new__(Game)
         games.append(game)
-        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer, folder)
+        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer, folder, flags)
         return game
 
     try:
-        {'local': local, 'draw': draw, 'computer': computer, 'network': network, 'settings': settings}[name](start)
+        {'local': local, 'draw': draw, 'computer': computer, 'network': network, 'settings': settings, 'touch': touch}[name](start)
         for game in games:
             game.check_log()
         print('ok')

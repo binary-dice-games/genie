@@ -376,7 +376,7 @@ endif()
 
 # The chess example played with real clicks through the MCP server's
 # `send_input`: a checkmate, a stalemate, a game against the
-# computer, settings that survive a restart, and a network game of two apps.
+# computer, settings that survive a restart, a phone, and a network game of two apps.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   # Baked once, before the games run side by side with --rebake=false.
   add_custom_target(genie_chess_assets ALL
@@ -385,7 +385,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/chess/resources
       VERBATIM)
   add_dependencies(genie_chess_assets genie_asset_processor)
-  set(chess_games local draw computer settings)
+  set(chess_games local draw computer settings touch)
   if(GENIE_ENABLE_NET)
     list(APPEND chess_games network)
   endif()
@@ -403,7 +403,7 @@ target_compile_definitions(test_example_billiards PRIVATE
     GENIE_BILLIARDS_PROJECT_DIR="${CMAKE_SOURCE_DIR}/examples/billiards")
 
 # The billiards example played with real clicks: a match, the 8 won and lost,
-# fouls, settings that survive a restart; and its physics: the preview against
+# fouls, settings that survive a restart, a phone; and its physics: the preview against
 # the shot, and full breaks.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   # Baked once, before the tests start games with --rebake=false.
@@ -413,7 +413,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/billiards/resources
       VERBATIM)
   add_dependencies(genie_billiards_assets genie_asset_processor)
-  foreach(game match win lose fouls settings preview breaks)
+  foreach(game match win lose fouls settings touch preview breaks)
     add_test(NAME example_billiards_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/billiards/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/billiards ${game})

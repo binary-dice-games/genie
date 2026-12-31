@@ -273,6 +273,24 @@ A log of how the game was built, in order: the raw material of its tutorial.
   - Particles in the interface are not scaled with the canvas: their size and speed count in
     units of the layer. The first confetti was as large as the trophy.
 
+## Playing on a phone
+
+- **Goal:** the whole game with one finger, on a small and wide screen.
+- **Did:** `"platforms"` in `genie.project`: `mobile` fills the screen, `touch` has no cursor.
+  `touch.py` on *Cloth*, `power.py` and a *UI Slider* on *Strength*, `tools.py` on *Match*,
+  `phone.py` on both *Canvas* objects. `angle.py` moved from the dot to the arc under it, which
+  is what a player presses.
+- **In the editor:** select *Strength*, **Add Component**, *UI Slider*; *Direction* BottomToTop,
+  *Transition* None, *Interactable* off: the script turns it on for a touch screen. Start the game
+  with `--platform=android`; the mouse is then the finger.
+- **Check:** `tests/play.py ... touch`, and by hand on a real phone (open).
+- **Learned:**
+  - The old way was to aim by moving the mouse and to pull with the button held. A finger can
+    do only one of them, so the pull needed a control of its own.
+  - Aiming at the place under the finger hides the target. Turning the cue by the way of the
+    finger lets it stay clear of it.
+  - A quick tap is over before its click arrives: `action_pressed('Shoot')` is already false.
+
 ## Before the real art: does it hold together?
 
 - **Did:** the tests with real clicks on both renderers; `--build` and a start of the built
@@ -307,6 +325,15 @@ says what was added.
 | 14 | Setting up an object just created: `genie.send()` after `instantiate()` | The message was lost without a warning: the object's scripts are created in the next frame | Step 8 | Approved, done: the message waits until the scripts have started |
 | 15 | The end of *Hover* when a button is hidden | It kept the state, and its script heard nothing | Step 8, the hand cursor | Approved, done: it goes back to `Normal`, with the event |
 | 16 | Starting music | Opening the file counted for the script's 20 ms. On a busy computer the script was stopped, and all sounds with it | Step 9. 4 ms normally | Approved, done for `play_music()` and `crossfade_to()` |
+
+Found while preparing the phone version, **waiting for the user's decision**:
+
+| # | The game needs | What the engine does | How it was found |
+|---|---|---|---|
+| 17 | The whole picture in a phone's browser | The page is `100vh` high, which on phones counts the browser's address bar too: the bottom of the game is cut off | A screenshot from a phone; `app/wasm/shell.html`. `100dvh` is the visible height |
+| 18 | A sharp picture on a phone | The game view is drawn in the page's units and enlarged, not in the pixels of the screen (2 to 3 times as many) | The same screenshot; `resolve_viewport_size()` in `src/imgui/genie_ui_renderer.cpp`, from reading the code |
+| 19 | A button that looks normal after a tap | It keeps its *Hover* look, because the pointer stays where the finger was | `route_ui_input()` in `src/imgui/viewport_input.cpp`, on touch screens |
+| 20 | `canvas.match = 1.0` in a script | A syntax error: `match` is a keyword. `setattr()` works | `phone.py` |
 
 ## Ideas for the tutorial
 

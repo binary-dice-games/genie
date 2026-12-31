@@ -331,6 +331,22 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Learned:** a picture that imitates what the engine can do looks wrong next to
   the real thing. The perspective of the camera costs one field.
 
+## Step 19: a phone
+
+- **Goal:** the game in a phone's browser. Clicks were already taps; the buttons were too
+  small for a finger, the menu had two entries that cannot work there, and the CRT effect showed large rings.
+- **Did:** `"platforms"` in `genie.project`: `mobile` fills the screen, `touch` has no cursor.
+  `phone.py` on both *Canvas* objects moves and enlarges the buttons; `view_control.py` has a
+  second set of camera sizes; `main_menu.py` hides *Host Game* and *Join Game* in a browser.
+- **The rings (moire):** 360 scanlines on a picture about 390 pixels high, bent by the glass, beat
+  with the pixels. In `postfx/crt_main.post.glsl` lines and mask now repeat after a whole number
+  of pixels of the output (`pp_output_size`) and stay straight, and below 720 pixels of height
+  they fade into their average, so the brightness stays.
+- **In the editor:** start the game with `--platform=browser,mobile`; the mouse is then the finger.
+- **Check:** `tests/play.py ... touch`; pictures of the effect at 874 x 393, 1280 x 720 and
+  1920 x 1080. On a real phone: open.
+- **Learned:** a pattern finer than two pixels cannot be drawn, only its average can.
+
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
@@ -344,7 +360,8 @@ to work around them came after step 15.
 
 ### Waiting for the user's decision
 
-Nothing at the moment.
+See the gaps 17 to 20 in the [notes of Billiards](../../billiards/docs/NOTES.md#engine-gaps), found
+while preparing both games for phones.
 
 ### Changed in the engine without asking first
 

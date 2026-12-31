@@ -12,6 +12,9 @@ CHOICES = {'LevelEasy': ('chess.level', 'Easy'), 'LevelNormal': ('chess.level', 
 class MainMenu(Behaviour):
     def on_start(self):
         self.connecting = False
+        if genie.platform.os == 'browser':      # which cannot open the connection
+            genie.scene.find('HostGame').visible = False
+            genie.scene.find('JoinGame').visible = False
         self.subscribe('clicked_SinglePlayer', lambda e: self.open('SinglePanel'))
         for name in CHOICES:
             self.subscribe('clicked_' + name, self.on_choice)

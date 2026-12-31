@@ -18,10 +18,12 @@ class Spot(BallSkin):
         self.subscribe('table_shoot', self.on_button)
         self.subscribe('table_cancel', self.on_cancel)
 
+    def on_click(self, event):
+        self.held = genie.input.action_pressed('Shoot') and table.state == 'aiming' and genie.time.scale > 0
+
     def on_button(self, event):
-        p = pointer.place()
-        self.held = event['params']['pressed'] and table.state == 'aiming' and genie.time.scale > 0 \
-            and p is not None and table.tool_at(p) == 'spot'
+        if not event['params']['pressed']:
+            self.held = False
 
     def on_cancel(self, event):
         p = pointer.place()
@@ -35,7 +37,7 @@ class Spot(BallSkin):
             away = math.sqrt(x * x + y * y)
             keep = min(1.0, FARTHEST / away) if away else 1.0
             table.side, table.up = x * keep, y * keep
-            if away < 0.06:
+            if away < (0.12 if genie.platform.touch else 0.06):
                 table.side = table.up = 0.0
 
     def on_late_tick(self, dt):

@@ -159,6 +159,18 @@
                             "script": "scripts/billiards/cloth_color.py"
                           }
                         }
+                      },
+                      "1": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/billiards/touch.py"
+                          }
+                        }
                       }
                     }
                   }
@@ -1299,6 +1311,18 @@
                               "$list": []
                             },
                             "script": "scripts/billiards/pointer.py"
+                          }
+                        }
+                      },
+                      "4": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/billiards/tools.py"
                           }
                         }
                       }
@@ -3527,6 +3551,29 @@
               }
             },
             {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/billiards/angle.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
               "class": "SpriteComponent",
               "fields": {
                 "emissive": 1.0,
@@ -3559,29 +3606,6 @@
               "class": "PoseComponent",
               "fields": {
                 "position": [89.7, 14.0, 0.0]
-              }
-            },
-            {
-              "class": "ScriptComponent",
-              "fields": {
-                "slots": {
-                  "$obj": {
-                    "fields": {
-                      "0": {
-                        "$obj": {
-                          "fields": {
-                            "class_name": "",
-                            "enabled": true,
-                            "params": {
-                              "$list": []
-                            },
-                            "script": "scripts/billiards/angle.py"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
               }
             },
             {
@@ -4135,6 +4159,18 @@
                                 "script": "scripts/billiards/strength.py"
                               }
                             }
+                          },
+                          "1": {
+                            "$obj": {
+                              "fields": {
+                                "class_name": "",
+                                "enabled": true,
+                                "params": {
+                                  "$list": []
+                                },
+                                "script": "scripts/billiards/power.py"
+                              }
+                            }
                           }
                         }
                       }
@@ -4159,6 +4195,14 @@
                     "anchor_min": [0.0, 0.0],
                     "offset_max": [54.0, 591.0],
                     "offset_min": [26.0, 231.0]
+                  }
+                },
+                {
+                  "class": "UiSliderComponent",
+                  "fields": {
+                    "direction": "BottomToTop",
+                    "interactable": false,
+                    "transition": "None"
                   }
                 }
               ],
@@ -7969,6 +8013,29 @@
               "class": "PoseComponent",
               "fields": {
                 "scale": [0.39685723, 0.39685723]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/billiards/phone.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {

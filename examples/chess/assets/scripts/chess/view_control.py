@@ -15,6 +15,13 @@ FRAMING = {
     ('Isometric', '2d'): (180.0, 10.0),
     ('Isometric', '3d'): (180.0, 6.0),
 }
+# On a phone the bar's buttons are beside the board (phone.py), which gets the room.
+PHONE = {
+    ('Top', '2d'): (150.0, 6.0),
+    ('Top', '3d'): (178.0, -4.0),
+    ('Isometric', '2d'): (172.0, 6.0),
+    ('Isometric', '3d'): (172.0, 4.0),
+}
 BUTTONS = {'ViewTop': ('chess.view', 'Top'), 'ViewIso': ('chess.view', 'Isometric'),
            'Depth2D': ('chess.depth', '2d'), 'Depth3D': ('chess.depth', '3d')}
 
@@ -60,7 +67,7 @@ class ViewControl(Behaviour):
         depth = genie.settings.get('chess.depth', '2d')
         if (view, depth) != self.shown:
             self.shown = (view, depth)
-            size, down = FRAMING[self.shown]
+            size, down = (PHONE if genie.platform.mobile else FRAMING)[self.shown]
             self.camera.view_pitch = view
             self.camera.orthographic_size = size
             # Down the screen depends on where the camera looks.
