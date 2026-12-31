@@ -43,6 +43,10 @@ void write_value(std::string& out, const json& value, int indent) {
     return;
   }
   const bool object = value.is_object();
+  if (object && value.size() == 1 && value.begin().key() == "$ints" && value.begin()->is_string()) {
+    out += "{\"$ints\": " + value.begin()->dump() + '}'; // a tilemap has hundreds
+    return;
+  }
   out += object ? '{' : '[';
   bool first = true;
   for (const auto& entry : value.items()) {

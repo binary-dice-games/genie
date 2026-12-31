@@ -555,8 +555,8 @@ writers of `resources/`. `tmx_import.py` turns a Tiled map into atlas images, a
 terrain groups with tile corners, and each tileset image becomes one stamp
 group, which stands for Tiled's selecting from
 the tileset (spec/30 section 6.2). It writes the tilemap `"chunks"`
-field as a `$bison` value, encoded per bison's `FORMAT.md`, so it needs no
-built engine. With `--view side` a layer's tiles become blocks standing in one
+field in the prefab format's own form (a `$list` of `$ints` runs), so it needs
+no built engine. With `--view side` a layer's tiles become blocks standing in one
 depth row, several cells deep. Which tiles their tops and sides show is said by
 properties of the front tile, not by options, so that one tileset serves every
 map and stays editable in Tiled. Maps imported together share one tileset, with

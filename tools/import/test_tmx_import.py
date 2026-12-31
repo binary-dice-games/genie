@@ -35,39 +35,30 @@ TSX_BODY = """<image source="sheet_color.png" width="9" height="9"/>
 TSX_ATTRS = 'name="my_sheet" tilewidth="4" tileheight="4" spacing="1" tilecount="4" columns="2"'
 
 
+def chunk_values(prefab_child):
+    """The int arrays of a TilemapComponent's "chunks"."""
+    for chunk in prefab_child["components"][1]["fields"]["chunks"]["$list"]:
+        runs = (run.partition("*") for run in chunk["$ints"].split(" "))
+        yield [int(value) for value, _, count in runs for _ in range(int(count or 1))]
+
+
 def face_ids(prefab_child):
-    """Decodes a TilemapComponent's "chunks" to {(face, level): {(x, y): id}}."""
-    data = base64.b64decode(prefab_child["components"][1]["fields"]["chunks"]["$bison"])
-    count, pos, faces = data[2], 3, {}
-    for _ in range(count):
-        size = {b"\x82\x02": 258, b"\x84\x02": 260}[data[pos + 5:pos + 7]]
-        values = struct.unpack_from(f">{size}i", data, pos + 7)
-        pos += 7 + size * 4
-        key = values[2:4] if size == 260 else (0, 0)
+    """A TilemapComponent's "chunks" as {(face, level): {(x, y): id}}."""
+    faces = {}
+    for values in chunk_values(prefab_child):
+        assert len(values) in (258, 260)
+        key = tuple(values[2:4]) if len(values) == 260 else (0, 0)
         for i, tile in enumerate(values[-256:]):
             if tile:
                 faces.setdefault(key, {})[(values[0] * 16 + i % 16, values[1] * 16 + i // 16)] = tile
-    assert pos == len(data)
     return faces
 
 
 def chunk_ids(prefab_child):
-    """Decodes a TilemapComponent's "chunks" back to {(x, y): id}."""
-    fields = prefab_child["components"][1]["fields"]
-    data = base64.b64decode(fields["chunks"]["$bison"])
-    assert data[:2] == b"\x06\x01"
-    count, pos, cells = data[2], 3, {}
-    for _ in range(count):
-        _, tag = struct.unpack_from(">IB", data, pos)
-        pos += 5
-        assert tag == 9 and data[pos:pos + 2] == b"\x82\x02"  # varint 258
-        values = struct.unpack_from(">258i", data, pos + 2)
-        pos += 2 + 258 * 4
-        for i, tile in enumerate(values[2:]):
-            if tile:
-                cells[(values[0] * 16 + i % 16, values[1] * 16 + i // 16)] = tile
-    assert pos == len(data)
-    return cells
+    """A floor map's "chunks" as {(x, y): id}."""
+    faces = face_ids(prefab_child)
+    assert set(faces) <= {(0, 0)}
+    return faces.get((0, 0), {})
 
 
 class ImportTest(unittest.TestCase):

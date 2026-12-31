@@ -26,6 +26,14 @@ namespace bdg::genie::baked {
 ///        sources say 0.93 instead of 0.9300000071525574.
 double short_double(float f);
 
+/// @brief @p values as the text of a `{"$ints": text}` value: its numbers with
+///        spaces between, `7*3` for 7 7 7. A tilemap's chunks are mostly runs.
+std::string int_runs_text(const std::vector<int32_t>& values);
+
+/// @brief Inverse of int_runs_text().
+/// @throws std::runtime_error on anything else, or more than 16 million numbers.
+std::vector<int32_t> int_runs_from_text(const std::string& text);
+
 /// @brief Version of the baked `.prefab` format.
 inline constexpr uint32_t kPrefabBakedVersion = 1;
 
@@ -37,7 +45,8 @@ inline constexpr int kPrefabDocumentVersion = 1;
  *        `"genie_prefab"` version, a `"root"` object node, and in every node
  *        a string `"class"`/`"key"`, an object `"fields"` of supported
  *        values (bool, 32-bit int, float, string, number array,
- *        `{"$key": name}`, `{"$bison": base64}`), and arrays of component
+ *        `{"$key": name}`, `{"$ints": numbers or int_runs_text()}`,
+ *        `{"$bison": base64}`), and arrays of component
  *        and child nodes.
  * @throws std::runtime_error naming the first problem and where it is.
  */

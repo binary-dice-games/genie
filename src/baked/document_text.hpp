@@ -18,7 +18,8 @@ inline constexpr std::size_t kNumbersPerLine = 16;
 
 /**
  * @brief @p doc as source text: like `dump(2)` with a trailing newline, but
- *        an array of numbers takes one line, or one per `kNumbersPerLine`.
+ *        an array of numbers takes one line, or one per `kNumbersPerLine`,
+ *        and so does `{"$ints": text}`, a tilemap's chunk.
  *
  * Deterministic, so diffs show only what changed.
  */

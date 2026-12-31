@@ -26,6 +26,7 @@ of a side-scroller. Needs Pillow.
 import argparse
 import base64
 import gzip
+import itertools
 import json
 import math
 import os
@@ -525,18 +526,14 @@ class Builder:
 
 # ── Prefab ───────────────────────────────────────────────────────────────────
 
-def varint(value):
-    out = bytearray()
-    while True:
-        byte, value = value & 0x7F, value >> 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
+def int_runs(values):
+    """`values` as genie's ``$ints`` text: ``7*3`` stands for 7 7 7."""
+    runs = ((value, len(list(run))) for value, run in itertools.groupby(values))
+    return " ".join(f"{value}*{count}" if count > 1 else str(value) for value, count in runs)
 
 
 def encode_chunks(faces):
-    """The TilemapComponent ``"chunks"`` field in bison's binary field format
-    (bison FORMAT.md): an object whose index keys hold int arrays
+    """The TilemapComponent ``"chunks"`` field: a list of int arrays
     ``[cx, cy, 256 ids row-major]``, or ``[cx, cy, face, level, 256 ids]`` for
     another face or level than the floor.
     @param faces  ``{(face, level): {(x, y): id}}``."""
@@ -548,13 +545,8 @@ def encode_chunks(faces):
             key = (x // CHUNK, y // CHUNK, face, level)
             values = chunks.setdefault(key, [0] * (CHUNK * CHUNK))
             values[(y % CHUNK) * CHUNK + x % CHUNK] = tile
-    out = bytearray([6, 1])  # tag: object, present
-    out += varint(len(chunks))
-    for index, key in enumerate(sorted(chunks)):
-        values = list(key if any(key[2:]) else key[:2]) + chunks[key]
-        out += struct.pack(">IB", index, 9) + varint(len(values))  # tag 9: int32 array
-        out += struct.pack(f">{len(values)}i", *values)
-    return {"$bison": base64.b64encode(bytes(out)).decode("ascii")}
+    return {"$list": [{"$ints": int_runs(list(key if any(key[2:]) else key[:2]) + chunks[key])}
+                      for key in sorted(chunks)]}
 
 
 def whole_property(layer, name, default):
