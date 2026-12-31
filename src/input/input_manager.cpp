@@ -283,7 +283,7 @@ struct input_manager::impl {
   bool touch_controls_visible = true;
 
   /// The overlay takes its fingers out of @p touches, and the mouse button
-  /// SDL presses for one of them.
+  /// SDL presses for one of them; the next finger is then the mouse.
   void take_overlay_touches(std::vector<touch_point>& touches) {
     if (!overlay)
       return;
@@ -292,6 +292,11 @@ struct input_manager::impl {
       last_device = input_device::touch;
     if (overlay->owns_pointer())
       digital[key_t{"mouse_left"}] = false;
+    if (const auto& finger = overlay->pointer()) { // another one is the mouse
+      digital[key_t{"mouse_left"}] = finger->down;
+      analog[key_t{"mouse_x"}] = finger->at.x;
+      analog[key_t{"mouse_y"}] = finger->at.y;
+    }
   }
 
   /// Adds what the on-screen controls hold to what the bindings resolved to.

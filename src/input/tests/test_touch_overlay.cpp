@@ -115,6 +115,48 @@ TEST(TouchOverlayTest, OwnsTheMouseUntilTheFrameItsFingerLifted) {
   frame(*overlay, {at(2, 500, 100), at(3, 900, 400)});
   EXPECT_TRUE(overlay->any_held());
   EXPECT_FALSE(overlay->owns_pointer());
+  EXPECT_FALSE(overlay->pointer());
+}
+
+TEST(TouchOverlayTest, TheNextFingerIsTheMouseWhileTheFirstHoldsAControl) {
+  auto overlay = make_overlay();
+  frame(*overlay, {at(1, 150, 350)});
+  EXPECT_FALSE(overlay->pointer());
+  frame(*overlay, {at(1, 150, 350), at(2, 900, 400)}); // on a control: no mouse either
+  EXPECT_FALSE(overlay->pointer());
+  EXPECT_EQ(frame(*overlay, {at(1, 150, 350), at(3, 500, 100)}).size(), 1u); // still a touch for the bindings
+  ASSERT_TRUE(overlay->pointer());
+  EXPECT_TRUE(overlay->pointer()->pressed);
+  EXPECT_NEAR(overlay->pointer()->at.x, 500.0f, 1e-3f);
+
+  frame(*overlay, {at(3, 520, 100)}); // it stays the mouse when the first one lifts
+  ASSERT_TRUE(overlay->pointer());
+  EXPECT_FALSE(overlay->pointer()->pressed);
+  EXPECT_TRUE(overlay->pointer()->down);
+  EXPECT_NEAR(overlay->pointer()->at.x, 520.0f, 1e-3f);
+  frame(*overlay, {at(3, 520, 100), at(4, 600, 100)}); // the system's mouse now, but there is one already
+  EXPECT_TRUE(overlay->owns_pointer());
+  EXPECT_NEAR(overlay->pointer()->at.x, 520.0f, 1e-3f);
+
+  frame(*overlay, {at(4, 600, 100)});
+  ASSERT_TRUE(overlay->pointer());
+  EXPECT_FALSE(overlay->pointer()->down); // told for one frame, where it lifted
+  EXPECT_NEAR(overlay->pointer()->at.x, 520.0f, 1e-3f);
+  frame(*overlay, {at(4, 600, 100)});
+  EXPECT_FALSE(overlay->pointer());
+  EXPECT_TRUE(overlay->owns_pointer()); // a finger at rest does not become a click
+  frame(*overlay, {});
+  frame(*overlay, {});
+  EXPECT_FALSE(overlay->owns_pointer());
+}
+
+TEST(TouchOverlayTest, AFingerWhoseControlGoesAwayIsNoClick) {
+  auto overlay = make_overlay();
+  frame(*overlay, {at(1, 900, 400)});
+  std::vector<genie::touch_point> touches{at(1, 900, 400)};
+  overlay->update(touches); // not drawn in between: a panel opened
+  EXPECT_FALSE(overlay->any_held());
+  EXPECT_TRUE(overlay->owns_pointer());
 }
 
 TEST(TouchOverlayTest, AFrameWithoutTheViewReleasesEverything) {
@@ -229,6 +271,7 @@ TEST(TouchOverlayTest, InjectedFingersAreFingers) {
   auto input = genie::input_manager::instantiate(genie::event_manager::instantiate(), std::filesystem::temp_directory_path());
   for (auto& map : genie::parse_action_maps_json(R"({"action_maps": [{"name": "Player", "actions": [
         {"name": "Jump", "kind": "button", "bindings": [{"device": "keyboard", "control": "space"}]},
+        {"name": "Click", "kind": "button", "bindings": [{"device": "mouse", "control": "mouse_left"}]},
         {"name": "Fire", "kind": "button", "bindings": [{"device": "touch", "control": "touch0_down"}]}]}]})"))
     input->add_action_map(map);
   input->enable_action_map("Player");
@@ -250,8 +293,10 @@ TEST(TouchOverlayTest, InjectedFingersAreFingers) {
   };
   finger(0, true, 0.9f, 0.8f);
   EXPECT_TRUE(input->action_pressed("Jump"));
+  EXPECT_FALSE(input->action_pressed("Click"));
   finger(3, true, 0.5f, 0.2f);
   EXPECT_TRUE(input->action_pressed("Fire"));
+  EXPECT_TRUE(input->action_pressed("Click"));
   EXPECT_TRUE(injector->busy());
   finger(0, false);
   EXPECT_FALSE(input->action_pressed("Jump"));

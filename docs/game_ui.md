@@ -132,9 +132,9 @@ drive [input actions](../spec/12_input/DESIGN.md), so the game's scripts stay as
   control in it and not on the group. It also hides while a panel is open in front of it,
   and after `genie.input.show_touch_controls(False)`.
 - The canvas keeps them out of notches (*Respect Safe Area*).
-- The system makes only the first finger the pointer. While that one holds a control,
-  another cannot press a `UiButtonComponent`: use a touch button for what is needed in
-  the middle of the action, such as the pause.
+- While the first finger holds a control, the next one beside them is the pointer: it
+  presses ordinary widgets, such as a pause button, and clicks in the world. There is one
+  pointer at a time.
 
 A game that needs no look of its own can have plain controls from its settings alone:
 [platforms.md](platforms.md#touch-controls).

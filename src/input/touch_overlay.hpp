@@ -68,6 +68,13 @@ struct touch_action {
   float y = 0.0f; ///< Axis2D y; down is positive, as on gamepads.
 };
 
+/// @brief A finger that acts as the mouse in place of one on a control.
+struct touch_pointer {
+  vec2 at{0.0f, 0.0f};  ///< In window pixels.
+  bool down = true;     ///< False in the one frame after it lifted.
+  bool pressed = false; ///< It went down this frame.
+};
+
 /// @brief Where the game is in the window, in window pixels.
 struct touch_view {
   vec2 window{0.0f, 0.0f}; ///< The window's size.
@@ -125,9 +132,13 @@ class touch_overlay {
   ///        nothing when none is held.
   std::optional<touch_action> action(const std::string& map, const std::string& name) const;
 
-  /// @brief Is the finger that also acts as the mouse on a control (or did it
-  ///        just leave one)? The mouse is then not the game's.
+  /// @brief Is the finger that the system turns into the mouse one that took a
+  ///        control, until and including the frame it lifts? The mouse is then
+  ///        not the game's; pointer() may be.
   bool owns_pointer() const { return owns_pointer_; }
+  /// @brief The finger to use as the mouse instead: the first one beside the
+  ///        controls to go down while owns_pointer(), until it lifts.
+  const std::optional<touch_pointer>& pointer() const { return stand_in_; }
   bool any_held() const;
 
   /// @brief A control's place in window pixels, for drawing.
@@ -150,6 +161,7 @@ class touch_overlay {
     touch_hold state;
   };
   bool taken(uint64_t finger) const;
+  void update_pointer(const std::vector<touch_point>& touches);
   void update_targets(const std::vector<touch_point>& touches, bool active);
   const touch_target* target_at(vec2 point) const;
   void follow(const touch_target& target, vec2 point, touch_hold& hold) const;
@@ -167,7 +179,10 @@ class touch_overlay {
   bool targets_on_screen_ = false;     ///< set_targets() since the last update().
   std::vector<uint64_t> known_;        ///< The fingers of the last update().
   std::optional<uint64_t> pointer_;    ///< The finger SDL turns into the mouse.
+  bool pointer_muted_ = false;         ///< The mouse is not the game's until `pointer_` lifts.
   bool owns_pointer_ = false;
+  uint64_t stand_in_finger_ = 0;
+  std::optional<touch_pointer> stand_in_;
 };
 
 } // namespace bdg::genie

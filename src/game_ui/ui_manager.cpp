@@ -1600,6 +1600,10 @@ void ui_manager::sync_values(scene& sc, float dt) {
   }
 }
 
+vec2 ui_manager::view_size() const {
+  return view_ && view_->zoom > 0.0f ? view_->size / view_->zoom : vec2{0.0f, 0.0f};
+}
+
 bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
                                const ui_nav_input& nav, const ui_text_entry& text) {
   view_ = base;
@@ -1997,6 +2001,13 @@ void register_ui_manager() {
           attr<DisplayName>("world_to_screen"), attr<Scriptable>(),
           attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("The Game-view screen position of a ground point: \"x\", \"y\".")});
+  proto->addMethod("view_size"_rkey,
+      method{[point_result](dynamic& self, const dynamic&) -> dynamic {
+               return point_result(static_cast<ui_manager&>(self).view_size());
+             },
+          attr<DisplayName>("view_size"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("How much the Game view shows, in world units at the camera's own depth: \"x\" wide, "
+                            "\"y\" high; zeros before its first frame.")});
   // Directions under a turned camera (spec/53_view_directions).
   proto->addMethod("view_direction"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {

@@ -721,6 +721,15 @@ class _Camera:
         "Isometric"."""
         return str(_genie.manager('ui').view_pitch())
 
+    @property
+    def view_size(self):
+        """How much the Game view shows, (width, height) in world units at the
+        camera's own depth; None before its first frame. With ``video.fit``
+        "expand" it depends on the player's screen: use it to keep the camera
+        inside a level."""
+        r = _genie.manager('ui').view_size()
+        return (r.x, r.y) if r.x > 0 else None
+
     def view_to_world(self, dx, dy):
         """A screen direction as a world direction, so that "up" on a stick
         or key moves up the screen in every view direction. Lengths are

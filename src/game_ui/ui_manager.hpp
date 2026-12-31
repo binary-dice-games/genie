@@ -244,6 +244,9 @@ class ui_manager : public bison::dynamic {
   ///        (camera, zoom, ground perspective) and the pointer in its screen
   ///        units. Empty before the first Game-view frame.
   const std::optional<view_2d>& game_view() const { return view_; }
+  /// @brief What that view shows of the world at the camera's own depth, in
+  ///        units; zero before the first one (`genie.camera.view_size`).
+  vec2 view_size() const;
   /// @brief The pointer in the last Game view's screen units.
   const ui_pointer& game_pointer() const { return pointer_; }
   /// @brief The ground point under screen point @p screen: the exact inverse

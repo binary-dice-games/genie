@@ -1509,6 +1509,28 @@ class Play(Behaviour):
   EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");
 }
 
+// genie.camera.view_size: what the player's screen shows, in world units.
+TEST_F(ScriptManagerTest, TheCameraTellsHowMuchTheViewShows) {
+  write("scripts/look.py", R"(
+import genie
+from genie import Behaviour
+class Look(Behaviour):
+    def on_tick(self, dt):
+        size = genie.camera.view_size
+        self.known = size is not None
+        if size:
+            self.wide, self.high = size
+)");
+  auto look = add_object("Look", 0, 0, {"scripts/look.py"});
+  frames(1);
+  EXPECT_FALSE(var<bool>(*look, "known"));
+  ui_->process_input(*scene_, {{0.0f, 0.0f}, 2.0f, {800.0f, 600.0f}, {10.0f, 20.0f}}, {}, 0.016f);
+  frames(1);
+  ASSERT_TRUE(var<bool>(*look, "known"));
+  EXPECT_FLOAT_EQ(var<float>(*look, "wide"), 400.0f);
+  EXPECT_FLOAT_EQ(var<float>(*look, "high"), 300.0f);
+}
+
 // sprite_points events reach on_sprite_points with the points as vec2s
 // (spec/27_sprite_sorting/DESIGN.md section 3.6).
 TEST_F(ScriptManagerTest, SpritePointsReachOnSpritePoints) {

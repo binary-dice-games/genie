@@ -1278,8 +1278,9 @@ existing field tools.
   Scroll views clone every item; fine for hundreds.
 - **Theme asset** for runtime restyling (3.4).
 - **Rich text** (inline colours, bold, icons other than input prompts).
-- **A second finger on the UI**: while the first one holds a touch control, no
-  other presses an ordinary widget, since only the first is the pointer.
+- **Several pointers**: ordinary widgets have one pointer at a time. While the
+  first finger holds a touch control that is the next finger beside them
+  (`spec/12_input/DESIGN.md`), but two buttons cannot be pressed at once.
 - **Split-screen**: a canvas follows the session's one game camera.
 - **Non-rectangular masks** (3.6).
 - **Plural rules in wish**: if wish adopts plurals, move the rule table

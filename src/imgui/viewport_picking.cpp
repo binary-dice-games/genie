@@ -501,8 +501,9 @@ void publish_pointer_events(deferred_capable_renderer& gpu, const wish::ui_eleme
   auto& mut_gs = const_cast<context&>(gs);
   vec2 world{};
   std::uint32_t hovered = 0;
-  if (ImGui::IsItemHovered() && !ui_consumed) {
-    const vec2 mouse = to_vec(ImGui::GetMousePos());
+  const view_pointer pointer = read_view_pointer(gs);
+  if (pointer.inside && !ui_consumed) {
+    const vec2 mouse = pointer.screen;
     world = base.to_world(mouse);
     // What cull volumes hide is not in the way (spec/67_cull_volumes).
     const cull_volume_set volumes = gather_cull_volumes(sc);
@@ -529,7 +530,7 @@ void publish_pointer_events(deferred_capable_renderer& gpu, const wish::ui_eleme
   }
   if (hovered != 0) {
     for (int32_t button = 0; button < 3; ++button) {
-      if (ImGui::IsMouseClicked(button))
+      if (button == 0 ? pointer.clicked : !pointer.finger && ImGui::IsMouseClicked(button))
         gs.event_manager->send("pointer_click"_key, key_t{hovered}, params(button));
     }
   }

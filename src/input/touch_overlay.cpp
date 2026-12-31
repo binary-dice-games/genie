@@ -203,14 +203,6 @@ void touch_overlay::update(std::vector<touch_point>& touches, bool enabled) {
   };
   const auto pixels = [&](const touch_point& t) { return vec2{t.x * view_.window.x, t.y * view_.window.y}; };
 
-  // The mouse button goes up in the frame its finger lifts: still ours then.
-  const bool owned_pointer = pointer_ && taken(*pointer_);
-  bool pointer_lifted = false;
-  if (pointer_ && find(*pointer_) == touches.end()) {
-    pointer_.reset();
-    pointer_lifted = true;
-  }
-
   for (size_t i = 0; i < held_.size(); ++i) {
     hold& h = held_[i];
     if (!h.finger)
@@ -227,8 +219,6 @@ void touch_overlay::update(std::vector<touch_point>& touches, bool enabled) {
   for (const touch_point& t : touches) {
     if (std::find(known_.begin(), known_.end(), t.id) != known_.end())
       continue; // only a finger that goes down on a control takes it
-    if (!pointer_)
-      pointer_ = t.id; // SDL's rule: the first finger down while none is
     if (!active)
       continue;
     const vec2 point = pixels(t);
@@ -253,12 +243,62 @@ void touch_overlay::update(std::vector<touch_point>& touches, bool enabled) {
   update_targets(touches, enabled && targets_on_screen_);
   targets_on_screen_ = false;
 
+  update_pointer(touches);
   known_.clear();
   for (const touch_point& t : touches)
     known_.push_back(t.id);
-  owns_pointer_ = (pointer_ && taken(*pointer_)) || (owned_pointer && pointer_lifted);
   touches.erase(
       std::remove_if(touches.begin(), touches.end(), [&](const touch_point& t) { return taken(t.id); }), touches.end());
+}
+
+/// Which finger is the mouse, after the controls took theirs.
+void touch_overlay::update_pointer(const std::vector<touch_point>& touches) {
+  const auto find = [&](uint64_t id) {
+    return std::find_if(touches.begin(), touches.end(), [&](const touch_point& t) { return t.id == id; });
+  };
+  const auto fresh = [&](const touch_point& t) {
+    return std::find(known_.begin(), known_.end(), t.id) == known_.end();
+  };
+  const vec2 window = target_window_.x > 0.0f ? target_window_ : view_.window;
+  const auto pixels = [&](const touch_point& t) { return vec2{t.x * window.x, t.y * window.y}; };
+
+  // The mouse button goes up in the frame its finger lifts: still ours then.
+  bool owned = false;
+  if (pointer_ && find(*pointer_) == touches.end()) {
+    owned = pointer_muted_;
+    pointer_.reset();
+    pointer_muted_ = false;
+  }
+
+  const bool lifted = stand_in_ && !stand_in_->down; // told last frame
+  if (lifted)
+    stand_in_.reset();
+  if (stand_in_) {
+    const auto it = find(stand_in_finger_);
+    stand_in_->pressed = false;
+    if (it == touches.end())
+      stand_in_->down = false;
+    else
+      stand_in_->at = pixels(*it);
+  }
+
+  if (!pointer_) // SDL's rule: the first finger down while none is
+    if (const auto it = std::find_if(touches.begin(), touches.end(), fresh); it != touches.end()) {
+      pointer_ = it->id;
+      pointer_muted_ = stand_in_.has_value(); // there is one mouse at a time
+    }
+  // For good: a control that goes away must not turn its finger into a click.
+  if (pointer_ && taken(*pointer_))
+    pointer_muted_ = true;
+  owns_pointer_ = owned || pointer_muted_;
+
+  if (pointer_muted_ && !stand_in_)
+    for (const touch_point& t : touches)
+      if (t.id != *pointer_ && fresh(t) && !taken(t.id)) {
+        stand_in_finger_ = t.id;
+        stand_in_ = touch_pointer{pixels(t), true, true};
+        break;
+      }
 }
 
 std::optional<touch_action> touch_overlay::action(const std::string& map, const std::string& name) const {
