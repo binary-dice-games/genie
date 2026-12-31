@@ -58,6 +58,16 @@ std::optional<std::string> prefab_scene_path(const scene& sc) {
   return std::nullopt;
 }
 
+void adopt_view_settings(const context& gs, scene& sc) {
+  if (!gs.scene_manager || !gs.editor_manager)
+    return;
+  const auto active = gs.scene_manager->find(gs.editor_manager->active_scene());
+  if (!active)
+    return;
+  sc["physics_plane"_key] = active->get_as<key_t>("physics_plane"_key, "Floor"_key);
+  sc["cell_size"_key] = active->cell_size();
+}
+
 key_t open_prefab_scene(context& gs, const std::string& path) {
   require_editing(gs);
   if (!gs.prefab_manager || !gs.scene_manager || !gs.editor_manager)
@@ -77,6 +87,7 @@ key_t open_prefab_scene(context& gs, const std::string& path) {
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
   (*sc)["name"_key] = "Prefab: " + path;
   (*sc)["prefab_path"_key] = path;
+  adopt_view_settings(gs, *sc);
   const key_t back = gs.editor_manager->active_scene();
   (*sc)["return_scene"_key] = back;
   auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);

@@ -433,8 +433,9 @@ them instead:
   exists the tile shows the type icon.
 - `update_session()` calls `thumbnail_generator::pump()` once per frame (also
   in editor edit mode). One job at a time: load the scene (or expand the
-  prefab into a private scratch scene), frame the whole scene (a prefab's
-  drawable bounds, or its camera), render offscreen, and repeat until assets stop loading; PNG
+  prefab into a private scratch scene), frame its whole content
+  (`scene_content_bounds()`; interface elements by their bounds or the
+  camera), render offscreen, and repeat until assets stop loading; PNG
   encoding and the file write run on a worker thread (write then rename).
   Failures are logged once and not retried this session.
 - `render_scene_offscreen()` (`genie_ui_renderer.cpp`) runs the normal
@@ -445,6 +446,12 @@ them instead:
   (GL: `glReadPixels` from the FBO; SDL_GPU: copy pass + fence wait, then a
   fresh command buffer continues the frame). One blocking readback per frame
   at most.
+- A prefab does not say which view it is made for. Its scratch scene takes
+  *Physics Plane* and *Cell Size* from the active scene
+  (`adopt_view_settings()`, also used by prefab edit mode), so a side-view
+  map is seen from the side. An existing sidecar stays until the prefab changes.
+- `sync_changed_image_pivots()` runs on the scratch scene before it is
+  measured: no manager does, and sprites get their size from their image.
 - The scratch scene is registered with `scene_manager` only during each render,
   so no manager ticks it (no scripts, physics, audio); only the
   `animation_manager` is ticked on it so animated spritees pick a frame.

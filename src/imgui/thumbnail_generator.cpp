@@ -9,10 +9,13 @@
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_postfx.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/image_pivot_sync.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/render/png_encode.hpp"
 #include "src/editor/png_tag.hpp"
+#include "src/editor/prefab_mode.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
@@ -96,6 +99,13 @@ bool has_enabled_camera(scene& sc) {
   return found;
 }
 
+/// @brief Whether @p sc has interface elements, laid out in screen axes.
+bool has_ui_rects(scene& sc) {
+  bool found = false;
+  sc.for_each_component<ui_rect_component>("UiRectComponent"_key, [&](layer&, object&, ui_rect_component&) { found = true; });
+  return found;
+}
+
 bool any_visible_pixel(const std::vector<uint8_t>& rgba) {
   for (size_t i = 3; i < rgba.size(); i += 4)
     if (rgba[i] != 0)
@@ -144,10 +154,10 @@ thumbnail_generator::write_result thumbnail_generator::write_outputs(
         encode_png_rgba(small.data(), w, h, w * 4), kAssetPreviewKeyword, std::to_string(kAssetPreviewVersion));
     return {path, write_file_atomically(out.thumbnail, png)};
   }
-  if (!out.preview.empty())
+  if (!out.preview.empty() || out.halve)
     for (int level = 1; level <= scene_preview_max_level(width, height); ++level) {
       small = halve_scene_preview(small, w, h);
-      if (!write_png_atomically(path, scene_preview_level_file(out.preview.string(), level), small, w, h).ok)
+      if (!out.preview.empty() && !write_png_atomically(path, scene_preview_level_file(out.preview.string(), level), small, w, h).ok)
         return {path, false};
     }
   if (!out.thumbnail.empty()) {
@@ -263,6 +273,7 @@ bool thumbnail_generator::start(context& gs, const std::string& path) {
     auto expanded = gs.prefab_manager->expand(path);
     for_each_subtree_object(*expanded.root, [](object& o) { o["id"_key] = rmi::shared::generate_id(); });
     sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+    adopt_view_settings(gs, *sc);
     auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
     register_key_name(hash("Prefab"), "Prefab");
     sc->add_layer(key_t{"Prefab"}, lyr);
@@ -302,6 +313,7 @@ void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba
   } else {
     out.thumbnail = gs.resource_dir / (path + ".thumbnail.png");
     out.asset = asset;
+    out.halve = whole;
   }
   writers_.push_back(
       std::async(std::launch::async, [path, out, width, height, rgba = std::move(rgba)]() -> write_result {
@@ -497,14 +509,18 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   // manager ever ticks it.
   scene& sc = *j.scene_ptr;
   rect bounds{};
+  // Sizes and pivots from the images; asks for those not loaded yet.
+  if (gs.asset_manager)
+    sync_changed_image_pivots(sc, *gs.asset_manager, gs.localization_manager.get());
   const auto preview_file = parse_scene_preview_file(j.path);
   const bool preview = preview_file.has_value();
   const view_heading heading = preview ? preview_file->second : view_heading::north;
-  const world_plane plane = preview ? scene_plane(sc) : world_plane::floor;
-  const auto content = preview ? scene_content_bounds(sc, plane, heading) : std::nullopt;
+  const world_plane plane = scene_plane(sc);
+  const auto content =
+      preview || !has_ui_rects(sc) ? scene_content_bounds(sc, plane, heading) : std::nullopt;
   // A scene with nothing in the world (yet: a sprite can take its size from an
-  // image that is still loading) is framed like a prefab.
-  const bool framed = !preview || (!content && heading == view_heading::north);
+  // image that is still loading) is framed like an interface prefab.
+  const bool framed = !content && heading == view_heading::north;
   const bool bounded = framed ? scene_bounds(sc, bounds) : content.has_value();
   const bool camera = framed && has_enabled_camera(sc);
   if (j.whole != content.has_value()) {
@@ -540,7 +556,8 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
     view.side = plane == world_plane::side;
     view.depth_row = 0.5f * sc.cell_size();
     view.skip_screen_space = true;
-    j.info = scene_preview_info{{center - half, center + half}, plane};
+    if (preview)
+      j.info = scene_preview_info{{center - half, center + half}, plane};
   } else if (bounded) {
     const float extent = std::max({bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, 1e-3f});
     view.center_x = (bounds.min.x + bounds.max.x) * 0.5f;
