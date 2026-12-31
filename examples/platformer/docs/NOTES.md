@@ -132,8 +132,8 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 
 - **Did:** the level buttons show a check mark and the stars; `sound.py` has one table and one function; the triggers of
   flags, spikes and coil stand on their object's foot with an *Offset*.
-- **By hand:** put an instance of `level_button` into the scene, add the marks as children, and *Apply all* in its
-  Inspector. Import the maps again by building; open and save each level.
+- **By hand:** put an instance of `level_button` into the scene, add the marks as children, and *Apply All Overrides* in the
+  Inspector. Build, which imports the maps again; open and save each level.
 - **Check:** `play.py` also presses Escape twice, and looks at the marks of a save. By play in level 2: no more hanging at the
   girder, the elephant turns and stays on its feet, a walker with *Starts Right* does.
 - **Learned:** a level is 0.36 MB instead of 2.4 MB. A map says "256 times nothing" in one word now.
