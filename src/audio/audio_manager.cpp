@@ -218,7 +218,7 @@ struct audio_manager::engine_impl {
   // Set when the engine's device came from the default backend list, i.e.
   // possibly Web Audio in the browser build, created on the browser main
   // thread (see run_on_browser_main_thread()); the destructor tears such an
-  // engine down there too.
+  // engine, but not its sounds, down there too.
   bool created_on_main_thread = false;
   // The bus tree (spec/44_game_ui section 9.5): master -> music, sfx.
   // spatial_group (audio sources on Sfx, video audio) and ui sounds feed
@@ -281,6 +281,9 @@ struct audio_manager::engine_impl {
   float vertical_level_height = 0.0f;
   std::chrono::steady_clock::time_point fading_out_deadline;
 
+  // In the browser, never on its main thread: ma_sound_uninit() waits for the
+  // loader thread, whose file reads are proxied to the main thread. That
+  // cannot serve them while it runs a proxied call itself (deadlock).
   ~engine_impl() {
     for (auto& slot : ui_sounds)
       ma_sound_uninit(&slot->sound);
@@ -305,8 +308,12 @@ struct audio_manager::engine_impl {
       ma_sound_group_uninit(&music_bus);
       ma_sound_group_uninit(&master_bus);
     }
-    if (engine_initialized)
-      ma_engine_uninit(&engine);
+    if (engine_initialized) {
+      if (created_on_main_thread)
+        run_on_browser_main_thread([this] { ma_engine_uninit(&engine); });
+      else
+        ma_engine_uninit(&engine);
+    }
     if (resources_initialized)
       ma_resource_manager_uninit(&resources);
   }
@@ -522,14 +529,7 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   impl_->groups_initialized = true;
 }
 
-audio_manager::~audio_manager() {
-  // An engine whose device may be Web Audio was created on the browser main
-  // thread in the browser build, so tear it down there too (a plain call
-  // elsewhere). A device-less engine never touched Web Audio and is torn
-  // down in place.
-  if (impl_ && impl_->created_on_main_thread)
-    run_on_browser_main_thread([this] { impl_.reset(); });
-}
+audio_manager::~audio_manager() = default;
 
 void audio_manager::memory_usage(std::vector<perf::memory_item>& out) const {
   auto add = [&](const std::string& name, const char* kind, uint64_t bytes) {

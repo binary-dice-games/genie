@@ -26,11 +26,16 @@
     #status { position: fixed; left: 16px; bottom: 16px; padding: 6px 10px;
               background: rgba(0,0,0,.6); border-radius: 4px; }
     #status:empty { display: none; }
+    #ended { position: fixed; inset: 0; display: flex; gap: 16px; align-items: center;
+             justify-content: center; background: #101014; font-size: 18px; }
+    #ended[hidden] { display: none; }
+    #ended a { color: #f4d35e; }
   </style>
 </head>
 <body>
   <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
   <div id="status">Loading…</div>
+  <div id="ended" hidden><span>The game has ended.</span> <a href="">Play again</a></div>
   <script>
     const statusEl = document.getElementById('status');
     // Without COOP/COEP headers, coi-serviceworker.js adds them: register it
@@ -134,6 +139,20 @@
       setStatus: (text) => { if (!reloading) statusEl.textContent = text; },
       monitorRunDependencies: (left) => {
         if (left === 0) statusEl.textContent = '';
+      },
+      // The game quit (app/main.cpp); a code other than 0 left its error in #status.
+      onGameEnded: (code) => {
+        const ended = document.getElementById('ended');
+        ended.querySelector('a').href = location.href;
+        // Set by tools/wasm/build_site.py: the page that lists the site's games.
+        const games = document.querySelector('meta[name="genie-games"]');
+        if (games) {
+          const link = document.createElement('a');
+          link.href = games.content;
+          link.textContent = 'All games';
+          ended.append(link);
+        }
+        if (code === 0) ended.hidden = false;
       },
       onAbort: (what) => { if (!reloading) statusEl.textContent = 'Error: ' + what; },
     };

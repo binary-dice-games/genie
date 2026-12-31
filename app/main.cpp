@@ -457,6 +457,7 @@ bison::rmi::shared::serializer_ptr rpc_serializer() {
 struct browser_app {
   bison::rmi::transport::memory_server_transport transport;
   std::unique_ptr<genie::server> server;
+  genie::deferred_capable_renderer* gpu = nullptr; ///< owned by `server`
   std::thread client_thread;
   std::atomic<bool> client_done{false};
   std::atomic<int> rc{0};
@@ -515,13 +516,22 @@ void browser_frame(void* arg) {
   } catch (const std::exception& e) {
     std::cerr << "[genie] render error: " << e.what() << "\n";
   }
-  if (running && !a->client_done.load())
+  if (running) {
+    if (a->client_done.load())
+      a->gpu->request_close(); // the next run_frame() tears the renderer down
     return;
+  }
   emscripten_cancel_main_loop();
-  a->server->stop();
-  if (a->client_thread.joinable())
-    a->client_thread.join();
-  std::cout << "[genie] exited (" << a->rc.load() << ")" << std::endl;
+  // Not on this thread: the threads that end here run work on the browser
+  // main thread (closing audio, writing saves), so joining them would hang
+  // the page.
+  std::thread([a] {
+    if (a->client_thread.joinable())
+      a->client_thread.join();
+    a->server->stop();
+    std::cout << "[genie] exited (" << a->rc.load() << ")" << std::endl;
+    MAIN_THREAD_EM_ASM({ if (Module['onGameEnded']) Module['onGameEnded']($0); }, a->rc.load());
+  }).detach();
 }
 
 int run_in_browser(prepared p) {
@@ -531,6 +541,7 @@ int run_in_browser(prepared p) {
   auto* a = new browser_app; // lives for the rest of the page
   auto rp = make_renderer(p.options, p.title);
   auto* gpu = rp.gpu;
+  a->gpu = gpu;
   a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer), rpc_serializer());
   a->server->set_project(p.project);
   a->server->set_editor_mode(p.options.mode == app::app_mode::editor);
