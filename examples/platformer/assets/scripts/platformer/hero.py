@@ -1,8 +1,7 @@
 """The hero: runs, jumps, stomps enemies and gets hurt.
 
 Physics moves the body; this script sets its speed. In a side view speeds are (x, -height):
-a jump is a negative y. Only on_tick sets the speed: a speed that is set is read back only after
-the next physics step, so two that set it in one frame would undo each other.
+a jump is a negative y. Only on_tick sets the speed while the hero runs; launch() waits for it.
 """
 import genie
 from genie import Behaviour, Param

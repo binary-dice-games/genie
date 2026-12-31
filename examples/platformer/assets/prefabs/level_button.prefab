@@ -34,7 +34,7 @@
             "fields": {
               "anchor_max": [1.0, 1.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [0.0, -2.0],
+              "offset_max": [0.0, -10.0],
               "offset_min": [0.0, 0.0]
             }
           }
@@ -44,6 +44,158 @@
         },
         "key": "#57c0b111",
         "node": "#0d8d0281"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Shown once the level is done"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-check",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [23.5, -6.5],
+              "offset_min": [6.5, -23.5]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Done",
+          "sibling_order": 1
+        },
+        "key": "#31409405",
+        "node": "#cd4cb614"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [-6.75, 16.25],
+              "offset_min": [-15.25, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star1",
+          "sibling_order": 2
+        },
+        "key": "#105d18d9",
+        "node": "#3d65980a"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [4.25, 16.25],
+              "offset_min": [-4.25, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star2",
+          "sibling_order": 3
+        },
+        "key": "#a8559503",
+        "node": "#e7901acb"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Gold for a star that was found"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-star",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [15.25, 16.25],
+              "offset_min": [6.75, 7.75]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Star3",
+          "sibling_order": 4
+        },
+        "key": "#c3aa42fc",
+        "node": "#ec8ba1df"
       }
     ],
     "class": "Object",

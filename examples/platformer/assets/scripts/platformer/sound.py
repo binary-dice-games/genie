@@ -4,30 +4,24 @@ import genie
 from genie import Behaviour, Param
 
 
+SOUNDS = {
+    'hero_jumped': 'jump', 'hero_landed': 'land', 'hero_hurt': 'hurt', 'game_over': 'over',
+    'enemy_stomped': 'stomp', 'enemy_charges': 'charge', 'tongue_shot': 'charge',
+    'coin_taken': 'coin', 'star_found': 'star', 'checkpoint_reached': 'checkpoint', 'goal_reached': 'goal',
+    'spring_used': 'spring', 'plank_broke': 'box_break', 'box_hit': 'box_hit', 'box_broke': 'box_break',
+    'cannon_fired': 'cannon', 'crusher_slammed': 'slam',
+}
+
+
 class Sound(Behaviour):
     music: str = Param('meadow', options=['menu', 'meadow', 'factory'])
 
     def on_start(self):
         genie.audio.crossfade_to('audio/music/' + self.music + '.ogg', 0.5, 900)
-        self.subscribe('hero_jumped', lambda e: self.play('jump'))
-        self.subscribe('hero_landed', lambda e: self.play('land'))
-        self.subscribe('hero_hurt', lambda e: self.play('hurt'))
-        self.subscribe('enemy_stomped', lambda e: self.play('stomp'))
-        self.subscribe('enemy_charges', lambda e: self.play('charge'))
-        self.subscribe('tongue_shot', lambda e: self.play('charge'))
-        self.subscribe('coin_taken', lambda e: self.play('coin'))
-        self.subscribe('star_found', lambda e: self.play('star'))
-        self.subscribe('checkpoint_reached', lambda e: self.play('checkpoint'))
-        self.subscribe('goal_reached', lambda e: self.play('goal'))
-        self.subscribe('game_over', lambda e: self.play('over'))
-        self.subscribe('spring_used', lambda e: self.play('spring'))
-        self.subscribe('plank_broke', lambda e: self.play('box_break'))
-        self.subscribe('box_hit', lambda e: self.play('box_hit'))
-        self.subscribe('box_broke', lambda e: self.play('box_break'))
-        self.subscribe('cannon_fired', lambda e: self.play('cannon'))
-        self.subscribe('crusher_slammed', lambda e: self.play('slam'))
+        for channel in SOUNDS:
+            self.subscribe(channel, self.on_event)
 
-    def play(self, name):
+    def on_event(self, event):
         source = self.object.get_component('AudioSourceComponent')
-        source.sound_name = 'audio/sfx/' + name + '.wav'
+        source.sound_name = 'audio/sfx/' + SOUNDS[event['channel']] + '.wav'
         source.play()

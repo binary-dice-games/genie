@@ -1,7 +1,7 @@
 {
   "format": 1,
   "importer": "tiled",
-  "version": 2,
+  "version": 3,
   "settings": "628b0a671a4d562a",
   "inputs": [
     {"path":"art/craftpix/2 Locations/Tiles/Tileset.png","hash":"ea6c4f2bd0cc735c"},
@@ -15,9 +15,9 @@
   ],
   "outputs": [
     {"path":"prefabs/factory.meta","document":{"toolchain":"prefab","sources":[{"role":"prefab","path":"factory.prefab"}]}},
-    {"path":"prefabs/factory.prefab","hash":"6ce21b86df1bfbd8"},
+    {"path":"prefabs/factory.prefab","hash":"1c6738dbe370c996"},
     {"path":"prefabs/meadow.meta","document":{"toolchain":"prefab","sources":[{"role":"prefab","path":"meadow.prefab"}]}},
-    {"path":"prefabs/meadow.prefab","hash":"4b3e275d1e67f2fc"},
+    {"path":"prefabs/meadow.prefab","hash":"2555c55a105bd26f"},
     {"path":"textures/levels.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"levels"}],"output_name":"levels","filter":"nearest","padding":2,"slices":[{"image":"kit","tile_size":[16,16]},{"image":"frames","tile_size":[16,16]},{"image":"floors","tile_size":[16,16]}]}},
     {"path":"textures/levels/floors_color.png","hash":"14abb91a6b71b164"},
     {"path":"textures/levels/frames_color.png","hash":"11405b4481e5c07a"},

@@ -1,10 +1,10 @@
 """Plays the game like a person: real keys and clicks in a real window, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the hero is.
 
-    python3 play.py <genie app> <project folder> <levels|hero> [renderer]
+    python3 play.py <genie app> <project folder> <levels|hero|results> [renderer]
 
 levels starts all nine from the menu. hero runs, jumps, collects, stomps and pauses in the
-first one. Exits with 0 when everything went as expected, 1 when not, and 77 when this
+first one. results starts with a save and looks at the marks of the level buttons. Exits with 0 when everything went as expected, 1 when not, and 77 when this
 computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
 """
 import json
@@ -19,6 +19,7 @@ import time
 import urllib.request
 
 SKIP = 77
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # Buttons in the pixels of the 1280 x 720 window.
@@ -48,13 +49,23 @@ class Game:
             self.port = s.getsockname()[1]
         self.folder = tempfile.mkdtemp(prefix='platformer_')     # the saves go here
         self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
+        self.command = [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
+                        '--mcp_port=%d' % self.port]
+        self.open()
+
+    def open(self):
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
-        self.process = subprocess.Popen(
-            [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
-             '--mcp_port=%d' % self.port], cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen(self.command, cwd=self.folder, env=env, stdout=self.log,
+                                        stderr=subprocess.STDOUT)
         self.until(lambda: self.find('MainMenu'), 'the menu', 60)
         time.sleep(0.5)
+
+    def restart(self):
+        """Ends the game and starts it again, with its saves."""
+        self.process.kill()
+        self.process.wait()
+        self.open()
 
     def close(self):
         self.process.kill()
@@ -159,18 +170,42 @@ def hero(game):
     game.send({'type': 'key', 'key': 'd', 'hold_ms': 900})
     check(game.place()[0] > x + 5, 'the hero runs')
     check(int(game.text('CoinCount')) > 0, 'coins are collected: ' + game.text('CoinCount'))
-    game.send({'type': 'key', 'key': 'p', 'hold_ms': 50})
-    time.sleep(0.4)
-    walker = game.place('Walker')
-    time.sleep(0.3)
-    check(walker == game.place('Walker'), 'the pause stops the walker')
+    for key in ('p', 'escape'):
+        game.send({'type': 'key', 'key': key, 'hold_ms': 50})
+        time.sleep(0.4)
+        walker = game.place('Walker')
+        time.sleep(0.3)
+        check(walker == game.place('Walker'), key + ' stops the walker')
+        game.send({'type': 'key', 'key': 'escape', 'hold_ms': 50})
+        time.sleep(0.4)
+        check(walker != game.place('Walker'), 'escape goes on')
+
+
+def results(game):
+    """The marks of the level selection, from a save in which level 1 is done with two stars."""
+    with open(os.path.join(PROJECT, 'genie.project')) as f:
+        name = json.load(f)['name']
+    saves = [os.path.join(d, name, 'saves') for d, folders, _ in os.walk(game.folder) if name in folders]
+    check(len(saves) == 1, 'the game has a folder of its own')
+    os.makedirs(saves[0], exist_ok=True)
+    with open(os.path.join(saves[0], 'storage.json'), 'w') as f:
+        json.dump({'levels': {'1': {'done': True, 'stars': 2, 'coins': 30}}}, f)
+    game.restart()
+    game.click(PLAY)
+    marks = []
+    for number in (1, 2):
+        children = game.call('get_object', object=game.find('Level%d' % number))['children']
+        parts = {c['name']: game.call('get_object', object=c['id'], include_hidden=True) for c in children}
+        gold = [parts['Star%d' % i]['components']['SpriteComponent']['color'][0] == 1 for i in (1, 2, 3)]
+        marks.append((parts['Done']['fields']['visible'], gold.count(True)))
+    check(marks == [(True, 2), (False, 0)], 'the level buttons show what was reached: %s' % marks)
 
 
 def main():
     app, project, name = sys.argv[1:4]
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl')
     try:
-        {'levels': levels, 'hero': hero}[name](game)
+        {'levels': levels, 'hero': hero, 'results': results}[name](game)
         for line in game.output().splitlines():
             if 'script' in line and ('error' in line or 'stopped' in line):
                 raise Failure('the log has: ' + line)

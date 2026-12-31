@@ -126,9 +126,21 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 - **Did:** `tools/make_audio.py` makes 17 sounds and three loops; `sound.py` plays them on the game's events.
 - **Check:** they play without an error in the log. **Nobody has listened to them yet.**
 
+## After the gaps 9 to 19 were closed
+
+![](images/10_level_marks.png)
+
+- **Did:** the level buttons show a check mark and the stars; `sound.py` has one table and one function; the triggers of
+  flags, spikes and coil stand on their object's foot with an *Offset*.
+- **By hand:** put an instance of `level_button` into the scene, add the marks as children, and *Apply all* in its
+  Inspector. Import the maps again by building; open and save each level.
+- **Check:** `play.py` also presses Escape twice, and looks at the marks of a save. By play in level 2: no more hanging at the
+  girder, the elephant turns and stays on its feet, a walker with *Starts Right* does.
+- **Learned:** a level is 0.36 MB instead of 2.4 MB. A map says "256 times nothing" in one word now.
+
 ## Engine gaps
 
-What the engine lacks or gets wrong, found while designing (1 to 8) and building (9 to 19). Not worked around: the user decides (see
+What the engine lacks or gets wrong, found while designing (1 to 8), building (9 to 19) and closing those (20). Not worked around: the user decides (see
 [examples/CLAUDE.md](../../CLAUDE.md)). Suggestions are in the TDD's section 8, with the same numbers.
 
 | # | The game needs | What the engine does | How it was found | User's decision |
@@ -141,17 +153,18 @@ What the engine lacks or gets wrong, found while designing (1 to 8) and building
 | 6 | Collision filters | None; spec/11 lists it under "Known limitations" | Two bodies, above; the Rigidbody's fields | Approved, done in `315588b2` |
 | 7 | *Backdrop* over MCP | "the layer tools cannot set 'backdrop'" | Tried `set_layer` and `create_layer` | Approved, done in `d221bc62` |
 | 8 | A font from an image | TrueType only | `docs/`, not tried | Later |
-| 9 | A prefab made by an import to change in the open scene too | `docs/prefabs.md` says instances follow a changed prefab, but after a rebuild of the assets the scene keeps the old one until it is opened again: `reload_built_assets()` does not sync the prefabs | Changed `meadow.tmx`, imported again, looked at the open level | |
-| 10 | Nine levels that use two maps | A scene stores every tile of the map's prefab again: 1.7 MB for one *Meadow* | Size of `level_1.scene` | |
-| 11 | A trigger whose object stands at its foot | A Trigger has no *Offset*; a Rigidbody has one | Fields of both components | |
-| 12 | An enemy that starts looking to the other side: *Scale* x -1 with a `Dynamic` Rigidbody | It is turned upside down and hangs below the floor. The body's angle is read from the mirrored transform as 180 degrees (`extract_rotation_radians()` in `src/physics/physics_manager.cpp`) | One sprite with a body and scale -1, played; also the elephant when it turns in its first frame | |
-| 13 | A project folder that can be committed | The `.gitignore` of a new project leaves out `.genie/`, where the editor keeps the saves of the played game | `git status` after playing | |
-| 14 | Stars and a check mark on each button of the level selection | A script cannot reach the children or the parent of its object: `self.object.children` is an empty reference. Only `genie.scene.find()` with a name that is unique in the scene is left | A script printed it. **The marks are left out until this is decided** | |
-| 15 | One function for the sounds of 17 events | `event['channel']` is a number such as `4263283546` and not the name that `docs/scripting.md` promises, when the name is only used by scripts | `KeyError` in `sound.py`. One line for each event does the same | |
-| 16 | A hero that slides down a wall it is pushed against | It **hangs in the air** at the seam of two collision shapes, also after the key is released: a solid tile and the strip under it are not merged. A body with round ends would slide over it, but a Rigidbody is only `Box`, `Circle` or `Sprite` | Level 2, left end of the upper girder (tile 69.5, height 12): run and jump against it. Rays show one shape from 188 to 192 and the next above | |
-| 17 | Reading back the speed a script has just set | `.velocity` is the old one until the next physics step. When a frame is shorter than a step, a jump is lost: the next frame reads 0 and sets it again | 30 steps a second and frames of 17 ms: two of three jumps lost. At the game's 240 steps it takes more than 240 frames a second | |
-| 18 | Escape opens the pause | The same press also closes it: `ui_cancel` is Escape too, and reaches the panel just opened. `P` and Start work | Escape and `P` sent to level 1 | |
-| 19 | A log without warnings | "tilemap: cell 32 x 32 does not divide the scene cell 16" for every map while its tileset is still loading | Opening any level in the editor | |
+| 9 | A prefab made by an import to change in the open scene too | `docs/prefabs.md` says instances follow a changed prefab, but after a rebuild of the assets the scene keeps the old one until it is opened again: `reload_built_assets()` does not sync the prefabs | Changed `meadow.tmx`, imported again, looked at the open level | Approved, done in `f077409d` |
+| 10 | Nine levels that use two maps | A scene stores every tile of the map's prefab again: 1.7 MB for one *Meadow* | Size of `level_1.scene` | Approved, done in `ffd9c853` |
+| 11 | A trigger whose object stands at its foot | A Trigger has no *Offset*; a Rigidbody has one | Fields of both components | Approved, done in `c32bd79d` |
+| 12 | An enemy that starts looking to the other side: *Scale* x -1 with a `Dynamic` Rigidbody | It is turned upside down and hangs below the floor. The body's angle is read from the mirrored transform as 180 degrees (`extract_rotation_radians()` in `src/physics/physics_manager.cpp`) | One sprite with a body and scale -1, played; also the elephant when it turns in its first frame | Approved, done in `c32bd79d` |
+| 13 | A project folder that can be committed | The `.gitignore` of a new project leaves out `.genie/`, where the editor keeps the saves of the played game | `git status` after playing | Approved, done in `f077409d` |
+| 14 | Stars and a check mark on each button of the level selection | A script cannot reach the children or the parent of its object: `self.object.children` is an empty reference. Only `genie.scene.find()` with a name that is unique in the scene is left | A script printed it. | Approved, done in `71795afe` |
+| 15 | One function for the sounds of 17 events | `event['channel']` is a number such as `4263283546` and not the name that `docs/scripting.md` promises, when the name is only used by scripts | `KeyError` in `sound.py` | Approved, done in `71795afe` |
+| 16 | A hero that slides down a wall it is pushed against | It **hangs in the air** at the seam of two collision shapes, also after the key is released: a solid tile and the strip under it are not merged. A body with round ends would slide over it, but a Rigidbody is only `Box`, `Circle` or `Sprite` | Level 2, left end of the upper girder (tile 69.5, height 12): run and jump against it. Rays show one shape from 188 to 192 and the next above | Approved, done in `c32bd79d` |
+| 17 | Reading back the speed a script has just set | `.velocity` is the old one until the next physics step. When a frame is shorter than a step, a jump is lost: the next frame reads 0 and sets it again | 30 steps a second and frames of 17 ms: two of three jumps lost. At the game's 240 steps it takes more than 240 frames a second | Approved, done in `c32bd79d` |
+| 18 | Escape opens the pause | The same press also closes it: `ui_cancel` is Escape too, and reaches the panel just opened. `P` and Start work | Escape and `P` sent to level 1 | Approved, done in `ecdbb6ad` |
+| 19 | A log without warnings | "tilemap: cell 32 x 32 does not divide the scene cell 16" for every map while its tileset is still loading | Opening any level in the editor | Approved, done in `5ca23133` |
+| 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | |
 
 ## Ideas for the tutorial
 

@@ -59,7 +59,8 @@
         "class": "TriggerComponent",
         "fields": {
           "collides_with": "Hero",
-          "height": 88.0,
+          "height": 44.0,
+          "offset": [0.0, -22.0],
           "width": 32.0
         }
       }

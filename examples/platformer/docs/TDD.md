@@ -1,7 +1,7 @@
 # Platformer — Technical Design Document
 
 How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
-**approved and built**; gaps 9 to 19 of the [notes](NOTES.md#engine-gaps) wait for a decision. What is called
+**approved and built**; gap 20 of the [notes](NOTES.md#engine-gaps) waits for a decision. What is called
 *measured* was tried in the engine first ([NOTES](NOTES.md)).
 
 ## 1. Overview
@@ -158,7 +158,7 @@ It is decided in one place, `Hero.on_contact`.
 
 ## 8. Risks and engine gaps
 
-**1 to 7 are closed, 8 comes later; what building found (9 to 19) is in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building found (9 to 19) are closed; 8 comes later, 20 is open. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |
@@ -190,19 +190,19 @@ How each was found is in [NOTES](NOTES.md).
 | 1 | Project, `art/`, imports | It opens; every image and animation is in the Assets panel | 1, 2 | Done |
 | 2 | Hero in a test room | Runs, jumps, stands on planks | 3, 4, 5 | Done |
 | 3 | Pickups, checkpoint, goal, `Level` | A room can be finished | | Done |
-| 4 | Enemies | Each does what the GDD says; stomp and hurt | 6 | Done, but gap 12 |
+| 4 | Enemies | Each does what the GDD says; stomp and hurt | 6 | Done |
 | 5 | Traps and boxes | The same | 6 | Done |
 | 6 | Level 1, Meadow, with its depth rows | Played from start to flag | 7 | Done; obstacles tested one by one |
-| 7 | Level 2, Factory | The same | | Done, but gap 16 |
-| 8 | HUD, pause, results | All reachable with mouse, keys, gamepad | | Done, but gap 18; gamepad not tried |
-| 9 | Main menu, level selection, settings, saving; levels 3 to 9 as copies | Nine levels start, results are kept | | Done, but no marks on the level buttons (gap 14) |
+| 7 | Level 2, Factory | The same | | Done |
+| 8 | HUD, pause, results | All reachable with mouse, keys, gamepad | | Done; gamepad not tried |
+| 9 | Main menu, level selection, settings, saving; levels 3 to 9 as copies | Nine levels start, results are kept | | Done |
 | 10 | Sound and music | Every event is heard | | Done, not listened to |
 | 11 | Polish, packaged build | The GDD's checklist | | Package built; the rest open |
 
 ## 10. Testing
 
 - **With real input:** `tests/play.py` over MCP, run by ctest: the menu to all nine levels, jump heights
-  against section 2, running, coins, pause. Still to write: a stomp and a side hit for each enemy, each trap, a
-  level from start to flag, results after a restart.
+  against section 2, running, coins, pause, and the marks of a saved result. Still to write: a stomp and a side
+  hit for each enemy, each trap, a level from start to flag.
 - **By eye:** screenshots of both levels on both renderers.
 - **By hand:** feel, difficulty, sound, by the user.
