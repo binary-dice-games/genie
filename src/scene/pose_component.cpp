@@ -163,6 +163,10 @@ void pose_component::set_rotation(float radians) {
   mark_owner_dirty();
 }
 
+vec2 pose_component::scale() const {
+  return read_vec2_or(cached_field(*this, scale_field_, "scale"_key), {1.0f, 1.0f});
+}
+
 void pose_component::set_scale(float x, float y) {
   vec2_field_view(*ensured_field(*this, scale_field_, "scale"_key)) = vec2{x, y};
   mark_owner_dirty();

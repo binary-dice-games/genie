@@ -55,8 +55,9 @@ namespace bdg::genie {
  *  - `"linear_damping"`/`"angular_damping"` (`float`, default `0.0`).
  *  - `"velocity"` (`vec2`, a single vector field -- see
  *    `spec/02_math/DESIGN.md`, default `{0, 0}`) --
- *    **read-only observability**: overwritten every `physics_manager` tick
- *    from `b2Body_GetLinearVelocity()`. A plain write here is inert (see
+ *    **read-only observability**: overwritten every `physics_manager` step
+ *    from `b2Body_GetLinearVelocity()`, and by `set_linear_velocity()`, so
+ *    that it reads back at once. A plain write here is inert (see
  *    `set_linear_velocity()` below for the actual command path).
  *  - `"pending_velocity"` (`vec2`, default `{0, 0}`) + `"velocity_request_id"`
  *    (`int32_t`, default `0`) -- written by `set_linear_velocity()`.
@@ -106,7 +107,8 @@ class rigidbody_component : public component {
 
   /// @brief Request an authoritative linear velocity override, applied by
   ///        `physics_manager` on its next tick via `b2Body_SetLinearVelocity()`.
-  ///        Writes `"pending_velocity"` and bumps `"velocity_request_id"`.
+  ///        Writes `"pending_velocity"` and bumps `"velocity_request_id"`;
+  ///        `"velocity"` reads as the new value at once.
   void set_linear_velocity(float x, float y);
 
   /// @brief Request a one-shot linear impulse, applied by `physics_manager`

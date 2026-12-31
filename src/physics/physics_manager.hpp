@@ -29,6 +29,7 @@ class scene;
 
 class asset_manager;
 class rigidbody_component;
+class trigger_component;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
@@ -344,6 +345,10 @@ struct body_collider {
  * box. Starts loading the atlas if needed.
  */
 body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets);
+
+/// @brief The sensor shape of @p tr in its object's local space, as
+///        `rigidbody_collider()`.
+body_collider trigger_collider(const trigger_component& tr);
 
 /**
  * @brief Register `"__GeniePhysicsManager"` in the `"genie"` bison

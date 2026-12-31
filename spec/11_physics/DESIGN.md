@@ -70,9 +70,19 @@ rather than touching Box2D directly. This is a hard requirement, not just
 style consistency: **Box2D is not internally thread-safe** (unlike
 miniaudio, which `audio_manager` relies on for genuine concurrent access),
 so no `b2*` call may ever happen outside `physics_manager`'s own stepping.
-`vec2 velocity` is the read-only counterpart, overwritten every tick from
+`vec2 velocity` is the read-only counterpart, overwritten every step from
 `b2Body_GetLinearVelocity()` for observability/scripting — a plain write to
-it is inert.
+it is inert. `set_linear_velocity()` writes it too, so a script that changes
+one axis and keeps the other (`set_linear_velocity(run, rb.velocity.y)`) does
+not take back a jump requested earlier in the same frame, or in a frame
+without a physics step.
+
+**Mirrored objects.** A transform with a negative determinant does not tell
+which axis was mirrored, and a horizontal flip read as a vertical one turns
+the body upside down. `split_transform()` takes the signs from the pose's own
+scale, and a mirrored parent as one more horizontal flip; the collider's
+offset is mirrored with the object. A shape is rebuilt when its object is
+mirrored or turned back while playing.
 
 ## `physics_manager` (`src/physics/physics_manager.hpp/.cpp`)
 
@@ -200,7 +210,11 @@ property (`None`, `Full`, `RampLeft`, `RampRight`, with `ramp_heights`;
 `Sprite`, the tile image's atlas collider) by
 the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`):
 `Full` runs merge into rectangles and continuing ramps into one polygon, so bodies roll
-along without catching on tile seams. Once per tick, before the step, a
+along without catching on tile seams. In a vertical scene the shapes of a
+row that still meet (a wall on a floor face, two chunks) keep the parts of
+their sides that a neighbour covers (`covered_sides`); the pre-solve callback
+drops a contact with a covered part or corner (`seam_contact()`), on which a
+body pushed against a wall would hang. Once per tick, before the step, a
 chunk whose revision (or the tileset's) changed is rebuilt; repainting at
 run time takes effect on the next step. A map whose config inputs, height
 and `tilemap_component::revision()` all equal the previous tick's is skipped
@@ -368,7 +382,7 @@ dedicated sensor body for it, alongside — not instead of — a
 `rigidbody_component`'s ordinary body.
 
 **Fields**, mirroring `rigidbody_component`'s own shape fields (`"shape"` —
-`"Box"_key`/`"Circle"_key`, `"width"`/`"height"`, `"radius"`) but with no
+`"Box"_key`/`"Circle"_key`, `"offset"`, `"width"`/`"height"`, `"radius"`) but with no
 `"body_type"` or material fields: a trigger is always a sensor, never
 something the solver applies forces to, so density/friction/restitution/
 gravity_scale/damping are all meaningless for it. Like `rigidbody_component`,

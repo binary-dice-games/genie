@@ -249,9 +249,9 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
 
   sc.for_each_component<trigger_component>(
       "TriggerComponent"_key, [&](layer& lyr, object& obj, trigger_component& tr) {
+        const body_collider c = trigger_collider(tr);
         draw_object_shape({base, lyr, vertical}, obj,
-            shape_points(tr.get_as<key_t>("shape"_key, "Box"_key), {0.0f, 0.0f}, tr.get_as<float>("width"_key, 1.0f),
-                tr.get_as<float>("height"_key, 1.0f), tr.get_as<float>("radius"_key, 0.5f)),
+            shape_points(c.circle ? "Circle"_key : "Box"_key, c.centre, 2.0f * c.half.x, 2.0f * c.half.y, c.radius),
             kTriggerColor);
       });
 

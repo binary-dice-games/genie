@@ -5,9 +5,15 @@
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+vec2 trigger_component::offset() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, offset_field_, "offset"_key)));
+}
 
 void register_trigger_component() {
   auto proto = dynamic_ptr{"TriggerComponent"_rkey, {}};
@@ -19,6 +25,14 @@ void register_trigger_component() {
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
           attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
+          attr<Category>("Trigger"), attr<Order>(0)});
+  proto->addField(
+      "offset"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Offset"),
+          attr<Description>("Shape centre relative to the object origin, in the object's local space (scaled and "
+                            "rotated with it), as on a Rigidbody."),
           attr<Category>("Trigger"), attr<Order>(0)});
   proto->addField(
       "width"_rkey,

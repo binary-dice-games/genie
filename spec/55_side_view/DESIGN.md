@@ -184,7 +184,8 @@ its `RampLeft`/`RampRight` tiles keep their slopes. A block is solid if either
 of its `north` or `south` faces collides.
 
 A one-way front face needs no second, invisible floor tile: a drawn plank is one
-tile. Neighbouring ones merge into one shape, so that bodies do not catch on seams.
+tile. Neighbouring ones merge into one shape, so that bodies do not catch on seams;
+contacts with the seams of the other solid shapes are dropped (spec/11_physics/DESIGN.md).
 Ramps ignore `"one_way"`: a body inside one could not tell falling from climbing.
 
 ### 3.5 Navigation

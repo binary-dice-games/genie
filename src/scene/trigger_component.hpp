@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -20,6 +21,8 @@ namespace bdg::genie {
  *
  * Fields (registered by `register_trigger_component()`):
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
+ *  - `"offset"` (`vec2`, default 0, 0) -- the shape's centre in the object's
+ *    local space, as on a `rigidbody_component`.
  *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents,
  *    matching `rigidbody_component`'s own convention. Ignored unless
  *    `"shape"` is `"Box"_key`.
@@ -88,6 +91,9 @@ class trigger_component : public component {
     return result;
   }
 
+  /// @brief Cached `"offset"` field: the shape's centre, local.
+  vec2 offset() const;
+
   /// @brief Cached `get_as<string>("collision_layer"_key, "")`: the layer it
   ///        is on (`collision_layers`).
   std::string collision_layer() const {
@@ -100,6 +106,7 @@ class trigger_component : public component {
   }
 
  private:
+  mutable bison::field_cache offset_field_;
   mutable bison::field_cache collision_layer_field_;
   mutable bison::field_cache collides_with_field_;
 };

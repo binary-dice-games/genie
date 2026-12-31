@@ -102,6 +102,9 @@ class pose_component : public component {
   ///        dirty mark (physics writes both every step).
   void set_position_rotation(float x, float y, float radians);
 
+  /// @brief The local scale; negative where the object is mirrored.
+  vec2 scale() const;
+
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
