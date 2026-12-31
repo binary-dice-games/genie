@@ -352,6 +352,19 @@ TEST_F(UiPanelsTest, TabSubmitAndCancel) {
   EXPECT_FALSE(panel(options)->is_open());
 }
 
+TEST_F(UiPanelsTest, ThePressThatOpensAPanelDoesNotCloseIt) {
+  ui_nav_input cancel;
+  cancel.cancel = true;
+  mgr->request_panel(options->id().id, true); // a script, on the same key
+  frame(cancel);
+  frame(cancel); // held
+  EXPECT_TRUE(panel(options)->is_open());
+  frame();
+  frame(cancel);
+  frame();
+  EXPECT_FALSE(panel(options)->is_open()) << "the next press closes it";
+}
+
 TEST_F(UiPanelsTest, PointerUseHidesTheFocusHighlight) {
   focus("B11");
   EXPECT_EQ(button("B11")->state(), ui_state::selected);
