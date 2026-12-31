@@ -262,8 +262,41 @@ start without a normal; the callback derives it, and counts the shape only if th
 circle moves into it, so a cast can start at the end of the last one. Scripts and
 RMI: method `circle_cast`, with `centre_x`/`centre_y`.
 
-Not included: returning every hit, casts of other shapes, and per-category
-collision filtering (see "Known limitations").
+`options.layers` (scripts: `layers`) limits a cast to shapes on some
+[collision layers](#collision-layers).
+
+Not included: returning every hit, and casts of other shapes.
+
+## Collision layers
+
+`"collision_layer"` and `"collides_with"` on `rigidbody_component` and
+`trigger_component` become Box2D's category and mask bits; two shapes touch
+when each one's list has the other's layer.
+
+- **Names, declared by the project** (setting `"physics.layers"`), rather than bit
+  numbers or a matrix: a scene file reads well, an unknown name is a warning, and
+  an object can change what it touches while playing, which a project-wide matrix
+  cannot express. `collision_layers` (`src/physics/collision_layers.hpp`) maps
+  them; names are at most 32.
+- **`Default`** always exists and holds tilemaps; an empty list means everything, so
+  a project without layers behaves as before. `None` touches nothing.
+- **Reserved bits:** bit 1 marks ramp blocks (spec/54_tilemap_levels 3.4), which
+  belong to `Default` in lists; bit 63 is in every mask, so that a cast, whose category
+  it is, also meets shapes that touch nothing.
+- A changed field is applied at the next step, compared as strings with the ones last
+  applied. A tile sprite's shapes take the filter of their object's rigidbody.
+
+## Units and gravity
+
+- A vertical scene falls with its `"gravity"`, checked every step. Floor-plane
+  worlds keep the fixed 10 along +y, as before: top-down bodies set `"gravity_scale"` 0.
+- `"physics.units_per_meter"` sets Box2D's `b2SetLengthUnitsPerMeter()`: its tolerances,
+  the speed at which overlaps are resolved (3 metres a second) and the
+  speed limit (400) are lengths. With 1 in a pixel game a hero landing at 200 units a
+  second is pushed out of the ground over most of a second. It is
+  global to the process and must precede the worlds, so it is a project setting read
+  with the first scene, not a field of a scene. The default stays 1: existing
+  games are tuned to it.
 
 ## Collision events
 
@@ -307,8 +340,7 @@ and `physics_manager` in the manager block, after `audio_manager`.
   render quad resize but its collider stay the original size. This applies
   identically to a trigger's sensor shape.
 - **Only `"Box"`/`"Circle"` shapes.** Box2D's polygon/capsule/segment/chain
-  shapes, and per-shape collision filtering (`b2ShapeDef`'s filter fields),
-  are real capabilities not exposed as component fields yet.
+  shapes are real capabilities not exposed as component fields yet.
 - **`rigidbody_component`'s material fields are re-applied unconditionally
   every sub-step rather than change-detected.** Cheap and simple, but means a
   script mutating `"friction"` (etc.) takes effect on the very next sub-step,
@@ -430,9 +462,9 @@ ever produces the one event Box2D's sensor system generates for it in the
 first place, so the dedup set is a no-op there; it only actually collapses
 anything in the trigger-vs-trigger case.
 
-**Not covered yet**: no per-trigger opt-out for which specific shapes it
-should notice (Box2D's collision filter fields exist on `b2ShapeDef` but
-aren't exposed as `trigger_component` fields); the same runtime-scale-change
+Which shapes it notices follows its [collision layers](#collision-layers).
+
+**Not covered yet**: the same runtime-scale-change
 limitation documented above for rigidbody colliders applies identically to a
 trigger's shape (baked in at creation).
 

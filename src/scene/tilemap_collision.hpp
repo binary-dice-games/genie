@@ -150,7 +150,7 @@ struct slice_collision {
   int32_t row = 0; ///< The cell row (depth).
   std::vector<collision_polygon> polygons;  ///< Filled cells (and ramps).
   std::vector<collision_polygon> platforms; ///< `floor` faces.
-  std::vector<collision_polygon> one_way;   ///< `floor` faces of `"one_way"` tiles.
+  std::vector<collision_polygon> one_way;   ///< Platforms of `"one_way"` tiles.
   std::vector<collision_polygon> walls;     ///< `east` and `west` faces.
 };
 
@@ -158,8 +158,11 @@ struct slice_collision {
  * @brief The collision of an orthogonal map played in the vertical plane
  *        (spec/55_side_view/DESIGN.md section 3.4), row by row: a `north` or
  *        `south` face fills its cell in (x, z), by its tile's `collision`
- *        (ramps included); a `floor` face is a platform and an `east` or
- *        `west` face a wall, each `"wall_thickness"` wide.
+ *        (ramps included); a `floor` face is a platform, its top on the
+ *        face, and an `east` or `west` face a wall centred on it, each
+ *        `"wall_thickness"` wide. A `north` or `south` face of a `"one_way"`
+ *        tile is a platform along the top of its cell (`Full`) or the
+ *        tile's own shape (`Sprite`); ramps ignore the property.
  * @param tileset  Must be loaded.
  */
 std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& map, const tileset_asset& tileset);

@@ -25,6 +25,8 @@ namespace bdg::genie {
  *    `"shape"` is `"Box"_key`.
  *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless
  *    `"shape"` is `"Circle"_key`.
+ *  - `"collision_layer"`/`"collides_with"` (string) -- as on a
+ *    `rigidbody_component`.
  *
  * **Holds zero live engine state** -- no `b2BodyId` is ever stored here,
  * the same principle `rigidbody_component` follows for its own live body.
@@ -85,6 +87,21 @@ class trigger_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached `get_as<string>("collision_layer"_key, "")`: the layer it
+  ///        is on (`collision_layers`).
+  std::string collision_layer() const {
+    return cached_field_or<std::string>(*this, collision_layer_field_, bison::key_t{"collision_layer"}, "");
+  }
+  /// @brief Cached `get_as<string>("collides_with"_key, "")`: the layers it
+  ///        touches, comma-separated; empty for every one.
+  std::string collides_with() const {
+    return cached_field_or<std::string>(*this, collides_with_field_, bison::key_t{"collides_with"}, "");
+  }
+
+ private:
+  mutable bison::field_cache collision_layer_field_;
+  mutable bison::field_cache collides_with_field_;
 };
 
 /**

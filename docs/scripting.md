@@ -349,8 +349,9 @@ Game-view screen position to a ground point.
 physics shape on the segment: `hit`, `object` (`None` without a hit) and its
 `object_id`, `x`, `y`, `normal_x`, `normal_y`,
 `distance`. Optional keywords: `ignore` (an object, usually the caster),
-`include_triggers` and `level` (the level, or a side-scroller's depth row, to cast
-in; every one by default). A shape the ray starts inside is not reported.
+`include_triggers`, `level` (the level, or a side-scroller's depth row, to cast
+in; every one by default) and `layers` (a string: only shapes on these
+[collision layers](#collision-layers), e.g. `'Default, Enemy'`). A shape the ray starts inside is not reported.
 
 `genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
 circle instead of a point: the path of a ball. It takes the same keywords and
@@ -409,3 +410,37 @@ Fields that make small, fast things such as balls behave:
   part of its own size in one step leaves in a wrong direction, or passes through
   what it should hit: raise the rate until it moves less than a tenth of its size.
   The cost grows with the rate.
+
+### Physics in pixels
+
+In a scene with a `Vertical` physics plane, the scene's **Gravity** pulls every
+body down, in world units per second squared, times the body's **Gravity Scale**.
+
+The solver takes one world unit for a metre. In a game drawn in pixels a hero is
+then as tall as a house: speeds are cut at 400 units a second, and a body
+that lands stays sunk in the ground for some time. Tell it how many units make about a
+metre, such as the size of a tile:
+
+```json
+"settings": {"physics": {"units_per_meter": 16}}
+```
+
+This changes only the solver's limits and tolerances, none of the game's numbers.
+
+### Collision layers
+
+By default everything collides with everything. To let a hurt hero pass through
+enemies, or enemies through each other, name layers in the project's settings:
+
+```json
+"settings": {"physics": {"layers": ["Hero", "Enemy"]}}
+```
+
+A Rigidbody and a Trigger have two fields for them:
+
+- **Collision Layer:** the one it is on; empty is `Default`, where tilemaps are too.
+- **Collides With:** the layers it touches, `Default, Hero`; empty is every one,
+  `None` is nothing.
+
+Two objects touch when each one's list has the other's layer. Both fields can change while
+playing: `self.object.rigidbody.collides_with = 'Default'`.

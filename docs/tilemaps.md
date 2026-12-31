@@ -670,9 +670,11 @@ selection and gizmos work as in 2D.
 
 **Playing.** Physics and navigation run in (x, height), one depth row at a
 time: rows never touch, and nothing moves in depth. Facing faces fill their
-cell (ramps included), `floor` faces are platforms (tile property `one_way`:
-bodies jump up through them; paths still treat them as solid) and
-`east`/`west` faces thin walls. Lights and shadows stay within a depth row. Script velocities and `find_path` points are `(x, -height)`;
+cell (ramps included), `floor` faces are platforms, their top on the face, and
+`east`/`west` faces thin walls. The tile property `one_way` lets bodies jump up
+through a `floor` face, or through a front face, which is then a platform along the
+top of its cell (with the collision `Sprite`, the tile's own shape); paths
+still treat them as solid. Both are as thick as the map's *Wall Thickness*. The scene's *Gravity* pulls bodies down. Lights and shadows stay within a depth row. Script velocities and `find_path` points are `(x, -height)`;
 `find_path` takes the row's world y as `depth`.
 
 **Perspective.** A camera with **Perspective** above 0 also shows block tops,

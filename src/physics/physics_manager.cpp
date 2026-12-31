@@ -11,6 +11,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
 
+#include "src/physics/collision_layers.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/physics/physics_task_pool.hpp"
 
@@ -72,7 +73,8 @@ constexpr float kMaxSecondsPerTick = 5.0f / 60.0f;
 // src/imgui/genie_ui_renderer.cpp) -- the opposite of Box2D's own
 // b2DefaultWorldDef() gravity, {0, -10} (a Y-up assumption). Flip the sign
 // so a Dynamic body falls down the screen, not up through it.
-constexpr float kDefaultGravityY = 10.0f;
+// Floor-plane scenes only: a vertical one has its own, `scene::gravity()`.
+constexpr float kFloorGravityY = 10.0f;
 
 b2BodyType body_type_of(key_t type) {
   if (type.id == "Dynamic"_key.id)
@@ -211,10 +213,11 @@ vec2 extract_scale(const transform2d& t) {
   return {std::sqrt(t.m00 * t.m00 + t.m10 * t.m10), std::sqrt(t.m01 * t.m01 + t.m11 * t.m11)};
 }
 
-/// The collision category of ramp blocks (`tilemap_chunk_ramp_blocks()`):
-/// only bodies of objects without a `FloorAgentComponent` meet them, since
-/// those cannot climb a ramp (spec/54_tilemap_levels DESIGN 3.4).
-constexpr uint64_t kRampBlockCategory = 0x2;
+/// @brief The collision layer fields a shape's filter was made from.
+struct layer_filter {
+  std::string layer, collides_with;
+  collision_filter filter;
+};
 
 struct tracked_body {
   int32_t slice = 0; ///< The world it is simulated in (`slice_of()`).
@@ -234,6 +237,7 @@ struct tracked_body {
     key_t restitution_combine;
   };
   std::optional<applied_material> material;
+  layer_filter layers;
   /// The facing a `"Sprite"` shape was built for, or `std::nullopt` for any
   /// other shape (`resync_facing()`).
   std::optional<facing> shape_facing;
@@ -282,8 +286,10 @@ struct tracked_trigger {
   int32_t slice = 0;
   std::uint64_t seen_pass = 0; ///< As `tracked_body::seen_pass`.
   object* obj = nullptr; ///< As `tracked_body::obj`.
+  const trigger_component* tr = nullptr;
   b2BodyId body{};
   b2ShapeId shape{};
+  layer_filter layers;
   vec2 last_position{};
   float last_rotation = 0.0f;
 };
@@ -347,9 +353,11 @@ struct contact_rules {
   /// World height of the feet of each floor agent's body (`b2StoreBodyId`).
   std::unordered_map<uint64_t, float> agents;
   float level_height = 32.0f;
+  /// A body rising slower than this counts as resting on its platform.
+  float resting_speed = 0.05f;
 };
 
-bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const std::unordered_set<uint64_t>& platforms);
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const contact_rules& rules);
 
 /// @brief Box2D pre-solve: one-way platforms, and blocks, which a floor agent
 ///        walks onto when their surface is no more than a step up. @p context
@@ -361,7 +369,7 @@ bool pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
   if (!first)
     block = rules.blocks.find(b2StoreShapeId(b));
   if (block == rules.blocks.end())
-    return one_way_pre_solve(a, b, rules.one_way);
+    return one_way_pre_solve(a, b, rules);
   const b2BodyId body = b2Shape_GetBody(first ? b : a);
   const auto feet = rules.agents.find(b2StoreBodyId(body));
   if (feet == rules.agents.end())
@@ -373,14 +381,15 @@ bool pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
 
 /// @brief Box2D pre-solve of a one-way platform (spec/55_side_view DESIGN
 ///        3.4): only a body coming down onto it, or resting on it, touches it.
-///        World y is down. @p platforms holds the platform shapes.
-bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const std::unordered_set<uint64_t>& platforms) {
+///        World y is down.
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const contact_rules& rules) {
+  const std::unordered_set<uint64_t>& platforms = rules.one_way;
   const bool first = platforms.count(b2StoreShapeId(a)) != 0;
   if (!first && !platforms.count(b2StoreShapeId(b)))
     return true;
   const b2ShapeId platform = first ? a : b, other = first ? b : a;
   const float falling = b2Body_GetLinearVelocity(b2Shape_GetBody(other)).y;
-  if (falling < -0.05f)
+  if (falling < -rules.resting_speed)
     return false;
   // Still mostly below the platform when it stops rising: fall back through.
   // The slack covers the platform's thickness and one step's fall.
@@ -399,6 +408,9 @@ struct world_state {
   /// Threads the worlds solve with (spec/59_main_loop_performance DESIGN
   /// 4.3); null: serial. Owned by `physics_manager::impl`.
   physics_task_pool* pool = nullptr;
+  float gravity = kFloorGravityY; ///< Down the simulated plane, world units per second squared.
+  /// The project's collision layers. Owned by `physics_manager::impl`.
+  collision_layers* layers = nullptr;
   bool vertical = false;      ///< A vertical-plane scene (spec/55); else a world per level.
   /// The scene being stepped, whose grid places objects in slices (set for
   /// the step; may be null outside one).
@@ -492,7 +504,7 @@ b2WorldId world_of(world_state& state, int32_t slice) {
   auto [it, inserted] = state.slices.try_emplace(slice);
   if (inserted) {
     b2WorldDef def = b2DefaultWorldDef();
-    def.gravity = {0.0f, kDefaultGravityY};
+    def.gravity = {0.0f, state.gravity};
     if (state.pool) {
       // The stepping thread is worker 0; Box2D's results do not depend on
       // the count.
@@ -506,6 +518,31 @@ b2WorldId world_of(world_state& state, int32_t slice) {
     b2World_SetRestitutionCallback(it->second.world, combine_restitution);
   }
   return it->second.world;
+}
+
+/// @brief The filter of a rigidbody or trigger on @p layer that touches
+///        @p collides_with; a floor agent passes through ramp blocks, since it
+///        climbs them (spec/54_tilemap_levels DESIGN 3.4).
+layer_filter make_filter(world_state& state, const object& obj, std::string layer, std::string collides_with) {
+  layer_filter out{std::move(layer), std::move(collides_with), {}};
+  out.filter = {state.layers->category(out.layer), state.layers->mask(out.collides_with)};
+  if (obj.find_component("FloorAgentComponent"_key))
+    out.filter.mask &= ~collision_layers::kRampBlocks;
+  return out;
+}
+
+/// @brief Applies changed layer fields to @p shape. @return Whether they had
+///        changed.
+bool resync_filter(world_state& state, const object& obj, layer_filter& now, const std::string& layer,
+    const std::string& collides_with, b2ShapeId shape) {
+  if (now.layer == layer && now.collides_with == collides_with)
+    return false;
+  now = make_filter(state, obj, layer, collides_with);
+  b2Filter filter = b2Shape_GetFilter(shape);
+  filter.categoryBits = now.filter.category;
+  filter.maskBits = now.filter.mask;
+  b2Shape_SetFilter(shape, filter);
+  return true;
 }
 
 /// @brief @p collider, a circle, scaled with its object (the body itself
@@ -545,9 +582,9 @@ b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, ke
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   shape_def.density = rb.density();
-  // A floor agent walks up ramps, so it passes through their blocks.
-  if (obj.find_component("FloorAgentComponent"_key))
-    shape_def.filter.maskBits = ~kRampBlockCategory;
+  const layer_filter layers = make_filter(state, obj, rb.collision_layer(), rb.collides_with());
+  shape_def.filter.categoryBits = layers.filter.category;
+  shape_def.filter.maskBits = layers.filter.mask;
   shape_def.material.friction = rb.friction();
   shape_def.material.restitution = rb.restitution();
   shape_def.material.userMaterialId = combine_of(rb.restitution_combine());
@@ -584,6 +621,7 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   tb.body = body;
   tb.shape = shape;
   tb.type = b2Body_GetType(body);
+  tb.layers = make_filter(state, obj, rb.collision_layer(), rb.collides_with());
   // Seed request-id tracking from the field's *current* value, not 0, so a
   // pending command written before this body existed isn't immediately
   // (re-)applied the instant it's created -- only a genuinely new command
@@ -662,6 +700,9 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
   shape_def.userData = pack_id(obj_id);
 
   tracked_trigger tt;
+  tt.layers = make_filter(state, obj, tr.collision_layer(), tr.collides_with());
+  shape_def.filter.categoryBits = tt.layers.filter.category;
+  shape_def.filter.maskBits = tt.layers.filter.mask;
   tt.slice = slice;
   tt.body = body;
   tt.last_position = position;
@@ -690,7 +731,8 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
 // resync_body()'s unconditional reapply (spec/11_physics/DESIGN.md's "Known
 // limitations" section's material-fields entry), most triggers in a typical
 // scene are stationary zones, not moving objects.
-void resync_trigger_body(const world_state& state, tracked_trigger& tt, object& obj) {
+void resync_trigger_body(world_state& state, tracked_trigger& tt, object& obj, const trigger_component& tr) {
+  resync_filter(state, obj, tt.layers, tr.collision_layer(), tr.collides_with(), tt.shape);
   constexpr float kEpsilon = 1e-5f;
   transform2d world = plane_transform(state, obj);
   vec2 position{world.tx, world.ty};
@@ -711,7 +753,13 @@ void resync_trigger_body(const world_state& state, tracked_trigger& tt, object& 
 // the monotonic request-id idiom (spec/11_physics/DESIGN.md's
 // "`physics_manager`" section). Never called outside physics_manager's own
 // stepping -- Box2D is not internally thread-safe.
-void resync_body(tracked_body& tb, rigidbody_component& rb) {
+void resync_body(world_state& state, tracked_body& tb, const object& obj, rigidbody_component& rb) {
+  if (resync_filter(state, obj, tb.layers, rb.collision_layer(), rb.collides_with(), tb.shape)) {
+    // Built again, with the new filter, by sync_companions().
+    if (b2Body_IsValid(tb.companion))
+      b2DestroyBody(tb.companion);
+    tb.companion = b2_nullBodyId;
+  }
   const tracked_body::applied_material now{rb.density(), rb.friction(), rb.restitution(), rb.gravity_scale(),
       rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation(), rb.restitution_combine()};
   const auto changed = [&](auto field) { return !tb.material || (*tb.material).*field != now.*field; };
@@ -900,7 +948,7 @@ void sync_pre_step(scene& sc, world_state& state) {
           if (it == state.bodies.end())
             return; // a "Sprite" shape waiting for its atlas
         } else if (!it->second.remote) {
-          resync_body(it->second, rb);
+          resync_body(state, it->second, obj, rb);
         }
         tracked_body& tb = it->second;
         tb.seen_pass = pass;
@@ -932,10 +980,11 @@ void sync_pre_step(scene& sc, world_state& state) {
           create_trigger_body(state, obj, tr, obj_id);
           it = state.triggers.find(obj_id);
         } else {
-          resync_trigger_body(state, it->second, obj);
+          resync_trigger_body(state, it->second, obj, tr);
         }
         if (it != state.triggers.end()) {
           it->second.obj = &obj;
+          it->second.tr = &tr;
           it->second.seen_pass = pass;
         }
       });
@@ -977,15 +1026,15 @@ void sync_step(world_state& state) {
     if (!tb.obj || !tb.rb)
       continue;
     if (!tb.remote) {
-      resync_body(tb, *tb.rb);
+      resync_body(state, tb, *tb.obj, *tb.rb);
       apply_teleport(state, tb, *tb.rb);
     }
     resync_facing(state, tb, *tb.obj, *tb.rb);
     drive_remote_body(state, tb, *tb.obj, *tb.rb);
   }
   for (auto& [id, tt] : state.triggers)
-    if (tt.obj)
-      resync_trigger_body(state, tt, *tt.obj);
+    if (tt.obj && tt.tr)
+      resync_trigger_body(state, tt, *tt.obj, *tt.tr);
 }
 
 uint64_t stamp_mix(uint64_t h, uint64_t v) {
@@ -1195,7 +1244,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
         add_polygons(body_in(base + level), shape_def, world, guards, shapes);
         add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
         b2ShapeDef block_def = shape_def;
-        block_def.filter.categoryBits = kRampBlockCategory;
+        block_def.filter.categoryBits = collision_layers::kRampBlocks;
         const auto blocks = tilemap_chunk_ramp_blocks(map, *ts, chunk, level);
         add_polygons(body_in(base + level), block_def, world, blocks, shapes);
         add_polygons(body_in(base + level + 1), block_def, world, blocks, shapes);
@@ -1258,8 +1307,10 @@ void sync_tile_sprites(scene& sc, world_state& state) {
 
     const transform2d world = plane_transform(state, obj);
     b2BodyId body = b2_nullBodyId;
+    collision_filter filter; // its rigidbody's, when it has one
     if (auto it = state.bodies.find(obj_id); it != state.bodies.end()) {
       body = it->second.body;
+      filter = it->second.layers.filter;
       if (tracked.own)
         release_tile_sprite(tracked);
     } else {
@@ -1288,6 +1339,7 @@ void sync_tile_sprites(scene& sc, world_state& state) {
     stamp = stamp_mix(stamp, static_cast<uint64_t>(ts->revision()));
     for (float f : {world.m00, world.m01, world.m10, world.m11, friction, restitution})
       stamp = stamp_mix(stamp, stamp_float(f));
+    stamp = stamp_mix(stamp_mix(stamp, filter.category), filter.mask);
     for (tile_coord chunk : chunks)
       stamp = stamp_mix(stamp, tilemap_collision_revision(map, chunk));
     const bool same_body = tracked.body.index1 == body.index1 && tracked.body.world0 == body.world0 &&
@@ -1317,6 +1369,8 @@ void sync_tile_sprites(scene& sc, world_state& state) {
     shape_def.enableContactEvents = true;
     shape_def.enableSensorEvents = true;
     shape_def.userData = pack_id(obj_id);
+    shape_def.filter.categoryBits = filter.category;
+    shape_def.filter.maskBits = filter.mask;
     for (tile_coord chunk : chunks)
       add_polygons(body, shape_def, local, tilemap_chunk_collision(map, *ts, chunk), tracked.shapes);
   });
@@ -1872,6 +1926,11 @@ struct physics_manager::impl {
   std::optional<int32_t> workers;
   /// `"physics.step_rate"`, or `set_step_rate()`: fixed steps a second.
   std::optional<int32_t> step_rate;
+  /// `"physics.units_per_meter"`, or `set_units_per_meter()`.
+  std::optional<float> units_per_meter;
+  /// `"physics.layers"`, read again when the settings change.
+  collision_layers layers;
+  uint64_t layers_revision = 0;
   /// Declared before `worlds`: outlives every world using it.
   std::unique_ptr<physics_task_pool> pool;
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
@@ -1898,9 +1957,48 @@ struct physics_manager::impl {
       return it->second;
     // Its Box2D worlds, one per slice, are created as bodies need them.
     log_info(kLogPhysics, "created physics state for scene");
+    if (worlds.empty())
+      apply_units();
     world_state state;
+    state.rules->resting_speed = 0.05f * b2GetLengthUnitsPerMeter();
     state.pool = task_pool();
     return worlds.emplace(scene_name, std::move(state)).first->second;
+  }
+
+  /// Box2D keeps this for the whole process, and worlds must be made after it.
+  void apply_units() {
+    if (!units_per_meter)
+      units_per_meter = config::get_as<float>("physics.units_per_meter",
+          static_cast<float>(config::get_as<int32_t>("physics.units_per_meter", 1)));
+    const float units = std::clamp(*units_per_meter, 0.01f, 10000.0f);
+    if (b2GetLengthUnitsPerMeter() != units)
+      b2SetLengthUnitsPerMeter(units);
+  }
+
+  collision_layers& current_layers() {
+    if (layers_revision != config::revision()) {
+      layers_revision = config::revision();
+      layers = collision_layers::from_config();
+    }
+    return layers;
+  }
+
+  /// What a step of @p sc needs to know of its scene and session.
+  world_state& prepare(scene& sc, const std::function<bool(const object&)>* is_remote, asset_manager* assets) {
+    world_state& state = world_for(scene_key(sc));
+    state.is_remote = is_remote;
+    state.assets = assets;
+    state.layers = &current_layers();
+    state.vertical = sc.vertical_physics();
+    state.grid = &sc;
+    state.level_height = sc.cell_size();
+    const float gravity = state.vertical ? sc.gravity() : kFloorGravityY;
+    if (gravity != state.gravity) {
+      state.gravity = gravity;
+      for (auto& [slice, sw] : state.slices)
+        b2World_SetGravity(sw.world, {0.0f, gravity});
+    }
+    return state;
   }
 
   /// The pool for `workers` - 1 threads, started on first use; null when
@@ -1949,6 +2047,12 @@ void physics_manager::set_step_rate(int32_t steps_per_second) {
   impl_->step_rate = std::clamp(steps_per_second, kMinStepRate, kMaxStepRate);
 }
 
+void physics_manager::set_units_per_meter(float units) {
+  if (!impl_->worlds.empty())
+    throw std::runtime_error("genie::physics_manager: set_units_per_meter() after a scene was stepped");
+  impl_->units_per_meter = units;
+}
+
 int32_t physics_manager::step_rate() {
   if (!impl_->step_rate)
     set_step_rate(config::get_as<int32_t>("physics.step_rate", kDefaultStepRate));
@@ -1963,13 +2067,8 @@ std::size_t physics_manager::worker_count() {
 // ── tick() / debug_step() ────────────────────────────────────────────────────
 
 void physics_manager::step_scene(scene& sc, float total_dt) {
-  world_state& state = impl_->world_for(scene_key(sc));
-  state.is_remote = &is_remote_;
   auto assets = assets_.lock();
-  state.assets = assets.get();
-  state.vertical = sc.vertical_physics();
-  state.grid = &sc;
-  state.level_height = sc.cell_size();
+  world_state& state = impl_->prepare(sc, &is_remote_, assets.get());
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
   const int32_t rate = step_rate();
@@ -2039,13 +2138,8 @@ void physics_manager::tick(scene& sc) {
 }
 
 void physics_manager::debug_step(scene& sc, float dt_seconds) {
-  world_state& state = impl_->world_for(scene_key(sc));
-  state.is_remote = &is_remote_;
   auto assets = assets_.lock();
-  state.assets = assets.get();
-  state.vertical = sc.vertical_physics();
-  state.grid = &sc;
-  state.level_height = sc.cell_size();
+  world_state& state = impl_->prepare(sc, &is_remote_, assets.get());
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds, /*first_of_tick=*/true);
 }
@@ -2105,6 +2199,15 @@ std::size_t physics_manager::debug_tilemap_skips(scene& sc) const {
   return world_it == impl_->worlds.end() ? 0 : world_it->second.tilemap_skips;
 }
 
+static b2QueryFilter query_filter(collision_layers& layers, const ray_cast_options& options) {
+  b2QueryFilter filter = b2DefaultQueryFilter();
+  // Whatever a shape touches, a cast meets it.
+  filter.categoryBits = collision_layers::kQuery;
+  if (!options.layers.empty())
+    filter.maskBits = layers.mask(options.layers);
+  return filter;
+}
+
 std::optional<ray_cast_hit> physics_manager::ray_cast(
     scene& sc, vec2 from, vec2 to, const ray_cast_options& options) const {
   // A requested reset_worlds() makes the existing worlds stale.
@@ -2118,11 +2221,12 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
     return std::nullopt;
   ray_query query;
   query.options = &options;
+  const b2QueryFilter filter = query_filter(impl_->current_layers(), options);
   // The closest hit over the requested slice, or every slice (ray_callback()
   // keeps only hits closer than the best so far).
   for (const auto& [slice, sw] : world_it->second.slices)
     if (!options.slice || *options.slice == slice)
-      b2World_CastRay(sw.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, b2DefaultQueryFilter(), ray_callback, &query);
+      b2World_CastRay(sw.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, filter, ray_callback, &query);
   if (query.hit)
     query.hit->distance = query.fraction * length;
   return query.hit;
@@ -2139,6 +2243,7 @@ std::optional<circle_cast_hit> physics_manager::circle_cast(
     return std::nullopt;
   circle_query query;
   query.options = &options;
+  const b2QueryFilter filter = query_filter(impl_->current_layers(), options);
   query.from = from;
   query.direction = d * (1.0f / length);
   query.radius = radius;
@@ -2147,7 +2252,7 @@ std::optional<circle_cast_hit> physics_manager::circle_cast(
   for (const auto& [slice, sw] : world_it->second.slices)
     if (!options.slice || *options.slice == slice)
       b2World_CastShape(
-          sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, b2DefaultQueryFilter(), circle_callback, &query);
+          sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, filter, circle_callback, &query);
   if (query.hit) {
     query.hit->distance = query.fraction * length;
     query.hit->centre = from + d * query.fraction;
@@ -2184,6 +2289,7 @@ static ray_cast_options cast_options(const dynamic& p) {
   if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
     options.ignore_object = ignore->id();
   options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
+  options.layers = p.get_as<std::string>("layers"_key, "");
   if (p.findField("level"_key))
     options.slice = p.get_as<int32_t>("level"_key, 0);
   return options;
@@ -2232,7 +2338,8 @@ void register_physics_manager() {
               "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float"}),
           attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
                             "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object), "
-                            "\"include_triggers\" (bool) and \"level\" (int: a floor-plane scene's level or "
+                            "\"include_triggers\" (bool), \"layers\" (string: only shapes on these collision "
+                            "layers, comma-separated) and \"level\" (int: a floor-plane scene's level or "
                             "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
   proto->addMethod(

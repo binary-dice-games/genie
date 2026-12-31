@@ -45,6 +45,10 @@ namespace bdg::genie {
  *  - `"linear_friction"` (`float`, default `0.0`) -- speed lost each second,
  *    in world units per second, whatever the speed: a body rolling or sliding
  *    on the ground of a top-down scene. Damping takes a share instead.
+ *  - `"collision_layer"` (string) and `"collides_with"` (string, comma-separated)
+ *    -- the layer it is on and those it touches, named by the project setting
+ *    `physics.layers` (spec/11_physics/DESIGN.md's "Collision layers"). Two
+ *    shapes touch when each one's list has the other's layer.
  *  - `"fixed_rotation"` (`bool`, default `false`) -- maps to
  *    `b2BodyDef::motionLocks.angularZ`.
  *  - `"gravity_scale"` (`float`, default `1.0`).
@@ -181,8 +185,20 @@ class rigidbody_component : public component {
   vec2 pending_impulse() const;
   /// @brief Cached read of `"pending_position"` via `vec2_field_view`.
   vec2 pending_position() const;
+  /// @brief Cached `get_as<string>("collision_layer"_key, "")`: the layer it
+  ///        is on (`collision_layers`).
+  std::string collision_layer() const {
+    return cached_field_or<std::string>(*this, collision_layer_field_, bison::key_t{"collision_layer"}, "");
+  }
+  /// @brief Cached `get_as<string>("collides_with"_key, "")`: the layers it
+  ///        touches, comma-separated; empty for every one.
+  std::string collides_with() const {
+    return cached_field_or<std::string>(*this, collides_with_field_, bison::key_t{"collides_with"}, "");
+  }
 
  private:
+  mutable bison::field_cache collision_layer_field_;
+  mutable bison::field_cache collides_with_field_;
   mutable bison::field_cache offset_field_;
   mutable bison::field_cache body_type_field_;
   mutable bison::field_cache density_field_;

@@ -41,6 +41,22 @@ void register_trigger_component() {
           attr<DisplayName>("Radius"),
           attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
           attr<Category>("Trigger"), attr<Order>(3)});
+  proto->addField(
+      "collision_layer"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Collision Layer"),
+          attr<Description>("The layer this is on, one of physics.layers in the project settings. Empty: "
+                            "\"Default\", where tilemaps are too."),
+          attr<Category>("Collision"), attr<Order>(20)});
+  proto->addField(
+      "collides_with"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Collides With"),
+          attr<Description>("Comma-separated layers this touches, e.g. \"Default, Enemy\". Empty: every one; "
+                            "\"None\": nothing. Two objects touch when each one's list has the other's layer."),
+          attr<Category>("Collision"), attr<Order>(21)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Trigger Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("trigger"), 35));

@@ -63,10 +63,10 @@ class scene : public bison::cloneable_dynamic<scene> {
     return h > 0.0f ? h : 32.0f;
   }
 
-  /// @brief `"gravity"`: how fast a floor agent falling off a ledge
-  ///        accelerates, in world units per second squared (floor plane,
-  ///        spec/54_tilemap_levels/DESIGN.md 3.2). Not negative; 0 drops
-  ///        the agent at once.
+  /// @brief `"gravity"`, in world units per second squared, not negative: of
+  ///        every rigid body of a vertical scene (spec/55_side_view/DESIGN.md
+  ///        2.2), or how fast a floor agent falling off a ledge accelerates
+  ///        (spec/54_tilemap_levels/DESIGN.md 3.2), where 0 drops it at once.
   float gravity() const { return std::max(get_as<float>(bison::key_t{"gravity"}, 980.0f), 0.0f); }
 
   /**
