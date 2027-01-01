@@ -2,7 +2,7 @@
 <map version="1.10" orientation="orthogonal" renderorder="right-down" width="128" height="18" tilewidth="16" tileheight="16" infinite="0">
  <tileset firstgid="1" source="kit.tsx"/>
  <tileset firstgid="201" source="frames.tsx"/>
- <layer id="1" name="Front" width="128" height="18" tintcolor="#211f30">
+ <layer id="1" name="Front" width="128" height="18">
   <properties>
    <property name="collision" type="bool" value="false"/>
    <property name="thickness" type="int" value="0"/>

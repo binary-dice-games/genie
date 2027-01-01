@@ -41,9 +41,9 @@
             "fields": {
               "tileset": "tilesets/levels.tileset",
               "color": [
-                0.12941176470588237,
-                0.12156862745098039,
-                0.18823529411764706,
+                1.0,
+                1.0,
+                1.0,
                 1.0
               ],
               "collision": false,

@@ -56,7 +56,8 @@ Each material is a block of 3 x 3 tiles (corners, edges, inside) and four inner 
 
 - **What the hero can touch is in full color.** Scenery fades into the
   wallpaper as in hazy air and stays solid: the *Haze* of its layer has the wallpaper's average color, 55 % in *Far*
-  and 75 % in *Hills*. What passes in front is nearly black.
+  and 75 % in *Hills*. What passes in front is
+  in shadow: a *Haze* of dark blue, 50 %.
 - Coins and stars are gold and turn; nothing else in a level does both.
 - What hurts is white and pointed, or red. What helps is gold.
 - Background patterns: 1 (blue stripes) for Factory, 4 (green diamonds) for Meadow, 5 for the menu.

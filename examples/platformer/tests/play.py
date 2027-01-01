@@ -308,10 +308,13 @@ def touch(game):
     check(game.place()[0] < x - 1, 'the stick runs to the left')
     game.send(finger(2, PAUSE), {'type': 'touch_up', 'finger': 2}, keep=True)
     game.until(lambda: not game.shown('TouchControls'), 'the pause to hide the controls')
-    time.sleep(0.2)         # the last steps before the pause
-    x = game.place()
-    game.send({'type': 'wait', 'ms': 300}, keep=True)
-    check(game.place() == x, 'a third finger presses an ordinary button, the pause')
+    check(game.shown('PausePanel'), 'a third finger presses an ordinary button, the pause')
+
+    def still():
+        x = game.place()
+        game.send({'type': 'wait', 'ms': 300}, keep=True)
+        return game.place() == x
+    game.until(still, 'the hero to stand still in the pause', 4)   # not at once after slow frames: gap 28 in the notes
     game.send({'type': 'release_all'})
     game.click(RESUME)
     game.until(lambda: game.shown('TouchControls'), 'the controls to come back')

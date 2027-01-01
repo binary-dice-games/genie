@@ -4462,6 +4462,7 @@
       "fields": {
         "camera_distance": 0.8,
         "description": "Before the level, dark: moves faster",
+        "haze": [0.1, 0.11, 0.2, 0.5],
         "name": "Front",
         "order": 4
       },
@@ -4500,7 +4501,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [0.12941177, 0.12156863, 0.1882353, 1.0],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -4525,7 +4525,7 @@
                 "overrides": "#d5f0544e TilemapComponent collision\n",
                 "prefab": "prefabs/factory-front.prefab",
                 "synced_nodes": "#d5f0544e",
-                "synced_revision": "d9ef608e27b17b2b"
+                "synced_revision": "5f88e5d1ddc4dacc"
               }
             }
           ],

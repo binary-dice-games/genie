@@ -955,6 +955,7 @@
       "fields": {
         "camera_distance": 0.8,
         "description": "Before the level, dark: moves faster",
+        "haze": [0.1, 0.11, 0.2, 0.5],
         "name": "Front",
         "order": 4
       },
@@ -995,7 +996,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [0.16862746, 0.16078432, 0.2509804, 1.0],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -1020,7 +1020,7 @@
                 "overrides": "#d5f0544e TilemapComponent collision\n",
                 "prefab": "prefabs/meadow-front.prefab",
                 "synced_nodes": "#d5f0544e",
-                "synced_revision": "b7ea791aff40b3e2"
+                "synced_revision": "045166462e3c73cc"
               }
             }
           ],

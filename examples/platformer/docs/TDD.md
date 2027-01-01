@@ -64,7 +64,7 @@ All stay below 400 units a second, where Box2D cuts speeds (measured).
 | Hills | Hills, faint | 2.25 | 4/9 | `meadow-hills`, `factory-hills` |
 | Far | Pillars and platforms, pale | 1.5 | 2/3 | `-far` |
 | World | **The level:** everything that moves or is touched | 1 | 1:1 | `meadow`, `factory` |
-| Front | A few dark blocks passing by | 0.8 | 5/4 | `-front` |
+| Front | A few blocks in shadow, passing by | 0.8 | 5/4 | `-front` |
 
 - A farther layer also looks smaller and shows more of itself: its maps reach past the ends of the level
   and below it (`tools/make_levels.py`).
@@ -162,7 +162,7 @@ that its Sprite shows its own image. Stopping with *Playing* would keep the fram
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building and playing found (9 to 27) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building and playing found (9 to 27) are closed; 8 comes later, 28 is open. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |

@@ -80,11 +80,10 @@ class Slice:
     The ground is WIDTH cells long. A farther slice shows more of itself and needs more cells: @p beside more to the
     left and right, @p below more under the level. What makes it look far is the *Haze* of its layer in the scene."""
 
-    def __init__(self, name, beside=0, below=0, tint=None):
+    def __init__(self, name, beside=0, below=0):
         self.name = name
         self.solid = name == "Ground"       # the rest is scenery
         self.beside, self.below = beside, below
-        self.tint = tint
         self.cells = {}  # (x, height) -> material
         self.tiles = {}  # (x, height) -> gid, single tiles
 
@@ -135,7 +134,7 @@ class Slice:
 
 def write_map(name, slice_):
     width, height = WIDTH + 2 * slice_.beside, HEIGHT + slice_.below
-    look = f' tintcolor="{slice_.tint}"' if slice_.tint else ""
+    look = ""
     if slice_.beside or slice_.below:  # cell (0, 0) of the level stays at the prefab's position
         look += f' offsetx="{-16 * slice_.beside}" offsety="{16 * slice_.below}"'
     rows = [",".join(str(slice_.tile(x, h)) for x in range(-slice_.beside, WIDTH + slice_.beside))
@@ -160,8 +159,8 @@ def hills_slice():
     return Slice("Hills", beside=22, below=12)
 
 
-def front_slice(tint):
-    return Slice("Front", tint=tint)
+def front_slice():
+    return Slice("Front")
 
 
 PLATE = [[29, 30], [45, 46]]
@@ -219,7 +218,7 @@ def meadow():
     for x0, x1, top in ((-22, -6, 9), (-8, 6, 6), (5, 22, 10), (21, 34, 7), (33, 52, 11), (51, 64, 8), (63, 82, 12),
                         (81, 95, 7), (94, 112, 10), (111, 126, 8), (125, 149, 11)):
         hills.fill("grass", x0, x1, -12, top)
-    front = front_slice("#2b2940")
+    front = front_slice()
     for x0, x1, top in ((0, 4, 2), (15, 18, 1), (28, 31, 2), (53, 57, 2), (63, 65, 1), (83, 87, 2), (112, 114, 1),
                         (121, 127, 2)):
         front.fill("warm", x0, x1, 0, top)
@@ -282,7 +281,7 @@ def factory():
     for x0, x1, top in ((-22, -5, 10), (-4, 9, 7), (10, 27, 11), (28, 41, 8), (42, 60, 12), (61, 74, 7), (75, 93, 10),
                         (94, 108, 6), (109, 127, 11), (128, 149, 8)):
         hills.fill("stone", x0, x1, -12, top)
-    front = front_slice("#211f30")
+    front = front_slice()
     for x0, x1, top in ((0, 3, 2), (12, 15, 1), (28, 31, 2), (64, 68, 2), (74, 76, 1), (88, 93, 2), (118, 120, 1),
                         (123, 127, 2)):
         front.fill("crate", x0, x1, 0, top)
