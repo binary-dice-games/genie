@@ -17,6 +17,7 @@ namespace bdg::genie {
 enum class builtin_shader : uint8_t {
   geometry_vert,
   geometry_frag,
+  geometry_filter_frag, ///< With mipmaps and pixel-art edges (spec/73_texture_filtering).
   lighting_vert,
   lighting_frag,         ///< Every output and the debug views.
   lighting_targets_frag, ///< Several targets, no debug views.

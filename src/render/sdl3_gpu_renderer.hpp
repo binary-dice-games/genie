@@ -237,6 +237,10 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   };
 
   target_group_state& target_group_for(const gpu_pass_desc& desc);
+  /// @brief An empty texture for an image file, with room for its mipmaps.
+  SDL_GPUTexture* create_path_texture(uint32_t width, uint32_t height);
+  /// @brief Fills the mipmaps of @p tex (from create_path_texture()).
+  void make_mipmaps(SDL_GPUTexture* tex, uint32_t width, uint32_t height);
   void upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height, const void* pixels);
   /// @brief Copies @p pixels into a region of @p tex. Recorded into the
   ///        frame's command buffer when one is open outside a render pass, so
@@ -248,7 +252,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUBufferBinding push_geometry(const void* data, uint32_t size);
   /// @brief Grows the shared quad index buffer to hold @p quads quads.
   bool reserve_quad_indices(uint32_t quads);
-  void bind_samplers(const compiled_pipeline& compiled, std::span<const ImTextureID> textures);
+  void bind_samplers(const compiled_pipeline& compiled, std::span<const ImTextureID> textures,
+      const quad_batch* batch = nullptr);
   /// @brief Drops what draw_quads() remembers as bound.
   void forget_bindings();
   /// @brief Submits @p cmd_, preceded by the one copy pass that uploads the
@@ -273,6 +278,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUSampler* nearest_sampler_ = nullptr; ///< For texture_filter::Nearest textures.
   SDL_GPUSampler* linear_repeat_sampler_ = nullptr; ///< texture_wrap::Repeat overrides.
   SDL_GPUSampler* nearest_repeat_sampler_ = nullptr;
+  SDL_GPUSampler* mipmap_sampler_ = nullptr; ///< `gpu_sampler_state::mipmaps`.
   std::atomic<bool> quit_{false};
   bool fullscreen_ = false;
   bool vsync_ = false;

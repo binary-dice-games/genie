@@ -101,6 +101,7 @@ void draw_game_cursor(viewport_frame& f) {
   geometry.set_overlay(any_quad_in(geometry.overlay, area));
   geometry.set_clip(std::nullopt);
   geometry.set_fade(1.0f);
+  geometry.set_filter(std::nullopt); // the texture's own, set below
   if (geometry.recording_aux()) {
     aux_recorder& aux = geometry.aux;
     aux.object_moved = false;

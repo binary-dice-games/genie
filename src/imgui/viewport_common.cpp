@@ -98,10 +98,9 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
   }
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
   if (id) {
-    // Pixel-art atlases ("filter": "nearest") are point-sampled wherever
-    // the renderer draws this page (deferred_capable_renderer::set_texture_filter()).
+    // The atlas's own "filter", and the mipmaps its padding allows.
     if (gpu)
-      gpu->set_texture_filter(id, atlas.filter());
+      gpu->set_texture_filter(id, atlas.filter(), static_cast<uint8_t>(atlas.mip_levels()));
   }
   atlas.set_cached_page_texture(channel, page_index, id);
   return id;

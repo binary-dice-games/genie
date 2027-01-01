@@ -84,7 +84,9 @@ struct packed_vertex {
   uint16_t u, v;    ///< steps of 1/32768
   uint8_t r, g, b, a; ///< unorm, times the scale in `data1`
   uint32_t data0;   ///< height (16) | emissive (8) | albedo slot (4) | normal slot (4)
-  uint32_t data1;   ///< upright kind, text, flat normal, normal signs and turn, text style, tint scale, offset
+  /// Upright kind, text, flat normal, normal signs and turn, text style or
+  /// sampling, tint scale, offset.
+  uint32_t data1;
 };
 
 /// @brief The second stream of the aux pass (aux_pass.vert.glsl).
@@ -101,6 +103,7 @@ struct vertex_material {
   bool flat_normal = false; ///< No normal map: `normal_slot` is unused.
   bool text = false;        ///< A glyph: `albedo_slot` is its page.
   uint32_t style = 0;       ///< Index into the run's text styles.
+  texture_sampling sampling; ///< Of any quad but a glyph, which has a style instead.
 };
 
 packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& material = {});
@@ -149,6 +152,10 @@ struct geometry_run {
   uint32_t first_texture = 0, texture_count = 0;
   uint32_t first_uniform = 0, uniform_size = 0; ///< A sprite shader's block.
   uint32_t first_style = 0, style_count = 0;    ///< Built-in runs' text styles.
+  texture_filter filter{}; ///< Of a sprite shader's albedo and normal.
+  /// Built-in runs: some quad needs mipmaps, pixel-art edges, or another
+  /// filter than its texture's sampler, so the filtering shader draws them.
+  bool filters = false;
   int32_t scissor = -1; ///< Index into `geometry_list::scissors`; -1 none.
   bool builtin = true;  ///< Drawn by the built-in shader and its 16 samplers.
 };
@@ -160,6 +167,10 @@ struct geometry_list {
   std::vector<aux_vertex> aux;         ///< Parallel to `vertices`; empty without aux data.
   std::vector<geometry_run> runs;
   std::vector<ImTextureID> textures;
+  /// Parallel to `textures`: the cheapest sampler that serves the run's quads.
+  std::vector<gpu_sampler_state> samplers;
+  /// Draws the built-in runs with `filters`; null: their own pipeline.
+  gpu_pipeline_id filter_pipeline = nullptr;
   std::vector<uint8_t> uniforms;
   std::vector<text_style> styles;
   std::vector<rect> scissors; ///< Clip-space (UI masks, spec/44_game_ui section 9.3).
@@ -173,6 +184,9 @@ struct geometry_list {
   bool unlit() const;
   std::span<const ImTextureID> textures_of(const geometry_run& run) const {
     return std::span(textures).subspan(run.first_texture, run.texture_count);
+  }
+  std::span<const gpu_sampler_state> samplers_of(const geometry_run& run) const {
+    return std::span(samplers).subspan(run.first_texture, run.texture_count);
   }
   std::span<const uint8_t> uniforms_of(const geometry_run& run) const {
     return std::span(uniforms).subspan(run.first_uniform, run.uniform_size);
@@ -245,7 +259,12 @@ class frame_builder {
   /// @param white         Bound to samplers a run leaves free.
   /// @param texture_slots Textures a built-in run may hold ("render.batch_textures",
   ///        at most `kTextureSlots`); 1 or less: one albedo and normal pair.
-  void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots);
+  /// @param textures      Says how each texture is sampled
+  ///        (`set_texture_filter()`); null: linear, without mipmaps.
+  /// @param filter_pipeline  `geometry_pipeline_desc(true)`'s, for the runs
+  ///        with `geometry_run::filters`.
+  void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots,
+      const deferred_capable_renderer* textures = nullptr, gpu_pipeline_id filter_pipeline = nullptr);
 
   /// @brief The white texture given to begin().
   ImTextureID white() const { return white_; }
@@ -261,6 +280,10 @@ class frame_builder {
   ///        (spec/52_visibility/DESIGN.md 3.4).
   void set_fade(float alpha) { fade_ = alpha; }
 
+  /// @brief How the quads appended from here on are sampled; none: as their
+  ///        albedo texture is registered. Glyphs are not affected.
+  void set_filter(std::optional<texture_filter> filter) { filter_ = filter; }
+
   /// @brief Appends one quad, extending the last run of the current list when
   ///        its state matches.
   void append_quad(const quad_material& material, const geometry_vertex (&source)[4]);
@@ -270,6 +293,7 @@ class frame_builder {
 
  private:
   geometry_run& run_for(const quad_material& material, vertex_material& slots);
+  texture_sampling sampling_for(ImTextureID albedo, bool text);
 
   geometry_list* current_ = &main;
   gpu_pipeline_id geometry_pipeline_ = nullptr;
@@ -278,6 +302,11 @@ class frame_builder {
   geometry_vertex last_[4] = {};
   std::optional<rect> clip_;
   float fade_ = 1.0f;
+  std::optional<texture_filter> filter_;
+  const deferred_capable_renderer* textures_ = nullptr;
+  /// The last answer of sampling_for(), before `filter_`.
+  ImTextureID sampled_{};
+  texture_sampling sampling_;
   bool record_aux_ = false;
 };
 

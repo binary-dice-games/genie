@@ -304,7 +304,8 @@
       "fields": {
         "name": "UI",
         "order": 2,
-        "screen_space": true
+        "screen_space": true,
+        "texture_filter": "Nearest"
       },
       "key": "UI",
       "objects": [

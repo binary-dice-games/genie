@@ -64,9 +64,10 @@ void texture_table(gpu_shader_desc& shader) {
     shader.glsl_sampler_names.push_back("tex" + std::to_string(i));
 }
 
-gpu_pipeline_desc geometry_pipeline_desc() {
+gpu_pipeline_desc geometry_pipeline_desc(bool filters) {
   gpu_pipeline_desc desc = builtin_pipeline_desc(
-      builtin_shader::geometry_vert, builtin_shader::geometry_frag, packed_layout(), sizeof(packed_vertex));
+      builtin_shader::geometry_vert, filters ? builtin_shader::geometry_filter_frag : builtin_shader::geometry_frag,
+      packed_layout(), sizeof(packed_vertex));
   texture_table(desc.fragment_shader);
   desc.fragment_shader.uniform_buffer_size = sizeof(geometry_uniforms);
   desc.fragment_shader.glsl_uniform_block = "GeometryUniforms";

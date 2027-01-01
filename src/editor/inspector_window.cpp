@@ -2874,9 +2874,23 @@ void inspector_window::build_meta_settings_section(
   std::vector<std::pair<std::string, field>> fields;
   if (toolchain == "texture_atlas") {
     fields.emplace_back("filter",
-        field{int32_t{meta->value("filter", std::string{"linear"}) == "nearest" ? 1 : 0}, attr<DisplayName>("Filter"),
-            attr<Enum>(Enum::table{{"Linear", 0}, {"Nearest", 1}})});
-    fields.emplace_back("padding", field{int32_t{meta->value("padding", 1)}, attr<DisplayName>("Padding")});
+        field{static_cast<int32_t>(
+                  texture_filter_named(meta->value("filter", std::string{"linear"})).value_or(texture_filter::Linear)),
+            attr<DisplayName>("Filter"),
+            attr<Description>("How the images are sampled where the project, the layer and the object leave it to "
+                              "the atlas."),
+            attr<Enum>(Enum::table{{"Linear", static_cast<int32_t>(texture_filter::Linear)},
+                {"Nearest", static_cast<int32_t>(texture_filter::Nearest)},
+                {"PixelArt", static_cast<int32_t>(texture_filter::PixelArt)}})});
+    const int32_t padding = meta->value("padding", 1);
+    fields.emplace_back("padding", field{int32_t{padding}, attr<DisplayName>("Padding")});
+    int32_t allowed = 0;
+    while (allowed < 6 && (2 << allowed) <= padding)
+      ++allowed;
+    fields.emplace_back("mipmaps",
+        field{int32_t{meta->value("mipmaps", allowed)}, attr<DisplayName>("Mipmaps"), attr<Range>(0.0, 6.0),
+            attr<Description>("Halved sizes used where the images are drawn smaller than they are, such as far "
+                              "ground in perspective. Each one doubles the padding needed (3: 8 pixels).")});
     const int32_t square = meta->value("page_size", 4096);
     fields.emplace_back(
         "page_width", field{int32_t{meta->value("page_width", square)}, attr<DisplayName>("Max Page Width")});
@@ -3120,7 +3134,9 @@ void inspector_window::on_asset_setting_changed(context& gs, const wish::object_
     const int32_t i = static_cast<int32_t>(v[0]);
     nlohmann::ordered_json json = i;
     if (name == "filter")
-      json = i == 1 ? "nearest" : "linear";
+      json = i == static_cast<int32_t>(texture_filter::Nearest) ? "nearest"
+          : i == static_cast<int32_t>(texture_filter::PixelArt) ? "pixel_art"
+                                                               : "linear";
     cmd = make_meta_setting_command(gs, asset_settings_->path, name, json);
   }
   if (cmd)

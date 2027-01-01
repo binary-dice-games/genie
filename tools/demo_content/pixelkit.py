@@ -469,14 +469,18 @@ def feet_pivots(atlas: str, names) -> list:
     return out
 
 
-def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None, colliders=None, occluders=None) -> None:
+def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None, colliders=None, occluders=None,
+                     mipmaps: int = 2) -> None:
     """The atlas ``.meta``; ``feet`` names base images that stand on the
     ground and get a feet pivot (see feet_pivots()); ``borders`` maps image
     names to nine-slice borders [left, top, right, bottom]; ``colliders`` and
-    ``occluders`` are their `.meta` entries."""
+    ``occluders`` are their `.meta` entries; ``mipmaps`` is for images drawn
+    smaller than they are, far away in perspective."""
     path = os.path.join(ASSETS, "textures", atlas + ".meta")
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": atlas}],
             "output_name": atlas, "page_size": page_size, "filter": "nearest", "padding": 2}
+    if mipmaps:
+        meta["mipmaps"] = mipmaps
     if feet:
         meta["pivots"] = feet_pivots(atlas, feet)
     if borders:

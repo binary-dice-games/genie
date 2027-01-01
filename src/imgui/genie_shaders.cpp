@@ -6,6 +6,7 @@
 ///        reference the generated headers' build-directory paths directly.
 #include "src/imgui/genie_shaders.hpp"
 
+#include "geometry_filter_frag_spv.h"
 #include "geometry_frag_spv.h"
 #include "geometry_vert_spv.h"
 #include "lighting_ambient_frag_spv.h"
@@ -34,6 +35,12 @@ const std::vector<uint8_t>& geometry_vert_spv() {
 
 const std::vector<uint8_t>& geometry_frag_spv() {
   static const std::vector<uint8_t> kBytes(geometry_frag_spv_bytes, geometry_frag_spv_bytes + geometry_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& geometry_filter_frag_spv() {
+  static const std::vector<uint8_t> kBytes(
+      geometry_filter_frag_spv_bytes, geometry_filter_frag_spv_bytes + geometry_filter_frag_spv_bytes_size);
   return kBytes;
 }
 

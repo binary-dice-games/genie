@@ -58,6 +58,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     std::vector<uint8_t> uniform_bytes;
     std::optional<rect> scissor; ///< set_gpu_scissor() in force (clip space).
     bool text = false;           ///< Glyph quads of a text_component.
+    texture_sampling sampling;   ///< Of the built-in geometry shader's quads that are no glyphs.
   };
 
   /// @brief Whether @p desc draws shadows on a receiver, clipped to its image.
@@ -130,7 +131,8 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
       }
       const bool changed = builtin && quad != 0 &&
           (next.albedo_slot != material.albedo_slot || next.normal_slot != material.normal_slot ||
-              next.flat_normal != material.flat_normal || next.text != material.text || next.style != material.style);
+              next.flat_normal != material.flat_normal || next.text != material.text || next.style != material.style ||
+              next.sampling.filter != material.sampling.filter);
       if (changed) {
         draws.push_back(rec);
         rec.vertex_bytes.clear();
@@ -329,6 +331,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   /// @brief Makes @p rec look like a draw of @p material's own textures.
   void set_material(draw_record& rec, const quad_batch& batch, const viewport::vertex_material& material) {
     rec.text = material.text;
+    rec.sampling = material.sampling;
     rec.textures = {batch.textures[material.albedo_slot]};
     rec.uniform_bytes.clear();
     if (material.text) {

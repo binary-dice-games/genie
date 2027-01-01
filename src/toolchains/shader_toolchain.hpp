@@ -51,7 +51,7 @@ class shader_toolchain : public toolchain {
   /// 1: binary `.shader` manifest (spec/40_binary_baked_assets).
   /// 2: GLSL for `sdl3_gl`, manifest first (spec/63_shader_thumbnails).
   uint32_t output_version() const override {
-    return 2;
+    return 3;
   }
 
   bool process(

@@ -758,6 +758,94 @@ TEST_F(TextureAtlasToolchainTest, PaddingExtrudesEdgePixelsAndKeepsRectSize) {
   stbi_image_free(page);
 }
 
+TEST_F(TextureAtlasToolchainTest, PixelArtFilterIsRecordedInManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, ", \"filter\": \"pixel_art\""), outputs, error)) << error;
+  EXPECT_EQ(read_manifest_filter(output_dir), "pixel_art");
+}
+
+// ── Mipmaps (spec/73_texture_filtering) ────────────────────────────────────
+
+TEST_F(TextureAtlasToolchainTest, PaddingSaysHowManyMipmapsThereAre) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  const std::pair<const char*, int> cases[] = {{"", 0}, {", \"padding\": 0", 0}, {", \"padding\": 2", 1},
+      {", \"padding\": 7", 2}, {", \"padding\": 8", 3}, {", \"padding\": 8, \"mipmaps\": 0", 0},
+      {", \"padding\": 2, \"mipmaps\": 3", 3}};
+  for (const auto& [fields, levels] : cases) {
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    ASSERT_TRUE(toolchain.process(make_input(256, fields), outputs, error)) << error;
+    const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+    EXPECT_EQ(bdg::genie::baked::decode_atlas(bytes.data(), bytes.size()).mip_levels, levels) << fields;
+  }
+  for (const char* fields : {", \"mipmaps\": -1", ", \"mipmaps\": 7"}) {
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    EXPECT_FALSE(toolchain.process(make_input(256, fields), outputs, error));
+    EXPECT_NE(error.find("mipmaps"), std::string::npos);
+  }
+}
+
+TEST_F(TextureAtlasToolchainTest, NoTexelOfAMipmapMixesTwoImages) {
+  // Odd sizes, each image one colour.
+  constexpr int kImages = 12, kLevels = 3, kTexel = 1 << kLevels;
+  for (int i = 0; i < kImages; ++i)
+    write_solid_png(images_dir / ("tile" + std::to_string(i) + "_color.png"), 5 + i * 3, 27 - i * 2,
+        static_cast<uint8_t>(20 + i * 20), 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, ", \"mipmaps\": 3"), outputs, error)) << error;
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+  ASSERT_EQ(data.albedo_pages, 1);
+  ASSERT_EQ(data.images.size(), size_t{kImages});
+
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  ASSERT_NE(page, nullptr);
+  const auto red = [&](int x, int y) { return int{page[(y * pw + x) * 4]}; };
+  for (const auto& img : data.images) {
+    // Every texel of the smallest mipmap that filtering inside the image reads.
+    const int x0 = (img.x - kTexel / 2) / kTexel * kTexel, y0 = (img.y - kTexel / 2) / kTexel * kTexel;
+    const int x1 = (img.x + img.w + kTexel / 2 + kTexel - 1) / kTexel * kTexel;
+    const int y1 = (img.y + img.h + kTexel / 2 + kTexel - 1) / kTexel * kTexel;
+    ASSERT_LE(x1, pw);
+    ASSERT_LE(y1, ph);
+    int wrong = 0;
+    for (int y = y0; y < y1; ++y)
+      for (int x = x0; x < x1; ++x)
+        wrong += red(x, y) != red(img.x, img.y);
+    EXPECT_EQ(wrong, 0) << img.name;
+  }
+  stbi_image_free(page);
+}
+
+TEST_F(TextureAtlasToolchainTest, TransparentPixelsTakeTheColourBesideThem) {
+  // A red dot in the middle of transparent black, and a far corner.
+  constexpr int kW = 17;
+  std::vector<uint8_t> pixels(kW * kW * 4);
+  uint8_t* dot = &pixels[(8 * kW + 8) * 4];
+  dot[0] = dot[3] = 255;
+  ASSERT_TRUE(stbi_write_png((images_dir / "dot_color.png").string().c_str(), kW, kW, 4, pixels.data(), kW * 4));
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(64), outputs, error)) << error;
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto img = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size()).images.at(0);
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  ASSERT_NE(page, nullptr);
+  const auto px = [&](int x, int y) { return page + ((img.y + y) * pw + img.x + x) * 4; };
+  EXPECT_EQ(px(8, 8)[3], 255);
+  EXPECT_EQ(px(7, 7)[0], 255); // its neighbours would darken the edge as black
+  EXPECT_EQ(px(7, 7)[3], 0);
+  EXPECT_EQ(px(10, 8)[0], 255);
+  EXPECT_EQ(px(0, 0)[0], 0); // too far to be blended with it
+  stbi_image_free(page);
+}
+
 // ── Pivots (spec/27_sprite_sorting step 1) ─────────────────────────────────
 
 namespace {

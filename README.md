@@ -209,6 +209,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades; sprite pivots, pivot events and colliders. |
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
+| [docs/texture_filtering.md](docs/texture_filtering.md) | Nearest, linear or antialiased pixel art per project, layer, object or atlas; mipmaps and atlas padding. |
 | [docs/perspective.md](docs/perspective.md) | Ground perspective: the camera setting, Flat/Upright objects, tilemap floors and walls, limits. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, touch buttons and sticks, panels, widget events, settings bindings, the Rect tool. |

@@ -190,6 +190,14 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
   sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
   linear_repeat_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  // The geometry pass's sampler (spec/73_texture_filtering); the ones above
+  // read the full-size image only (max_lod 0).
+  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+  sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  sampler_info.max_lod = static_cast<float>(kMaxMipLevels);
+  mipmap_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
   ImPlot::CreateContext(); // for Plot widgets (the performance panel)
@@ -272,7 +280,7 @@ void sdl3_gpu_renderer::teardown() {
   if (nearest_sampler_)
     SDL_ReleaseGPUSampler(device_, nearest_sampler_);
   nearest_sampler_ = nullptr;
-  for (SDL_GPUSampler** sampler : {&linear_repeat_sampler_, &nearest_repeat_sampler_}) {
+  for (SDL_GPUSampler** sampler : {&linear_repeat_sampler_, &nearest_repeat_sampler_, &mipmap_sampler_}) {
     if (*sampler)
       SDL_ReleaseGPUSampler(device_, *sampler);
     *sampler = nullptr;
@@ -475,7 +483,7 @@ void sdl3_gpu_renderer::release_texture(const std::string& src) {
     note_texture_released(it->second);
     const auto [w, h] = texture_dims_[src];
     --resident_textures_;
-    resident_texture_bytes_ -= static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+    resident_texture_bytes_ -= path_texture_bytes(w, h);
   }
   texture_dims_.erase(src);
   texture_times_.erase(src);
@@ -502,26 +510,43 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
   if (!pixels)
     return texture_cache_[src] = ImTextureID{};
 
-  SDL_GPUTextureCreateInfo tex_info{};
-  tex_info.type = SDL_GPU_TEXTURETYPE_2D;
-  tex_info.format = kColorTargetFormat;
-  tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-  tex_info.width = static_cast<Uint32>(w);
-  tex_info.height = static_cast<Uint32>(h);
-  tex_info.layer_count_or_depth = 1;
-  tex_info.num_levels = 1;
-  tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-  SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
-  upload_pixels_to_texture(tex, static_cast<uint32_t>(w), static_cast<uint32_t>(h), pixels);
+  SDL_GPUTexture* tex = create_path_texture(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+  upload_texture_region(tex, static_cast<uint32_t>(w), 0, static_cast<uint32_t>(h), pixels, /*cycle=*/false);
   stbi_image_free(pixels);
+  make_mipmaps(tex, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
 
   ImTextureID id = reinterpret_cast<ImTextureID>(tex);
   texture_cache_[src] = id;
   note_texture(id, src);
   ++resident_textures_;
-  resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+  resident_texture_bytes_ += path_texture_bytes(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
   texture_dims_[src] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
   return id;
+}
+
+SDL_GPUTexture* sdl3_gpu_renderer::create_path_texture(uint32_t width, uint32_t height) {
+  SDL_GPUTextureCreateInfo info{};
+  info.type = SDL_GPU_TEXTURETYPE_2D;
+  info.format = kColorTargetFormat;
+  // Mipmaps are made by drawing into them.
+  info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+  info.width = width;
+  info.height = height;
+  info.layer_count_or_depth = 1;
+  info.num_levels = 1 + mip_levels_of(width, height);
+  info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+  return SDL_CreateGPUTexture(device_, &info);
+}
+
+void sdl3_gpu_renderer::make_mipmaps(SDL_GPUTexture* tex, uint32_t width, uint32_t height) {
+  if (!tex || mip_levels_of(width, height) == 0)
+    return;
+  // Not inside a render pass, as in upload_texture_region().
+  const bool own = !cmd_ || current_render_pass_;
+  SDL_GPUCommandBuffer* cmd = own ? SDL_AcquireGPUCommandBuffer(device_) : cmd_;
+  SDL_GenerateMipmapsForGPUTexture(cmd, tex);
+  if (own)
+    submit(cmd);
 }
 
 void sdl3_gpu_renderer::upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height,
@@ -584,16 +609,9 @@ void sdl3_gpu_renderer::upload_texture_rows(
   if (it == partial_textures_.end()) {
     if (first_row != 0)
       return;
-    SDL_GPUTextureCreateInfo tex_info{};
-    tex_info.type = SDL_GPU_TEXTURETYPE_2D;
-    tex_info.format = kColorTargetFormat;
-    tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    tex_info.width = static_cast<Uint32>(width);
-    tex_info.height = static_cast<Uint32>(height);
-    tex_info.layer_count_or_depth = 1;
-    tex_info.num_levels = 1;
-    tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    it = partial_textures_.emplace(src, SDL_CreateGPUTexture(device_, &tex_info)).first;
+    it = partial_textures_
+             .emplace(src, create_path_texture(static_cast<uint32_t>(width), static_cast<uint32_t>(height)))
+             .first;
   }
 
   // No cycling: it would discard the rows uploaded before this band.
@@ -606,10 +624,11 @@ void sdl3_gpu_renderer::upload_texture_rows(
       /*cycle=*/false);
 
   if (first_row + rows >= height) {
+    make_mipmaps(it->second, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     texture_cache_[src] = reinterpret_cast<ImTextureID>(it->second);
     note_texture(texture_cache_[src], src);
     ++resident_textures_;
-    resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
+    resident_texture_bytes_ += path_texture_bytes(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     texture_dims_[src] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
     texture_times_[src] = write_time_of(src);
     partial_textures_.erase(it);
@@ -1055,7 +1074,10 @@ uint64_t sdl3_gpu_renderer::geometry_bytes() const {
   return bytes;
 }
 
-void sdl3_gpu_renderer::bind_samplers(const compiled_pipeline& compiled, std::span<const ImTextureID> textures) {
+void sdl3_gpu_renderer::bind_samplers(
+    const compiled_pipeline& compiled,
+    std::span<const ImTextureID> textures,
+    const quad_batch* batch) {
   if (textures.empty())
     return;
   const std::vector<gpu_sampler_state>& overrides = compiled.desc.fragment_shader.samplers;
@@ -1063,16 +1085,14 @@ void sdl3_gpu_renderer::bind_samplers(const compiled_pipeline& compiled, std::sp
   for (size_t i = 0; i < textures.size(); ++i) {
     note_texture_used(textures[i]);
     sampler_bindings_[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
-    if (i < overrides.size()) {
-      const bool nearest = overrides[i].filter == texture_filter::Nearest;
-      if (overrides[i].wrap == texture_wrap::Repeat)
-        sampler_bindings_[i].sampler = nearest ? nearest_repeat_sampler_ : linear_repeat_sampler_;
-      else
-        sampler_bindings_[i].sampler = nearest ? nearest_sampler_ : default_sampler_;
-    } else {
-      sampler_bindings_[i].sampler =
-          filter_of(textures[i]) == texture_filter::Nearest ? nearest_sampler_ : default_sampler_;
-    }
+    const gpu_sampler_state state = sampler_state_for(overrides, i, textures[i], batch);
+    const bool nearest = state.filter == texture_filter::Nearest;
+    if (state.mipmaps)
+      sampler_bindings_[i].sampler = mipmap_sampler_;
+    else if (state.wrap == texture_wrap::Repeat)
+      sampler_bindings_[i].sampler = nearest ? nearest_repeat_sampler_ : linear_repeat_sampler_;
+    else
+      sampler_bindings_[i].sampler = nearest ? nearest_sampler_ : default_sampler_;
   }
   SDL_BindGPUFragmentSamplers(
       current_render_pass_, 0, sampler_bindings_.data(), static_cast<Uint32>(sampler_bindings_.size()));
@@ -1185,7 +1205,7 @@ void sdl3_gpu_renderer::draw_quads(const quad_batch& batch) {
     SDL_BindGPUIndexBuffer(current_render_pass_, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     bound_quad_indices_ = true;
   }
-  bind_samplers(*compiled, batch.textures);
+  bind_samplers(*compiled, batch.textures, &batch);
   if (!batch.uniforms.empty())
     SDL_PushGPUFragmentUniformData(cmd_, 0, batch.uniforms.data(), static_cast<Uint32>(batch.uniforms.size()));
   SDL_DrawGPUIndexedPrimitives(current_render_pass_, batch.quad_count * 6, 1, batch.first_quad * 6, 0, 0);

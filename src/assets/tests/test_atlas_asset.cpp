@@ -183,6 +183,21 @@ TEST(AtlasAssetLoadContents, ParsesNearestFilter) {
   EXPECT_EQ(atlas->filter(), genie::texture_filter::Nearest);
 }
 
+TEST(AtlasAssetLoadContents, ParsesPixelArtFilterAndMipmaps) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kValidManifest)));
+  EXPECT_EQ(atlas->mip_levels(), 0);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(R"({
+  "page_size": 64,
+  "filter": "pixel_art",
+  "mip_levels": 3,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [{"name": "tile", "page": 0, "x": 8, "y": 8, "w": 32, "h": 32}]
+})")));
+  EXPECT_EQ(atlas->filter(), genie::texture_filter::PixelArt);
+  EXPECT_EQ(atlas->mip_levels(), 3);
+}
+
 TEST(AtlasAssetLoadContents, PivotDefaultsToCentre) {
   auto path = write_temp_atlas(kValidManifest);
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);

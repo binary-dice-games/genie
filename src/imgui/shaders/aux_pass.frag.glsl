@@ -31,8 +31,8 @@ SAMPLER(14) uniform sampler2D tex14;
 SAMPLER(15) uniform sampler2D tex15;
 
 // GLSL 3.30 and ES 3.00 cannot index samplers with a varying, so the slot is
-// switched on. Every texture has one mip level, and derivatives are undefined
-// inside the branches: sample level 0.
+// switched on. Derivatives are undefined inside the branches: sample the
+// full-size image.
 vec4 slot_texel(uint slot, vec2 uv) {
   switch (slot) {
     case 0u:

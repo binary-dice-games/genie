@@ -139,10 +139,12 @@ packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& mater
   } else if (std::abs(v.upright - kLeft) < 0.001f) {
     kind = 4;
   }
+  const uint32_t sampling =
+      static_cast<uint32_t>(material.sampling.filter) | std::min<uint32_t>(material.sampling.mip_levels, 7u) << 2;
   const uint32_t turn = static_cast<uint32_t>(std::clamp(std::abs(v.normal_x) - 1.0f, 0.0f, 3.0f) + 0.5f);
   out.data1 = kind | (material.text ? kTextBit : 0u) | (material.flat_normal ? kFlatNormalBit : 0u) |
       (v.normal_x < 0.0f ? kNegXBit : 0u) | (v.normal_y < 0.0f ? kNegYBit : 0u) | turn << kTurnShift |
-      (material.style & 63u) << kStyleShift | scale << kScaleShift | offset << kOffsetShift;
+      (material.text ? material.style & 63u : sampling) << kStyleShift | scale << kScaleShift | offset << kOffsetShift;
   return out;
 }
 
@@ -175,7 +177,11 @@ geometry_vertex unpack_vertex(const packed_vertex& v, vertex_material* material)
     material->normal_slot = v.data0 >> 28 & 15u;
     material->flat_normal = (v.data1 & kFlatNormalBit) != 0;
     material->text = (v.data1 & kTextBit) != 0;
-    material->style = v.data1 >> kStyleShift & 63u;
+    const uint32_t bits = v.data1 >> kStyleShift & 63u;
+    material->style = material->text ? bits : 0;
+    material->sampling = {};
+    if (!material->text)
+      material->sampling = {static_cast<texture_filter>(bits & 3u), static_cast<uint8_t>(bits >> 2)};
   }
   return out;
 }
@@ -185,6 +191,7 @@ void geometry_list::clear() {
   aux.clear();
   runs.clear();
   textures.clear();
+  samplers.clear();
   uniforms.clear();
   styles.clear();
   scissors.clear();
@@ -203,17 +210,25 @@ bool geometry_list::unlit() const {
   return true;
 }
 
-void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots) {
+void frame_builder::begin(
+    gpu_pipeline_id geometry, ImTextureID white, int texture_slots, const deferred_capable_renderer* textures,
+    gpu_pipeline_id filter_pipeline) {
   white_ = white;
   main.clear();
   overlay.clear();
   main.fill = white;
   overlay.fill = white;
+  main.filter_pipeline = filter_pipeline;
+  overlay.filter_pipeline = filter_pipeline;
   current_ = &main;
   geometry_pipeline_ = geometry;
   texture_slots_ = std::min(texture_slots, kTextureSlots);
   clip_.reset();
   fade_ = 1.0f;
+  filter_.reset();
+  textures_ = textures;
+  sampled_ = {};
+  sampling_ = {};
   record_aux_ = false;
   aux = {};
   stats = nullptr;
@@ -222,6 +237,17 @@ void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int textu
   edges = {};
   form_shading = false;
   solid_map = nullptr;
+}
+
+texture_sampling frame_builder::sampling_for(ImTextureID albedo, bool text) {
+  if (textures_ && albedo != sampled_) {
+    sampled_ = albedo;
+    sampling_ = textures_->sampling_of(albedo);
+  }
+  texture_sampling out = sampling_;
+  if (filter_ && !text)
+    out.filter = *filter_;
+  return out;
 }
 
 /// @brief The run @p material's next quad joins (the last one, or a new one),
@@ -234,6 +260,9 @@ geometry_run& frame_builder::run_for(const quad_material& material, vertex_mater
   slots = {};
   slots.text = !program && material.text;
   slots.flat_normal = !program && (slots.text || !material.normal);
+  const texture_sampling sampling = sampling_for(material.albedo, slots.text);
+  if (!slots.text)
+    slots.sampling = sampling;
   const ImTextureID normal = slots.flat_normal ? ImTextureID{} : material.normal;
 
   bool same_shader = false, same_textures = false, joins = false;
@@ -256,7 +285,8 @@ geometry_run& frame_builder::run_for(const quad_material& material, vertex_mater
     }
     bool same_params = true;
     if (program)
-      same_params = std::ranges::equal(list.uniforms_of(last), program->uniforms);
+      same_params = last.filter == slots.sampling.filter &&
+          std::ranges::equal(list.uniforms_of(last), program->uniforms);
     else if (slots.text && last.style_count >= static_cast<uint32_t>(kTextStyles))
       same_params = std::ranges::find(list.styles_of(last), *material.text) != list.styles_of(last).end();
     const bool same_scissor =
@@ -280,7 +310,14 @@ geometry_run& frame_builder::run_for(const quad_material& material, vertex_mater
     run.first_uniform = static_cast<uint32_t>(list.uniforms.size());
     run.first_style = static_cast<uint32_t>(list.styles.size());
     if (program) {
+      run.filter = slots.sampling.filter;
       list.textures.insert(list.textures.end(), program->textures.begin(), program->textures.end());
+      // Of its albedo and normal. It may read them without the helpers, so
+      // mipmaps are always on.
+      list.samplers.resize(list.textures.size(),
+          sampling.filter == texture_filter::Nearest
+              ? gpu_sampler_state{texture_filter::Nearest}
+              : gpu_sampler_state{texture_filter::Linear, texture_wrap::Clamp, /*mipmaps=*/true});
       run.texture_count = static_cast<uint32_t>(program->textures.size());
       list.uniforms.insert(list.uniforms.end(), program->uniforms.begin(), program->uniforms.end());
       run.uniform_size = static_cast<uint32_t>(program->uniforms.size());
@@ -295,13 +332,27 @@ geometry_run& frame_builder::run_for(const quad_material& material, vertex_mater
 
   geometry_run& run = list.runs.back();
   if (!program) {
+    const bool nearest = sampling.filter == texture_filter::Nearest;
+    const bool mipmaps = !slots.text && !nearest && sampling.mip_levels > 0;
+    const gpu_sampler_state sampler{
+        nearest ? texture_filter::Nearest : texture_filter::Linear, texture_wrap::Clamp, mipmaps};
+    run.filters = run.filters || mipmaps || (!slots.text && sampling.filter == texture_filter::PixelArt);
     // Only the last run grows, so its table stays at the end of the list.
     auto slot_of = [&](ImTextureID texture) {
       const std::span<const ImTextureID> table = list.textures_of(run);
       const auto found = std::ranges::find(table, texture);
-      if (found != table.end())
-        return static_cast<uint32_t>(found - table.begin());
+      if (found != table.end()) {
+        const auto slot = static_cast<uint32_t>(found - table.begin());
+        gpu_sampler_state& shared = list.samplers[run.first_texture + slot];
+        if (shared.filter != sampler.filter) {
+          shared.filter = texture_filter::Linear;
+          run.filters = true; // which reads a texel's centre for nearest quads
+        }
+        shared.mipmaps = shared.mipmaps || mipmaps;
+        return slot;
+      }
       list.textures.push_back(texture);
+      list.samplers.push_back(sampler);
       return run.texture_count++;
     };
     slots.albedo_slot = slot_of(material.albedo);
@@ -388,9 +439,15 @@ geometry_buffer draw_geometry(deferred_capable_renderer& gpu, const geometry_lis
     batch.first_quad = run.first_quad;
     batch.quad_count = run.quad_count;
     std::array<ImTextureID, kTextureSlots> slots;
+    std::array<gpu_sampler_state, kTextureSlots> samplers;
     if (run.builtin) {
       slots = all_slots(list.textures_of(run), list.fill);
       batch.textures = slots;
+      samplers.fill({texture_filter::Nearest});
+      std::ranges::copy(list.samplers_of(run), samplers.begin());
+      batch.samplers = samplers;
+      if (run.filters && list.filter_pipeline)
+        batch.pipeline = list.filter_pipeline;
       size_t at = 0;
       for (const text_style& style : list.styles_of(run)) {
         std::copy_n(style.outline_color, 4, uniforms.outline_color[at]);
@@ -401,6 +458,7 @@ geometry_buffer draw_geometry(deferred_capable_renderer& gpu, const geometry_lis
       batch.uniforms = {reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms)};
     } else {
       batch.textures = list.textures_of(run);
+      batch.samplers = list.samplers_of(run).first(std::min<size_t>(run.texture_count, 2));
       batch.uniforms = list.uniforms_of(run);
     }
     gpu.draw_quads(batch);

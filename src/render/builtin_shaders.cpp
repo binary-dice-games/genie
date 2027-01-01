@@ -42,6 +42,8 @@ shader_code code_of(builtin_shader shader) {
       return {GENIE_SPV(geometry_vert_spv), gl::kGeometryVertSrc};
     case builtin_shader::geometry_frag:
       return {GENIE_SPV(geometry_frag_spv), gl::kGeometryFragSrc};
+    case builtin_shader::geometry_filter_frag:
+      return {GENIE_SPV(geometry_filter_frag_spv), gl::kGeometryFilterFragSrc};
     case builtin_shader::lighting_vert:
       return {GENIE_SPV(lighting_vert_spv), gl::kLightingVertSrc};
     case builtin_shader::lighting_frag:

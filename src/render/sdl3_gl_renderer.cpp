@@ -158,6 +158,7 @@ void sdl3_gl_renderer::load_gl_functions() {
   GENIE_GL_LOAD(DeleteSamplers, "glDeleteSamplers");
   GENIE_GL_LOAD(BindSampler, "glBindSampler");
   GENIE_GL_LOAD(SamplerParameteri, "glSamplerParameteri");
+  GENIE_GL_LOAD(GenerateMipmap, "glGenerateMipmap");
 #undef GENIE_GL_LOAD
 
 #ifdef GENIE_GL_ES
@@ -301,7 +302,7 @@ void sdl3_gl_renderer::teardown() {
     buffer = 0;
   }
   if (sampler_objects_[0]) {
-    gl_.DeleteSamplers(4, sampler_objects_);
+    gl_.DeleteSamplers(kSamplerObjects, sampler_objects_);
     std::fill(std::begin(sampler_objects_), std::end(sampler_objects_), 0);
   }
   bound_samplers_ = {};
@@ -566,6 +567,7 @@ GLuint sdl3_gl_renderer::create_rgba8_texture(uint32_t width, uint32_t height, c
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0); // complete for the mipmapped sampler
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
       GL_UNSIGNED_BYTE, pixels);
   glBindTexture(GL_TEXTURE_2D, 0);
@@ -581,10 +583,19 @@ GLuint sdl3_gl_renderer::create_rgba16f_texture(uint32_t width, uint32_t height)
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
       GL_HALF_FLOAT, nullptr);
   glBindTexture(GL_TEXTURE_2D, 0);
   return tex;
+}
+
+void sdl3_gl_renderer::make_mipmaps(GLuint tex, uint32_t width, uint32_t height) {
+  forget_gl_state();
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(mip_levels_of(width, height)));
+  gl_.GenerateMipmap(GL_TEXTURE_2D);
+  glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void sdl3_gl_renderer::upload_pixels_to_texture(GLuint tex, uint32_t width, uint32_t height, const void* pixels) {
@@ -613,7 +624,7 @@ void sdl3_gl_renderer::release_texture(const std::string& src) {
     note_texture_released(it->second);
     const auto [w, h] = texture_dims_[src];
     --resident_textures_;
-    resident_texture_bytes_ -= static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+    resident_texture_bytes_ -= path_texture_bytes(w, h);
   }
   texture_dims_.erase(src);
   texture_times_.erase(src);
@@ -642,12 +653,13 @@ ImTextureID sdl3_gl_renderer::get_or_load_texture(const std::string& src, const 
 
   GLuint tex = create_rgba8_texture(static_cast<uint32_t>(w), static_cast<uint32_t>(h), pixels);
   stbi_image_free(pixels);
+  make_mipmaps(tex, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
 
   ImTextureID id = static_cast<ImTextureID>(tex);
   texture_cache_[src] = id;
   note_texture(id, src);
   ++resident_textures_;
-  resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+  resident_texture_bytes_ += path_texture_bytes(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
   texture_dims_[src] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
   return id;
 }
@@ -670,10 +682,11 @@ void sdl3_gl_renderer::upload_texture_rows(
       rgba + static_cast<size_t>(first_row) * static_cast<size_t>(width) * 4u);
   glBindTexture(GL_TEXTURE_2D, 0);
   if (first_row + rows >= height) {
+    make_mipmaps(it->second, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     texture_cache_[src] = static_cast<ImTextureID>(it->second);
     note_texture(texture_cache_[src], src);
     ++resident_textures_;
-    resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
+    resident_texture_bytes_ += path_texture_bytes(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     texture_dims_[src] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
     texture_times_[src] = write_time_of(src);
     partial_textures_.erase(it);
@@ -949,13 +962,17 @@ void sdl3_gl_renderer::bind_vertex_array(GLuint vao) {
   }
 }
 
-void sdl3_gl_renderer::bind_textures(const compiled_pipeline& compiled, std::span<const ImTextureID> textures) {
+void sdl3_gl_renderer::bind_textures(
+    const compiled_pipeline& compiled,
+    std::span<const ImTextureID> textures,
+    const quad_batch* batch) {
   if (!sampler_objects_[0]) {
-    gl_.GenSamplers(4, sampler_objects_);
-    for (int i = 0; i < 4; ++i) {
+    gl_.GenSamplers(kSamplerObjects, sampler_objects_);
+    for (int i = 0; i < kSamplerObjects; ++i) {
       const GLint filter = i & 1 ? GL_NEAREST : GL_LINEAR;
       const GLint wrap = i & 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-      gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MIN_FILTER, filter);
+      const bool mipmaps = i == kMipmapSampler;
+      gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : filter);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MAG_FILTER, filter);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_WRAP_S, wrap);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_WRAP_T, wrap);
@@ -970,12 +987,10 @@ void sdl3_gl_renderer::bind_textures(const compiled_pipeline& compiled, std::spa
       glBindTexture(GL_TEXTURE_2D, texture);
       bound_.textures[i] = texture;
     }
-    // Per-texture filtering (set_texture_filter(), pixel-art atlases) or
-    // the pipeline's per-binding override (gpu_shader_desc::samplers).
-    const bool nearest =
-        (i < overrides.size() ? overrides[i].filter : filter_of(textures[i])) == texture_filter::Nearest;
-    const bool repeat = i < overrides.size() && overrides[i].wrap == texture_wrap::Repeat;
-    const GLuint sampler = sampler_objects_[(nearest ? 1 : 0) + (repeat ? 2 : 0)];
+    const gpu_sampler_state state = sampler_state_for(overrides, i, textures[i], batch);
+    const bool nearest = state.filter == texture_filter::Nearest;
+    const bool repeat = state.wrap == texture_wrap::Repeat;
+    const GLuint sampler = sampler_objects_[state.mipmaps ? kMipmapSampler : (nearest ? 1 : 0) + (repeat ? 2 : 0)];
     if (bound_samplers_[i] != sampler) {
       gl_.BindSampler(static_cast<GLuint>(i), sampler);
       bound_samplers_[i] = sampler;
@@ -1120,7 +1135,7 @@ void sdl3_gl_renderer::draw_quads(const quad_batch& batch) {
     bound_.quad_second = batch.second;
   }
 
-  bind_textures(*compiled, batch.textures);
+  bind_textures(*compiled, batch.textures, &batch);
   apply_draw_state(*compiled, batch.uniforms.data(), batch.uniforms.size());
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(batch.quad_count * 6), GL_UNSIGNED_INT,
       reinterpret_cast<const void*>(uintptr_t{batch.first_quad} * 6 * sizeof(uint32_t)));

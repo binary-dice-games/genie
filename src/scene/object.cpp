@@ -349,6 +349,13 @@ bool visible_in_tree(const object& obj) {
   return true;
 }
 
+std::optional<texture_filter> filter_in_tree(const object& obj) {
+  for (const object* cur = &obj; cur; cur = cur->linked_parent())
+    if (const auto filter = cur->filter())
+      return filter;
+  return std::nullopt;
+}
+
 void link_parents(object& root) {
   auto root_ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
   layer* owning_layer = root_ud ? root_ud->owning_layer : nullptr;
@@ -479,6 +486,18 @@ void register_object() {
           attr<Description>("Comma-separated gameplay tags (e.g. \"player, enemy\"), matched by scripts' "
                             "has_tag() and genie.scene.find_by_tag()."),
           attr<Category>("Identity")});
+  proto->addField(
+      "texture_filter"_rkey,
+      field{
+          "Inherit"_rkey,
+          attr<DisplayName>("Texture Filter"),
+          attr<Description>("How the images of this object and its children are sampled. \"Nearest\": whole "
+                            "texels, for pixel art at whole-number zooms. \"Linear\": smooth. \"PixelArt\": sharp "
+                            "texels with antialiased edges, for pixel art in perspective or isometric views, "
+                            "rotated or at any zoom. \"Inherit\": as the parent, the layer, the project's "
+                            "render.texture_filter, then the atlas."),
+          attr<Enum>(Enum::table{{"Inherit", 0}, {"Nearest", 1}, {"Linear", 2}, {"PixelArt", 3}}),
+          attr<Category>("Rendering")});
   proto->addMethod(
       "has_tag"_rkey,
       method{

@@ -42,11 +42,22 @@ UNIFORM_BLOCK uniform GeometryUniforms {
 };
 
 void main() {
-  vec4 texel = slot_texel(v_material & 15u, v_uv);
+  bool text = (v_material & 256u) != 0u;
+  uint bits = v_material >> 10u; // a glyph's style, or how any other quad is sampled
+  uint albedo_slot = v_material & 15u;
+#ifdef TEXTURE_FILTERS
+  // The pages of an atlas have one size: these places do for both textures.
+  // Glyph pages are bound with the sampler they need.
+  texel_places places = places_to_read(
+      v_uv, dFdx(v_uv), dFdy(v_uv), vec2(slot_size(albedo_slot)), text ? 0u : bits & 3u, text ? 0.0 : float(bits >> 2u));
+  vec4 texel = slot_filtered(albedo_slot, places);
+#else
+  vec4 texel = slot_texel(albedo_slot, v_uv);
+#endif
   // Outside the branches: derivatives are undefined in non-uniform flow.
   float width = max(fwidth(texel.a), 1e-4);
-  if ((v_material & 256u) != 0u) {
-    uint style = v_material >> 10u;
+  if (text) {
+    uint style = bits;
     vec4 outline_color = outline_colors[style];
     vec4 params = text_params[style]; // x: 1 = SDF glyphs (else coverage), y: outline width (0..0.5)
     float fill;
@@ -81,8 +92,12 @@ void main() {
   // this shader never branches on its presence.
   // Mirrored around the [0,1] encoding's centre for a flipped tile; x and y
   // swap first for ground turned a quarter by the view.
-  vec2 normal_xy =
-      (v_material & 512u) != 0u ? vec2(128.0 / 255.0) : slot_texel((v_material >> 4u) & 15u, v_uv).xy;
+#ifdef TEXTURE_FILTERS
+  vec4 normal = slot_filtered((v_material >> 4u) & 15u, places);
+#else
+  vec4 normal = slot_texel((v_material >> 4u) & 15u, v_uv);
+#endif
+  vec2 normal_xy = (v_material & 512u) != 0u ? vec2(128.0 / 255.0) : normal.xy;
   normal_xy -= 0.5;
   int normal_turn = int(v_normal_turn + 0.5); // bit 0: swap, bit 1: eighth of a turn
   if (normal_turn == 1 || normal_turn == 3)

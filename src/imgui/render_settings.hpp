@@ -9,11 +9,13 @@
 #include "src/config/config.hpp"
 #include "src/imgui/occlusion_pass.hpp"
 #include "src/imgui/shadow_pass.hpp"
+#include "src/math/texture_filter.hpp"
 #include "src/render/geometry_batch.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace bdg::genie {
@@ -28,6 +30,8 @@ struct render_settings {
   float shadow_scale = 0.5f;
   int shadow_max_casters = 256;
   int batch_textures = viewport::kTextureSlots;
+  /// Of the whole game; none ("Auto"): each atlas's own.
+  std::optional<texture_filter> filter;
   bool sprite_backlight = true;
   bool ambient_occlusion = true;
 
@@ -51,6 +55,7 @@ class render_settings_cache {
       settings_.shadow_scale = std::clamp(config::get_as<float>("render.shadow_scale", 0.5f), 0.125f, 1.0f);
       settings_.shadow_max_casters = config::get_as<int32_t>("render.shadow_max_casters", 256);
       settings_.batch_textures = config::get_as<int32_t>("render.batch_textures", viewport::kTextureSlots);
+      settings_.filter = texture_filter_named(config::get_as<std::string>("render.texture_filter", "Auto"));
       settings_.sprite_backlight = config::get_as<bool>("render.sprite_backlight", true);
       settings_.ambient_occlusion = config::get_as<bool>("render.ambient_occlusion", true);
     }

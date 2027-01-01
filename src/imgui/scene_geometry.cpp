@@ -140,6 +140,7 @@ class scene_walk {
   void receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
       const rect& uv, ImTextureID albedo);
   float object_alpha(const object& obj);
+  std::optional<texture_filter> filter_of(const object& obj) const;
   bool cut_hides() const { return geometry_.cut && geometry_.cut->hides(); }
   /// Clip y to reference-plane units; 0: no facing data.
   float facing_scale() const {
@@ -197,6 +198,16 @@ float scene_walk::object_alpha(const object& obj) {
   return faded_alpha_;
 }
 
+/// How @p obj's images are sampled: as the nearest of itself, its parents, the
+/// layer and the project that says; none: as their atlases do
+/// (spec/73_texture_filtering/DESIGN.md).
+std::optional<texture_filter> scene_walk::filter_of(const object& obj) const {
+  if (const auto own = filter_in_tree(obj))
+    return own;
+  const auto shared = layer_->filter();
+  return shared ? shared : f_.settings.filter;
+}
+
 /// The image of a sprite (spec/42_sprite_surface/DESIGN.md section 4): its
 /// video's frame, else its atlas image (an animation frame or its own
 /// "image"). Null while it is loading. Shared by the draw loop and the shadow
@@ -248,8 +259,11 @@ void scene_walk::run() {
   flat_normal_ = f_.gpu.create_solid_texture(128, 128, 255, 255);
   white_ = f_.gpu.create_solid_texture(255, 255, 255, 255);
   // The geometry's storage is kept between frames.
-  geometry_.begin(pipeline_library::builtin(f_.gpu, pipeline_key(pipeline_kind::geometry), geometry_pipeline_desc),
-      white_, f_.settings.batch_textures);
+  const auto pipeline = [&](bool filters) {
+    return pipeline_library::builtin(f_.gpu, pipeline_key(pipeline_kind::geometry, {filters ? 1u : 0u}),
+        [&] { return geometry_pipeline_desc(filters); });
+  };
+  geometry_.begin(pipeline(false), white_, f_.settings.batch_textures, &f_.gpu, pipeline(true));
   if (f_.measured)
     geometry_.stats = &f_.stats;
   // Only what an ambient light (or none) reaches looks flat without it.
@@ -586,6 +600,7 @@ bool scene_walk::begin_cell(const mesh_cell_ref& cell, const view_2d& lv) {
   if (cut_alpha <= 0.0f)
     return false;
   geometry_.set_fade(seen_alpha * cut_alpha);
+  geometry_.set_filter(filter_of(obj));
   // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
   // with its clip as a scissor; one wholly outside it is culled.
   std::optional<rect> clip;

@@ -38,7 +38,7 @@ generated.
 
 | Path | Contents |
 |---|---|
-| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props and side-view ramps. |
+| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`, and `mipmaps` except for `ui`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props and side-view ramps. |
 | `assets/tilesets/` | `terrain`, `village`, `ramps` and `walls` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
 | `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine, and `NotoSansJP-Demo.ttf`: a subset of Noto Sans CJK JP (OFL 1.1, `NotoSansJP-Demo-OFL.txt`) holding ASCII, kana, CJK punctuation and the characters of `assets/i18n/ja*.lang`, swapped in for Japanese by `assets/i18n/ja.fonts` ([localization.md](localization.md)). |
 | `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |

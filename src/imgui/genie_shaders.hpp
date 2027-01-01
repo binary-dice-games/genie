@@ -21,6 +21,7 @@ namespace bdg::genie {
 
 const std::vector<uint8_t>& geometry_vert_spv();
 const std::vector<uint8_t>& geometry_frag_spv();
+const std::vector<uint8_t>& geometry_filter_frag_spv();
 const std::vector<uint8_t>& lighting_vert_spv();
 const std::vector<uint8_t>& lighting_frag_spv();
 const std::vector<uint8_t>& lighting_targets_frag_spv();

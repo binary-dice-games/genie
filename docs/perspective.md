@@ -189,6 +189,13 @@ stick direction as in any other view, in ground units: the same speed on the
 ground looks half as fast up and down the screen as across it. To convert a
 *screen offset* (a text parented to the camera), double its y first.
 
+## Steady pixel art
+
+Point-sampled pixel art flickers on tilted ground. Set the project's
+`render.texture_filter`, or the layer's **Texture Filter**, to `PixelArt`, and
+give the ground's atlas `"mipmaps": 3`; see
+[Texture filtering](texture_filtering.md). The demo project does both.
+
 ## Limits
 
 - Shadow softness does not widen toward the camera.

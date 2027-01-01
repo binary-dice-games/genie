@@ -73,7 +73,9 @@ void texture_table(gpu_shader_desc& shader);
 // / glsl_desktop_source (sdl3_gl_renderer) each enabled GPU backend needs, so
 // this one function serves every backend without render_viewport_deferred()
 // itself needing to know which concrete backend is active.
-gpu_pipeline_desc geometry_pipeline_desc();
+/// @param filters  The variant that samples each quad as its vertices say
+///        (`geometry_run::filters`), instead of through the bound samplers.
+gpu_pipeline_desc geometry_pipeline_desc(bool filters = false);
 
 /// @brief Seconds since this process's first deferred-mode frame -- the
 ///        value bound to a `Time`-usage shader parameter. A plain

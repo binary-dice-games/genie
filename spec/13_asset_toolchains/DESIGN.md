@@ -328,11 +328,11 @@ animated-texture playback is eventually built.
 **Options.** `"page_width"` and `"page_height"`, the largest page allowed,
 each defaulting to `"page_size"` (default 4096); `"padding"` (default 1, range
 0-64): pixels of extruded edge around each packed image, so filtering and
-sub-texel UV error never sample a neighbour; `"filter"`: `"linear"` (default)
-or `"nearest"` for pixel art. The filter is written into the manifest
-(`"filter"` key, read by `atlas_asset::filter()`; the renderer then
-point-samples the pages, spec/07_rendering/DESIGN.md "Texture filtering");
-a nearest atlas also point-samples its thumbnails and any channel image it
+sub-texel UV error never sample a neighbour; `"mipmaps"` (0-6, default: as
+many as the padding allows), which raises the padding and aligns the images;
+`"filter"`: `"linear"` (default), `"nearest"` or `"pixel_art"`. The last two
+are written into the manifest (`spec/73_texture_filtering/DESIGN.md`);
+an atlas that is not linear also point-samples its thumbnails and any channel image it
 has to resample. An animation name may contain hyphens (`walk-down`); only
 underscores split tokens.
 

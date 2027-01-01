@@ -87,7 +87,9 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * optional `"page_width"` and `"page_height"` (`int32_t`), each defaulting to
  * `"page_size"` (default 4096). The images are packed at that size, then the
  * pages shrink to the smallest area, each side a power of two or its maximum,
- * that needs no more pages. Writes:
+ * that needs no more pages. `"filter"`, `"padding"` and `"mipmaps"` say how
+ * the pages are sampled and how far the images lie apart
+ * (spec/73_texture_filtering/DESIGN.md). Writes:
  *  - `<output_name>.albedo.<n>.png` / `.normal.<n>.png`
  *    for each page `<n>` and each channel actually used anywhere in this
  *    atlas.
@@ -95,7 +97,7 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *    downscaled crop per logical image, referenced directly by the editor's
  *    Asset window (no cropped-subrect `Image` widget support needed).
  *  - `<output_name>.atlas` -- a binary baked manifest (`page_width`, `page_height`,
- *    filter, channel page counts and each logical image's page index,
+ *    filter, mipmaps, channel page counts and each logical image's page index,
  *    pixel rect, animation, pivot and slice -- `src/baked/baked_atlas.hpp`).
  *
  * **Pivots** (spec/27_sprite_sorting/DESIGN.md section 3.4). Two optional
@@ -174,7 +176,7 @@ class texture_atlas_toolchain : public toolchain {
   /// 3: rectangular pages. 5: lookup tables, 6: direction sets
   /// (spec/64_directional_sprites), 7: 16 directions.
   uint32_t output_version() const override {
-    return 7;
+    return 8;
   }
 
   bool process(
