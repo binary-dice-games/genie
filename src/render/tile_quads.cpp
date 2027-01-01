@@ -554,6 +554,9 @@ void block_painter::append(const wall_draw& w) const {
       if (code) {
         v.height = (draw.to_clip(ground[i]).y - clip[i].y) * facing_scale;
         v.upright = kFacingBase + static_cast<float>(*code);
+      } else if (q.normal.z > 0.0f && q.heights[i] != 0.0f && view.pitch != view_pitch::side) {
+        v.height = q.heights[i];
+        v.upright = kRaisedFlat;
       }
     }
     frame.append_quad(material, verts);
@@ -724,10 +727,12 @@ void append_wall_quads(
       v.a = t.a;
       v.normal_x = 1.0f;
       v.w = draw.depth(c.ground.y);
-      // A raised floor is lit as ground at its screen position (DESIGN 4.1).
       if (lit_upright && !w.flat()) {
         v.height = (draw.to_clip(c.ground).y - p.y) * facing_scale;
         v.upright = facing;
+      } else if (w.flat() && c.height != 0.0f && view.pitch != view_pitch::side) {
+        v.height = c.height;
+        v.upright = kRaisedFlat;
       }
       return v;
     };

@@ -47,7 +47,21 @@ atlas `.meta` `"occluders"` array like `"colliders"` (`box_px`, `circle_px`,
 A tile's **occluder** property is `None`, `Full` (the whole cell) or
 `Collision` (its collision shapes). Adjacent `Full` cells merge into one
 outline. The Tilemap Component's `Occlusion` and `Light Mask` fields switch the
-layer on and off.
+layer on and off. Colored [blocks](tilemaps.md#blocks) block light too, as do blocks
+with an occluding tile on a side.
+
+## Levels
+
+On a map with [levels](tilemaps.md), a Point light belongs to the floor, block or ramp
+under it, found by its `position.z`. Only what stands on that same level blocks it:
+
+- A torch on a platform lights the platform's top, and the ground around it over
+  the walls of the lower level. A wall that must stop it has to be one level taller.
+- A torch on the ground is blocked by the platform. It lights the top of the
+  platform's blocks, as it lights the inside of any occluder.
+
+An Occluder Component is on the level its own object stands on. Directional lights
+are blocked by level 0 only.
 
 ## Settings
 

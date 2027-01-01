@@ -337,9 +337,9 @@ nothing moves bodies between rows yet.
 [ground perspective](perspective.md) also those seen from the side. A wall tile whose
 `collision` is not `None` is a thin solid strip `"wall_thickness"` world units
 wide (default 4) that physics and navigation respect, so a doorway is just an
-empty edge. Walls cast shadows, and those with an `occluder` block light. Only
-level-0 walls collide, block paths and occlude light. Side walls do not receive
-shadows.
+empty edge. Walls cast shadows, and those with an `occluder` block light. They
+collide, block paths and [block light and sight](occlusion.md#levels) on their own level.
+Side walls do not receive shadows.
 
 Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
 `south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and

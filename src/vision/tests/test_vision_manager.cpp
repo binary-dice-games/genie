@@ -243,6 +243,31 @@ TEST_F(VisionManagerTest, IlluminationIsSeparateFromVisibility) {
   EXPECT_TRUE(vision->can_see(*sc, {-100, 0}));
 }
 
+// An eye on a platform looks over the blocks of the ground below, and is stopped
+// by what stands on the platform's own level (spec/54_tilemap_levels 3.6).
+TEST_F(VisionManagerTest, AnEyeOnAPlatformSeesOverLowerBlocks) {
+  (*sc)["cell_size"_key] = 16.0f; // blocks need a map on the scene's grid
+  auto ground = add_object("Ground", {0, 0});
+  auto map = add<genie::tilemap_component>(*ground, "TilemapComponent"_key);
+  const genie::block_ref cube{*genie::parse_block_shape("cube"), 0, true, {}, 1};
+  map->set_blocks({{0, 0}}, 0, cube);  // the platform
+  map->set_blocks({{4, -1}, {4, 0}, {4, 1}}, 0, cube); // east: a wall on the ground
+  map->set_blocks({{-4, -1}, {-4, 0}, {-4, 1}}, 0, cube); // west: one level taller
+  map->set_blocks({{-4, -1}, {-4, 0}, {-4, 1}}, 1, cube);
+  auto eye = add_object("Viewer", {8, 8});
+  auto viewer = add<genie::vision_component>(*eye, "VisionComponent"_key);
+  (*viewer)["range"_key] = 200.0f;
+  const auto stand_at = [&](float z) {
+    (*eye->find_component("PoseComponent"_key))["position"_key] = std::vector<float>{8, 8, z};
+  };
+  stand_at(16.0f);
+  EXPECT_TRUE(vision->can_see(*sc, {120, 8}));
+  EXPECT_FALSE(vision->can_see(*sc, {-120, 8}));
+  EXPECT_TRUE(vision->line_of_sight(*sc, {8, 8}, {120, 8}, 1, 1));
+  EXPECT_FALSE(vision->line_of_sight(*sc, {8, 8}, {-120, 8}, 1, 1));
+  EXPECT_FALSE(vision->line_of_sight(*sc, {40, 8}, {120, 8}));
+}
+
 TEST_F(VisionManagerTest, TilemapAnswersSightAsTileProperties) {
   add_viewer();
   add_wall(50);

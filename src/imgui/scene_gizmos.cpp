@@ -1149,7 +1149,8 @@ void draw_viewer_gizmo(ImDrawList* dl, const view_2d& view, layer& lyr, object& 
   const float heading = std::atan2(forward.y, forward.x);
 
   std::vector<occlusion::edge> edges;
-  gather_occluder_edges(lyr, rect{{at.x - range, at.y - range}, {at.x + range, at.y + range}}, edges);
+  gather_occluder_edges(lyr, rect{{at.x - range, at.y - range}, {at.x + range, at.y + range}}, edges, 1,
+      view.pitch == view_pitch::side ? 0 : storey_under(lyr, at, height_of(obj)).level);
   std::vector<occlusion::texel> row;
   if (!edges.empty())
     row = occlusion::build_point_row(edges, at, viewer.occlusion_mask(), 1.0f, 1024);

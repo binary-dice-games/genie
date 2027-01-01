@@ -129,9 +129,12 @@ sight_rows gather_sight_viewers(
     ol.mask = v.occlusion_mask();
     const rect bounds{{f.floor.x - range, f.floor.y - range}, {f.floor.x + range, f.floor.y + range}};
     const auto to_view = [&](vec2 p) { return base.turn(f.lyr->layer_to_view(p, base.camera)); };
-    ol.edge_source = occlusion_edge_source(occluders.revision(*f.lyr), bounds, to_view);
+    // Blocks of the eye's own level stop it; it looks over lower ones.
+    const int32_t level =
+        base.pitch == view_pitch::side ? 0 : storey_under(*f.lyr, f.floor, height_of(*f.obj)).level;
+    ol.edge_source = occlusion_edge_source(occluders.revision(*f.lyr), bounds, to_view, level);
     if (!row_kept || !row_kept(ol)) {
-      occluders.gather(*f.lyr, bounds, ol.edges);
+      occluders.gather(*f.lyr, bounds, ol.edges, 1, level);
       if (ol.edges.empty())
         continue;
       for (occlusion::edge& e : ol.edges) {
@@ -202,9 +205,15 @@ ImTextureID update_sight_window(
       std::min(hi.x - lo.x, hi.y - lo.y) * map_layer->parallax_scale() * 0.5f,
       1.0f);
 
-  // The view's ground, with room for upright pixels standing below it.
+  // The view's ground, with room for upright pixels standing below it and for
+  // raised floors, drawn above their own ground.
+  float raised = 0.0f;
+  map_layer->for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+    for (const face_ref& at : map.filled())
+      raised = std::max(raised, (map.grid_elevation() + static_cast<float>(at.level)) * map.level_unit());
+  });
   rect view = base.turn_rect(base.visible_rect());
-  view.max.y += 128.0f / base.ground_squash();
+  view.max.y += (128.0f + raised) / base.ground_squash();
   const float extent_x = view.max.x - view.min.x;
   const float extent_y = view.max.y - view.min.y;
   spacing = std::max(

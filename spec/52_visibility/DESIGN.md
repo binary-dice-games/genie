@@ -278,7 +278,7 @@ channels are those of the two new buffers, assigned above. Choices:
 | `can_see(x, y, channel=1)` | bool, computed now. |
 | `why(x, y, channel=1)` | `"visible"`, `"out_of_range"`, `"out_of_view"`, `"blocked"` or `"dark"`: the closest any viewer came. |
 | `visibility_of(object, channel=1)` | Fraction of the samples seen, computed now. |
-| `line_of_sight(x0, y0, x1, y1, mask=1)` | True when no occluder edge crosses the segment. No viewer needed (AI vision, gunfire). Occluders containing either end are ignored. |
+| `line_of_sight(x0, y0, x1, y1, mask=1, level=0)` | True when no occluder edge on that level crosses the segment. No viewer needed (AI vision, gunfire). Occluders containing either end are ignored. |
 | `light_level(x, y)` | The illumination level (3.3), computed now. |
 | `reveal(map, cells)`, `clear(map=None)` | Write the memory (cells are flat `[x0, y0, ...]`). |
 
@@ -366,7 +366,9 @@ session's cells, so it has no undo entry).
 
 ## 9. Future work
 
-- Occluder height, so eyes look over low cover.
+- Occluder height, so eyes look over low cover. Whole levels are done: an eye
+  is blocked by the occluders of the level it stands on
+  ([../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md) section 3.6).
 - Per-sprite cover (canopy, tall grass) reducing visibility.
 - Remembered content drawn as it was last seen (ghost sprites, stale doors).
 - Server-side relevancy (spec 39): do not replicate what a player cannot see.

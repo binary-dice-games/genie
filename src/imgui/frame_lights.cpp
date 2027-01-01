@@ -81,7 +81,8 @@ class light_collector {
   void find_lights();
   void keep_the_most_relevant();
   void add_light(const found_light& entry);
-  void add_occlusion(const found_light& entry, const light_placement& place, gpu_light_uniform& u, vec2 travel);
+  void add_occlusion(
+      const found_light& entry, const light_placement& place, int32_t level, gpu_light_uniform& u, vec2 travel);
   void add_shadow(const found_light& entry, const light_placement& place, const gpu_light_uniform& u, vec2 travel);
   void pick_shadow_lights();
   void build_occlusion();
@@ -122,6 +123,9 @@ void light_collector::find_lights() {
           // From the side a light's height, not its floor point, is screen up.
           if (side_)
             h = std::max(h, 1.0f);
+          else // what it lights on a raised floor is drawn that much higher
+            h = std::max(h, std::min(at.y + reach, seen.max.y + std::max(height_of(obj), 0.0f)) -
+                    std::max(at.y - reach, seen.min.y));
           entry.in_view = w >= 0.0f && h >= 0.0f;
           area = std::max(w, 0.0f) * std::max(h, 0.0f);
         }
@@ -250,8 +254,14 @@ void light_collector::add_light(const found_light& entry) {
   u._pad0 = -1.0f; // shadow channel: none (spec/33_2d_shadows/DESIGN.md 3.4)
   u._pad2 = 0.0f;  // shadow strength
   u.occ_row = 0.0f; // not occluded
+  // A Point light stands on a storey: it lights from there, past the blocks of
+  // lower ones (spec/54_tilemap_levels 3.6).
+  storey floor;
+  if (!side_ && !directional && !entry.ambient && view_.level_height > 0.0f)
+    floor = storey_under(light_layer, place.floor, height_of(*entry.obj));
+  u.occ_origin_x = floor.height * light_layer.parallax_scale();
   if (request_.settings.occlusion != occlusion_quality::Off && !entry.ambient && light.occludes())
-    add_occlusion(entry, place, u, travel);
+    add_occlusion(entry, place, floor.level, u, travel);
   // From the side, shadows are cast within the focused depth row only.
   if (request_.settings.shadows != shadow_quality::Off && !entry.ambient && light.casts_shadows() &&
       (!side_ || in_focus_row(view_, place.floor, view_.level_height)))
@@ -260,7 +270,7 @@ void light_collector::add_light(const found_light& entry) {
 }
 
 void light_collector::add_occlusion(
-    const found_light& entry, const light_placement& place, gpu_light_uniform& u, vec2 travel) {
+    const found_light& entry, const light_placement& place, int32_t level, gpu_light_uniform& u, vec2 travel) {
   layer& light_layer = *entry.light_layer;
   const light_component& light = *entry.light;
   const bool directional = entry.rank.directional;
@@ -299,9 +309,9 @@ void light_collector::add_occlusion(
     }
   } else {
     const auto to_view = [&](vec2 p) { return view_.turn(light_layer.layer_to_view(p, camera)); };
-    ol.edge_source = occlusion_edge_source(occluders_.revision(light_layer), bounds, to_view);
+    ol.edge_source = occlusion_edge_source(occluders_.revision(light_layer), bounds, to_view, level);
     if (!occlusion_row_kept(gpu_, request_.state_key, ol, request_.settings.occlusion_map())) {
-      occluders_.gather(light_layer, bounds, ol.edges);
+      occluders_.gather(light_layer, bounds, ol.edges, 1, level);
       for (occlusion::edge& e : ol.edges) {
         e.a = to_view(e.a);
         e.b = to_view(e.b);
@@ -416,6 +426,8 @@ void light_collector::run() {
   uniforms_.camera_zoom = view_.zoom;
   uniforms_.camera_perspective = side_ ? 0.0f : view_.perspective;
   uniforms_.ground_squash = view_.ground_squash();
+  uniforms_.ground_lift = side_ ? 0.0f : view_.lift;
+  uniforms_.ground_lean = view_.lean;
   uniforms_.viewport_width = view_.size.x;
   uniforms_.viewport_height = view_.size.y;
   uniforms_.debug_view = request_.debug_view;

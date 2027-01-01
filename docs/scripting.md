@@ -203,7 +203,7 @@ pose.members()                           # what a reference exposes
 | `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
 | `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()`, `broadcast(obj, name, ...)`, `predicted(obj)` | The network session (see "Multiplayer" below). |
 | `genie.NetVar(default)`, `@genie.rpc`, `self.net` | Network variables and remote calls. |
-| `genie.vision.can_see(x, y)`, `why`, `visibility_of(obj)`, `line_of_sight(x0, y0, x1, y1)`, `light_level(x, y)`, `reveal(map, cells)`, `clear(map=None)` | What viewers see ([visibility.md](visibility.md)). |
+| `genie.vision.can_see(x, y)`, `why`, `visibility_of(obj)`, `line_of_sight(x0, y0, x1, y1, mask=1, level=0)`, `light_level(x, y)`, `reveal(map, cells)`, `clear(map=None)` | What viewers see ([visibility.md](visibility.md)). |
 | `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
 | `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |
 

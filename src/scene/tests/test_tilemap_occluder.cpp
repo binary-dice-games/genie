@@ -227,6 +227,47 @@ TEST_F(TilemapOccluder, TileEditsRebuildTheCachedChunk) {
   EXPECT_TRUE(c.empty());
 }
 
+// A light or an eye is blocked by what stands on its own storey only
+// (spec/54_tilemap_levels DESIGN 3.6).
+TEST_F(TilemapOccluder, EachLevelHasItsOwnEdges) {
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  const genie::block_ref cube{*genie::parse_block_shape("cube"), 0, true, {}, 1};
+  map->set_blocks({{0, 0}, {1, 0}, {2, 0}}, 0, cube);
+  map->set_blocks({{2, 0}}, 1, cube);
+  auto g = layer_with(map, nullptr);
+  const auto width = [&](int32_t level) {
+    std::vector<oc::edge> edges;
+    genie::gather_occluder_edges(*g.lyr, kAll, edges, 1, level);
+    float lo = 1e9f, hi = -1e9f;
+    for (const auto& e : edges) {
+      lo = std::min({lo, e.a.x, e.b.x});
+      hi = std::max({hi, e.a.x, e.b.x});
+    }
+    return edges.empty() ? 0.0f : hi - lo;
+  };
+  EXPECT_FLOAT_EQ(width(0), 48.0f);
+  EXPECT_FLOAT_EQ(width(1), 16.0f);
+  EXPECT_FLOAT_EQ(width(2), 0.0f);
+  map->set_blocks({{1, 0}}, 1, cube); // the kept chunk of that level follows
+  EXPECT_FLOAT_EQ(width(1), 32.0f);
+  EXPECT_FLOAT_EQ(width(0), 48.0f);
+}
+
+TEST_F(TilemapOccluder, StoreyIsTheHighestFloorBelow) {
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  const genie::block_ref cube{*genie::parse_block_shape("cube"), 0, true, {}, 1};
+  map->set_blocks({{0, 0}}, 0, cube);
+  map->set_blocks({{0, 0}}, 3, cube); // hangs over it
+  auto g = layer_with(map, nullptr);
+  const auto under = [&](genie::vec2 at, float z) { return genie::storey_under(*g.lyr, at, z); };
+  EXPECT_EQ(under({8, 8}, 16.0f).level, 1);
+  EXPECT_FLOAT_EQ(under({8, 8}, 16.0f).height, 16.0f);
+  EXPECT_EQ(under({8, 8}, 40.0f).level, 1) << "a lamp held up on the platform";
+  EXPECT_EQ(under({8, 8}, 64.0f).level, 4);
+  EXPECT_EQ(under({40, 8}, 40.0f).level, 0) << "beside it there is only the ground";
+  EXPECT_EQ(under({8, 8}, 0.0f).level, 0);
+}
+
 TEST_F(TilemapOccluder, LightInsideTheRingsHoleStillSeesTheRing) {
   auto ts = occluder_set();
   std::vector<genie::tile_coord> cells;

@@ -18,6 +18,7 @@
 #include "src/render/occlusion_map.hpp"
 #include "src/scene/occluder_component.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_set>
@@ -29,15 +30,32 @@ namespace bdg::genie {
 class layer;
 class tilemap_component;
 
+/// @brief The floor something stands on or hangs over (`storey_under()`).
+struct storey {
+  int32_t level = 0;   ///< Scene level of that floor.
+  float height = 0.0f; ///< World units above level 0.
+};
+
+/**
+ * @brief The highest floor, block top or ramp of @p lyr's tilemaps at or below
+ *        height @p z over the ground point @p at; level 0 is always ground.
+ *
+ * It decides which occluders count for a light or an eye: those standing on
+ * the same level (spec/54_tilemap_levels/DESIGN.md section 3.6). A lamp hung
+ * high over level 0 belongs to level 0. Tilesets must be resolved.
+ */
+storey storey_under(layer& lyr, vec2 at, float z);
+
 /**
  * @brief Appends, in world space, the edges of every enabled occluder of
- *        @p lyr whose shape's bounds intersect @p bounds.
+ *        @p lyr standing on @p level whose shape's bounds intersect @p bounds.
  *
  * Shapes are appended whole (the "light inside" test needs closed loops) and
  * get consecutive polygon ids from @p first_polygon_id.
  * @return The next unused polygon id.
  */
-int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1,
+    int32_t level = 0);
 
 /**
  * @brief The world edges of one layer's occluders, kept between frames
@@ -54,7 +72,7 @@ class occluder_index {
   void sync_maps(layer& lyr);
 
   /// @brief As `gather_occluder_edges()`, from the last synchronization.
-  int gather(const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) const;
+  int gather(const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id, int32_t level) const;
 
   /// @brief The `OccluderComponent` part of `gather_slice_occluder_edges()`.
   int gather_slice_shapes(int32_t row, float level_height, vec2 offset, const rect& bounds,
@@ -71,6 +89,7 @@ class occluder_index {
   struct shape {
     rect bounds;
     std::vector<occlusion::edge> edges; ///< Empty: no shape.
+    int32_t level = 0;                  ///< Scene level it stands on.
   };
   struct component_entry {
     const occluder_component* component = nullptr; ///< Identity only.
@@ -85,7 +104,8 @@ class occluder_index {
     uint64_t tileset = 0;
     uint32_t mask = 0;
     transform2d world;
-    std::vector<std::pair<std::pair<int32_t, int32_t>, uint64_t>> chunks; ///< Chunk and revision.
+    int32_t base = 0; ///< Scene level of the map's level 0.
+    std::vector<std::pair<std::array<int32_t, 3>, uint64_t>> chunks; ///< Level, chunk x and y, and revision.
     std::vector<shape> shapes;
   };
   void sync_map(tilemap_component& map, map_entry& entry);
@@ -112,7 +132,8 @@ class frame_occluders {
   uint64_t revision(layer& lyr);
 
   /// @brief As `gather_occluder_edges()`, with the same result.
-  int gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+  int gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1,
+      int32_t level = 0);
 
   /// @brief As `gather_slice_occluder_edges()`, with the same result.
   int gather_slice(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,

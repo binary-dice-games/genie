@@ -188,11 +188,32 @@ TEST_F(FrameBuilderTest, ARunHoldsSixtyFourTextStyles) {
   EXPECT_EQ(frame.main.styles_of(frame.main.runs[1]).size(), 1u);
 }
 
+// A map or an object above the ground: what it draws knows its height, and what
+// lies flat says so (spec/54_tilemap_levels DESIGN 3.6).
+TEST_F(FrameBuilderTest, RaiseAddsToHeightsAndMarksFlatQuads) {
+  quad card = tagged(0.0f);
+  for (geometry_vertex& v : card.v)
+    v.upright = 1.0f, v.height = 8.0f;
+  frame.raise = 16.0f;
+  add(brick);
+  frame.append_quad(brick, card.v);
+  frame.raise = 0.0f;
+  add(brick);
+  const auto vertex = [&](size_t quad) { return unpack_vertex(frame.main.vertices[quad * 4], nullptr); };
+  EXPECT_NEAR(vertex(0).height, 16.0f, 0.1f);
+  EXPECT_EQ(vertex(0).upright, kRaisedFlat);
+  EXPECT_NEAR(vertex(1).height, 24.0f, 0.1f);
+  EXPECT_EQ(vertex(1).upright, 1.0f);
+  EXPECT_NEAR(vertex(2).height, 0.0f, 0.1f);
+  EXPECT_EQ(vertex(2).upright, 0.0f);
+}
+
 // ── Packing ─────────────────────────────────────────────────────────────────
 
 TEST(PackedVertexTest, KeepsWhatTheShadersRead) {
   for (const float upright :
-       {0.0f, 1.0f, 2.0f + 128.0f / 255.0f, 2.0f + 199.5f / 255.0f, 253.0f / 255.0f, 252.0f / 255.0f}) {
+       {0.0f, 1.0f, 2.0f + 128.0f / 255.0f, 2.0f + 199.5f / 255.0f, 253.0f / 255.0f, 252.0f / 255.0f,
+           kRaisedFlat}) {
     const geometry_vertex in{
         -0.5f, 0.75f, 0.25f, 1.0f, 0.5f, 1.0f, 0.5f, 3.0f, 1.0f, -37.5f, upright, -4.0f, 4.0f, 1.5f};
     vertex_material material{3, 14, false, true, 63};

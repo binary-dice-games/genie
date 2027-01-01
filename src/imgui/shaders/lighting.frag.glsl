@@ -49,7 +49,7 @@ SAMPLER(1) uniform sampler2D normal_tex;
 // Shadow mask (spec/33_2d_shadows/DESIGN.md section 3.4): one channel per
 // shadow-casting light, 0 = lit, 1 = fully shadowed.
 SAMPLER(2) uniform sampler2D shadow_tex;
-// Third G-buffer: (height above the sprite base as (h + 64) / 512, upright).
+// Third G-buffer: (height above the ground as (h + 64) / 512, upright).
 SAMPLER(3) uniform sampler2D facing_tex;
 // Light occlusion map (spec/50_light_occlusion): one row per occluded light.
 SAMPLER(4) uniform sampler2D occlusion_tex;
@@ -90,7 +90,7 @@ struct gpu_light {
   int light_type;
   vec2 cone;
   vec4 occ;   // row + 1 (0 = not occluded), strength, source size, reach
-  vec4 occ_a; // directional: frame origin.xy, travel.xy
+  vec4 occ_a; // directional: frame origin.xy, travel.xy; Point: x = height of the floor it stands on
   vec4 occ_b; // directional: s_min, s_max
 };
 
@@ -98,7 +98,9 @@ UNIFORM_BLOCK uniform LightingUniforms {
   vec4 camera; // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size; // width, height, debug view (1 = normals), occlusion bias
   ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps
-  vec4 ground;       // x = screen height of a unit of ground depth (spec/61; 1 = none)
+  // x = screen height of a unit of ground depth (spec/61; 1 = none), y = minus
+  // the camera's height, z = how much height converges under perspective
+  vec4 ground;
   gpu_light lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
   vec4 sight_window; // ground origin.xy, size.xy
@@ -333,16 +335,26 @@ void main() {
     back_weight = code > 63.5 ? 0.5 : 1.0;
     upright = 1.0;
   }
+  // g = 32/255: lying flat above the ground, as a raised floor or a block's top
+  // (spec/54_tilemap_levels DESIGN 3.6).
+  bool raised = abs(facing_code - 32.0) < 0.5;
+  if (raised)
+    upright = 0.0;
+  bool has_height = raised || upright > 0.5;
   float base_y = world_xy.y + height;
-  if ((persp_k != 0.0 || squash < 1.0) && upright > 0.5) {
-    // An upright pixel stands on a ground base point; its screen offset above
+  float lift = u.ground.y; // the camera's own height moves the ground down the screen
+  if (raised || lift != 0.0 || ((persp_k != 0.0 || squash < 1.0) && upright > 0.5)) {
+    // The pixel lies or stands over a ground base point; its screen offset above
     // the base is height scaled by the ground scale there. Solve for the base.
-    float base_sy = (sp.y + height) / max(1.0 - persp_k * height, 0.02);
+    float rise = (has_height ? height : 0.0) + lift;
+    float base_sy = (sp.y + rise) / max(1.0 - persp_k * rise, 0.02);
     float base_w = 1.0 / max(1.0 + persp_k * base_sy, 0.02);
     base_y = u.camera.y + base_sy * base_w / squash;
-    world_xy = vec2(u.camera.x + sp.x * base_w, base_y - height);
+    if (upright <= 0.5)
+      base_w = max(base_w - u.ground.z * persp_k * rise, 0.02);
+    world_xy = vec2(u.camera.x + sp.x * base_w, upright > 0.5 ? base_y - height : base_y);
   }
-  vec3 frag_pos = vec3(world_xy, 0.0);
+  float above_ground = has_height ? max(height, 0.0) : 0.0;
   vec3 lit = vec3(0.0);
   float occlusion_debug = 1.0;
   float illumination = 0.0;
@@ -358,13 +370,22 @@ void main() {
       continue;
     }
 
+    // A light on a raised floor stands that much above what lies lower; what
+    // stands on its floor is measured from there.
+    float light_floor = light_type == LIGHT_TYPE_POINT ? light.occ_a.x : 0.0;
+    float light_height = light.pos.z + max(light_floor - above_ground, 0.0);
+    vec3 frag_pos = vec3(world_xy, 0.0);
+    if (upright > 0.5)
+      frag_pos.y += min(above_ground, light_floor);
+    vec3 light_pos = vec3(light.pos.xy, light_height);
+
     // Out of range adds nothing: neither the surface (frag_pos) nor its place
     // on the ground, which differ on an upright sprite, is inside. The
     // occlusion view counts every light.
     if (light_type == LIGHT_TYPE_POINT && u.viewport_size.z < 3.5) {
       float reach = max(light.range, 0.0001) + 0.001;
-      vec3 to_surface = light.pos.xyz - frag_pos;
-      vec3 to_ground = vec3(ground_point - light.pos.xy, light.pos.z);
+      vec3 to_surface = light_pos - frag_pos;
+      vec3 to_ground = vec3(ground_point - light.pos.xy, light_height);
       if (dot(to_surface, to_surface) >= reach * reach && dot(to_ground, to_ground) >= reach * reach)
         continue;
     }
@@ -376,7 +397,7 @@ void main() {
       // sin(elevation): elevation 0 is the purely horizontal light of old.
       light_dir = normalize(vec3(-light.dir.xy, light.dir.z));
     } else {
-      vec3 to_light = light.pos.xyz - frag_pos;
+      vec3 to_light = light_pos - frag_pos;
       float dist = length(to_light);
       light_dir = dist > 0.0001 ? to_light / dist : vec3(0.0, 0.0, 1.0);
       float range = max(light.range, 0.0001);
@@ -413,7 +434,7 @@ void main() {
       vec2 away = ground_point - light.pos.xy;
       float range = max(light.range, 0.0001);
       float inner = clamp(light.dir.z, 0.0, range);
-      float dist = length(vec3(away, light.pos.z));
+      float dist = length(vec3(away, light_height));
       level *= 1.0 - clamp((dist - inner) / max(range - inner, 0.0001), 0.0, 1.0);
       if (light.cone.x > 0.0001) {
         float away_length = length(away);

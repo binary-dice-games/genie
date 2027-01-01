@@ -175,7 +175,7 @@ struct tile_occluder_outline {
   std::vector<collision_polygon> loops;
   /// The collision polygons of `Collision` tiles; each its own convex shape.
   std::vector<collision_polygon> shapes;
-  /// Level-0 wall faces of a map whose tile's `occluder` is not
+  /// Wall faces of a map whose tile's `occluder` is not
   /// `None`, as open segments, collinear runs merged.
   std::vector<std::array<vec2, 2>> walls;
 };
@@ -185,9 +185,14 @@ struct tile_occluder_outline {
  *        DESIGN 3.2): the tiles whose `occluder` property is `Full` with
  *        shared cell edges cancelled and collinear edges merged, plus the
  *        collision polygons of `Collision` tiles.
+ * @param level  The map's level to outline: its floor tiles, walls and blocks.
  */
 tile_occluder_outline tilemap_chunk_occluders(
-    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk);
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level = 0);
+
+/// @brief The chunks with something on @p level of the active page, and a stamp
+///        for each that changes when any of it does.
+std::vector<std::pair<tile_coord, uint64_t>> tilemap_occluder_chunks(const tilemap_component& map, int32_t level);
 
 /// @brief The light occluders of one depth row of an orthogonal map in the
 ///        vertical plane, in the coordinates of `tilemap_slice_collision()`.

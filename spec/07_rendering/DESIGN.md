@@ -186,8 +186,9 @@ batching").
 **Vertex.** Callers fill a `geometry_vertex` (14 floats): clip-space position
 and clip w (`view_2d::to_clip()`), `u`/`v` within the atlas image's sub-rect,
 emissive (the mesh's `"emissive"` or the emitter's; video 0), tint (the mesh's
-`"color"`, a particle's sampled colour, video white), height above the sprite's
-base, the upright code and the normal signs. `pack_vertex()` stores it in 28
+`"color"`, a particle's sampled colour, video white), height above the
+ground (a sprite's above its base, plus its object's), the upright code and the
+normal signs. `pack_vertex()` stores it in 28
 bytes (spec/66 REN-4):
 
 | Bytes | Field |
@@ -207,7 +208,9 @@ bytes (spec/66 REN-4):
 | 2 facing | height, coarse | upright code | height, remainder | coverage |
 
 Normal x/y are stored as in the normal map (`[0, 1]` encoding); z is rebuilt
-by the lighting pass. A quad without a normal map is flagged flat: the shader
+by the lighting pass. The upright code, of 255: 0 flat on the ground, 32 flat
+above it (spec/54), 64-191 a block's face (spec/71), 252 and 253 an isometric
+wall (spec/61), 254 a card judged at its occluder (spec/50), 255 upright. A quad without a normal map is flagged flat: the shader
 writes (128, 128) without a texture. Texels with alpha below 0.001 are
 discarded. Because the targets are blended over a cleared target, their colour
 channels hold coverage-weighted values: the lighting pass divides by coverage.

@@ -659,8 +659,11 @@ void scene_walk::add_cells(const std::vector<mesh_cell_ref>& cells) {
     object& obj = *cell.obj;
     // This object's view: raised by its height.
     view_2d lv = lv_;
+    float height = 0.0f;
     if (lv.level_height > 0.0f)
-      lv.lift += cell.item == mesh_cell_ref::kNoItem ? placed_height(obj) : layer_->placement(cell.item).height;
+      height = cell.item == mesh_cell_ref::kNoItem ? placed_height(obj) : layer_->placement(cell.item).height;
+    lv.lift += height;
+    geometry_.raise = lv.pitch == view_pitch::side ? 0.0f : height;
     if (!begin_cell(cell, lv))
       continue;
     const size_t quads = f_.stats.quads;
@@ -692,6 +695,7 @@ void scene_walk::add_cells(const std::vector<mesh_cell_ref>& cells) {
         add_sprite(cell, lv);
     }
   }
+  geometry_.raise = 0.0f;
 }
 
 /// The tiles of one map sorted next to each other draw in one call: a floor

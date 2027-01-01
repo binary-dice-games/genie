@@ -28,6 +28,11 @@ view stops them. Game logic can ask about it, and camera effects can use it
 An eye is blocked by the occluders of its own layer. Targets on any layer can
 be seen, by world position; parallax is ignored.
 
+On a map with levels, an eye belongs to the floor under it, like a
+[light](occlusion.md#levels): on a platform it looks over the walls of the level
+below, and only what stands on the platform's level stops it. Vision maps have no
+levels: a cell is seen or not, whatever is stacked on it.
+
 ## Asking from scripts
 
 ```python
@@ -38,7 +43,7 @@ if genie.vision.can_see(x, y):            # any viewer of channel 1
 genie.vision.why(x, y)                    # 'visible', 'out_of_range',
                                           # 'out_of_view', 'blocked', 'dark'
 genie.vision.visibility_of(enemy)         # 0..1
-genie.vision.line_of_sight(x0, y0, x1, y1)
+genie.vision.line_of_sight(x0, y0, x1, y1)   # level=1: what stands on that level
 genie.vision.light_level(x, y)            # how lit the point is
 genie.vision.reveal(map_object, [0, 0])   # mark cells explored
 genie.vision.clear()                      # forget every map (or one map)

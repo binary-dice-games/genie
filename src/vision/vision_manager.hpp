@@ -82,8 +82,9 @@ class vision_manager : public bison::dynamic, public save_participant {
   sight::verdict why(scene& sc, vec2 p, uint32_t channel = 1);
   /// @brief Fraction of @p obj's sample points seen by @p channel.
   float visibility_of(scene& sc, object& obj, uint32_t channel = 1);
-  /// @brief Whether no occluder of @p mask crosses the segment. Needs no eye.
-  bool line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask = 1);
+  /// @brief Whether no occluder of @p mask standing on @p level crosses the
+  ///        segment. Needs no eye.
+  bool line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask = 1, int32_t level = 0);
   /// @brief The illumination level (DESIGN 3.3) at @p p.
   float light_level(scene& sc, vec2 p);
 
@@ -145,6 +146,7 @@ class vision_manager : public bison::dynamic, public save_participant {
       frame_occluders& occluders,
       layer& lyr,
       const rect& bounds,
+      int32_t level,
       std::vector<occlusion::edge>& out);
   void update_maps(scene& sc, const world& w);
   void update_targets(scene& sc, const world& w, float dt);

@@ -2,6 +2,7 @@
 /// @file tilemap_occluder.cpp
 /// @brief Tile occluder outlines (spec/50_light_occlusion/DESIGN.md section 3.2).
 #include "src/assets/tileset_asset.hpp"
+#include "src/core/hash.hpp"
 #include "src/render/occlusion_map.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/block_shape.hpp"
@@ -52,13 +53,14 @@ void merge_collinear(collision_polygon& poly) {
   }
 }
 
-/// @brief Whether the block @p b in @p cell stops light: a colored one, or one
-///        with an occluding tile.
-bool block_occludes(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, const block_ref& b) {
+/// @brief Whether the block @p b in @p cell on @p level stops light: a colored
+///        one, or one with an occluding tile.
+bool block_occludes(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t level, const block_ref& b) {
   if (b.color)
     return true;
   for (tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
-    if (const int32_t id = map.get_tile(cell, std::nullopt, {side, 0}) & kTileIdMask;
+    if (const int32_t id = map.get_tile(cell, std::nullopt, {side, level}) & kTileIdMask;
         id && ts.occluder(id) != tile_occluder::None)
       return true;
   return false;
@@ -66,8 +68,27 @@ bool block_occludes(const tilemap_component& map, const tileset_asset& ts, tile_
 
 } // namespace
 
+std::vector<std::pair<tile_coord, uint64_t>> tilemap_occluder_chunks(const tilemap_component& map, int32_t level) {
+  std::vector<std::pair<tile_coord, uint64_t>> out;
+  if (level == 0) {
+    for (const tile_coord chunk : tilemap_collision_chunks(map))
+      out.emplace_back(chunk, tilemap_collision_revision(map, chunk));
+    return out;
+  }
+  std::map<std::pair<int32_t, int32_t>, uint64_t> found;
+  for (const tile_face face : {tile_face::floor, tile_face::south, tile_face::west, tile_face::north, tile_face::east,
+           tile_face::block})
+    for (const tile_coord chunk : map.chunk_coords(std::nullopt, {face, level})) {
+      uint64_t& stamp = found.try_emplace({chunk.x, chunk.y}, kHashSeed).first->second;
+      stamp = hash_combine(hash_combine(stamp, static_cast<uint64_t>(face)), map.chunk_revision(chunk, {face, level}));
+    }
+  for (const auto& [chunk, stamp] : found)
+    out.emplace_back(tile_coord{chunk.first, chunk.second}, stamp);
+  return out;
+}
+
 tile_occluder_outline tilemap_chunk_occluders(
-    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk) {
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
   tile_occluder_outline out;
   const tile_grid grid = map.grid(&ts);
   const int32_t x0 = chunk.x * kTileChunkSize;
@@ -83,15 +104,15 @@ tile_occluder_outline tilemap_chunk_occluders(
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
     for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
       const tile_coord cell{x0 + lx, y0 + ly};
-      const int32_t id = map.get_tile(cell);
+      const int32_t id = map.get_tile(cell, std::nullopt, {tile_face::floor, level});
       const tile_occluder kind = id ? ts.occluder(id) : tile_occluder::None;
       if (kind == tile_occluder::Collision)
         any_collision_tile = true;
       // A block occludes with its outline: a whole one as a Full tile does
       // (spec/71_block_shapes DESIGN 5.5).
-      const block_ref b = blocks ? map.block_at(cell, 0) : block_ref{};
+      const block_ref b = blocks ? map.block_at(cell, level) : block_ref{};
       bool full = kind == tile_occluder::Full;
-      if (!b.thin() && b.shape != ramp_shape_id() && block_occludes(map, ts, cell, b)) {
+      if (!b.thin() && b.shape != ramp_shape_id() && block_occludes(map, ts, cell, level, b)) {
         const block_shape& shape = shape_of(b);
         if (shape.faces_view) {
           // Like a sprite: its shadow is that of its picture.
@@ -145,13 +166,14 @@ tile_occluder_outline tilemap_chunk_occluders(
 
   if (any_collision_tile) {
     auto collision = tilemap_chunk_collision(
-        map, ts, chunk, [&](int32_t id) { return ts.occluder(id) == tile_occluder::Collision; });
+        map, ts, chunk, [&](int32_t id) { return ts.occluder(id) == tile_occluder::Collision; },
+        {tile_face::floor, level});
     out.shapes = std::move(collision);
   }
   out.shapes.insert(out.shapes.end(), block_feet.begin(), block_feet.end());
   const vec2 size = grid.cell_size();
   const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
-  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, 0, [](const block_ref& b) {
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, level, [](const block_ref& b) {
          return b.color ? std::optional<bool>{true} : std::nullopt;
        })) {
     if (run.along_x) {

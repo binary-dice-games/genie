@@ -132,12 +132,14 @@ packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& mater
   out.data0 = static_cast<uint32_t>(steps + 0.5f) | uint32_t{unorm8(v.emissive)} << 16 |
       (material.albedo_slot & 15u) << 24 | (material.normal_slot & 15u) << 28;
 
-  // `upright` is 0, 1, an isometric wall's code, 2 + (128 + dx / 2) / 255, or
-  // `kFacingBase` + a facing_code() of a block's face.
+  // `upright` is 0, 1, an isometric wall's code, 2 + (128 + dx / 2) / 255,
+  // `kRaisedFlat`, or `kFacingBase` + a facing_code() of a block's face.
   uint32_t kind = v.upright == 0.0f ? 0u : 1u, offset = 0;
   if (v.upright >= kFacingBase - 0.5f) {
     kind = 5;
     offset = static_cast<uint32_t>(v.upright - kFacingBase + 0.5f) & 127u;
+  } else if (v.upright == kRaisedFlat) {
+    kind = 6;
   } else if (v.upright >= 1.5f) {
     kind = 2;
     offset = static_cast<uint32_t>(std::clamp((v.upright - 2.0f) * 255.0f * 128.0f, 0.0f, 32767.0f) + 0.5f);
@@ -174,6 +176,7 @@ geometry_vertex unpack_vertex(const packed_vertex& v, vertex_material* material)
       : kind == 2        ? 2.0f + static_cast<float>(v.data1 >> kOffsetShift) / (128.0f * 255.0f)
       : kind == 3        ? kRight
       : kind == 5        ? kFacingBase + static_cast<float>(v.data1 >> kOffsetShift & 127u)
+      : kind == 6        ? kRaisedFlat
                          : kLeft;
   const float magnitude = 1.0f + static_cast<float>(v.data1 >> kTurnShift & 3u);
   out.normal_x = v.data1 & kNegXBit ? -magnitude : magnitude;
@@ -360,6 +363,12 @@ geometry_run& frame_builder::run_for(const quad_material& material, vertex_mater
 
 void frame_builder::append_quad(const quad_material& material, const geometry_vertex (&source)[4]) {
   geometry_vertex verts[4] = {source[0], source[1], source[2], source[3]};
+  if (raise != 0.0f)
+    for (geometry_vertex& v : verts) {
+      if (v.upright == 0.0f)
+        v.upright = kRaisedFlat;
+      v.height += raise;
+    }
   if (fade_ < 1.0f) {
     for (geometry_vertex& vert : verts)
       vert.a *= fade_;
