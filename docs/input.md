@@ -52,7 +52,7 @@ def on_tick(self, dt):
 
 | `genie.input` | |
 |---|---|
-| `allow_joining(action, max_players=8)`, `stop_joining()` | A device without a player that presses this button gets one. That press only joins. |
+| `allow_joining(action, max_players=8)`, `stop_joining()` | A device without a player that presses this button gets one. That press only joins; letting go is told as usual, with `pressed` false. |
 | `add_player(device)` | The same by hand. Returns the player's number, from 1, or 0 if it cannot. |
 | `remove_player(player)` | Its number is free for the next one. |
 | `player_device(player)` | `''` if there is no such player. |
