@@ -55,8 +55,28 @@ BUILDINGS = {
 TORCH = {'start': 120.0, 'dims': 60.0, 'least': 0.35, 'spare': 20.0}
 
 FOOD = 25                           # health from a piece of food
+POTIONS = 3                         # blue ones a hero can carry
+POTION = 5                          # its damage, times the magic of who uses it
+# Powers a hero keeps until he falls: so many of each at most, and the number one more of them adds to.
+POWERS = {'whetstone': {'most': 3, 'strength': 1}, 'shield': {'most': 3, 'armor': 1},
+          'quiver': {'most': 3, 'air': 1}, 'boots': {'most': 3, 'speed': 0.1}}      # boots: of his own speed
+STAR = 8.0                          # seconds nothing hurts him
+LANTERN = 1.5                       # times as far reaches his light, for this level
+SPIKES = {'strength': 10, 'every': 2.0}     # seconds in, and seconds out
 DROPS_FOOD = 0.07                   # of all monsters, so many drop some
 GOES = 15.0                         # seconds until what a monster dropped is gone
+
+
+def hero(kind, powers):
+    """The numbers of a hero with the powers he has found."""
+    numbers = HEROES[kind].copy()
+    for power, count in powers.items():
+        by = POWERS[power]
+        numbers['strength'] += count * by.get('strength', 0)
+        numbers['armor'] += count * by.get('armor', 0)
+        numbers['air'] += count * by.get('air', 0)
+        numbers['speed'] *= 1 + count * by.get('speed', 0)
+    return numbers
 
 
 def monster(kind, strain):

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A chest: opens at the touch of a hero and drops what it holds in front.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

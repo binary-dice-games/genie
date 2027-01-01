@@ -192,6 +192,15 @@
             10,
             19
           ]
+        },
+        {
+          "name": "shards",
+          "rect": [
+            65,
+            80,
+            15,
+            15
+          ]
         }
       ]
     },
@@ -497,6 +506,83 @@
           ]
         }
       ]
+    },
+    {
+      "image": "gate",
+      "pieces": [
+        {
+          "name": "gate-1",
+          "rect": [
+            0,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-2",
+          "rect": [
+            32,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-3",
+          "rect": [
+            64,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-4",
+          "rect": [
+            96,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-1",
+          "rect": [
+            0,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-2",
+          "rect": [
+            32,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-3",
+          "rect": [
+            64,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-4",
+          "rect": [
+            96,
+            24,
+            4,
+            24
+          ]
+        }
+      ]
     }
   ],
   "pivots": [
@@ -764,6 +850,69 @@
       "pivot_px": [
         8.0,
         15.0
+      ]
+    },
+    {
+      "image": "gate-1",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-2",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-3",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-4",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "shards",
+      "pivot_px": [
+        7.5,
+        14.0
+      ]
+    },
+    {
+      "image": "gate-bar-1",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-2",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-3",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-4",
+      "pivot_px": [
+        2.0,
+        23.0
       ]
     }
   ]

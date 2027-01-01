@@ -76,7 +76,7 @@
       {
         "class": "TriggerComponent",
         "fields": {
-          "collides_with": "Hero",
+          "collides_with": "Hero,HeroShot",
           "radius": 7.0,
           "shape": "Circle"
         }

@@ -60,7 +60,7 @@ about 26 x 15 cells.
 
 - **Eight directions, four pictures.** Walking and throwing work along the diagonals too, no faster than straight.
   The figure then shows its side picture; the weapon itself is turned to where it flies.
-- **A weapon flies straight until it hits** a monster, a building, a wall, a door or a barrel. It passes
+- **A weapon flies straight until it hits** a monster, a building, a wall, a door or a crate. It passes
   through the other heroes.
 - Only two weapons in the air: who stands close to the target throws faster. Courage pays.
 - Monsters and buildings block the way; heroes do not block each other.
@@ -191,14 +191,15 @@ Two by two cells. Health 10, 20 or 30, by the strain they make.
 
 ### Pickups
 
-Taken by touching; the others see who took it.
+Taken by touching: it rises for a moment, so that all see what it was. **What a hero has no use for stays there** for the
+others: food when he is whole, a fourth blue potion, a power he has three times.
 
 | Pickup | Effect | Lasts |
 |---|---|---|
 | Food | 25 health. A weapon that hits it destroys it | |
 | Red potion | All health | |
-| Blue potion | Carried, up to 3. Used: 5 damage times *magic* to every monster in sight | |
-| Whetstone | Strength +1 | until the hero falls, at most +3 |
+| Blue potion | Carried, up to 3, also to the next level. Used: a flash, and 5 damage times *magic* to every monster the party sees | |
+| Whetstone | Strength +1 | until the hero falls, also in the next levels; at most +3 |
 | Shield | Armor +1 | the same |
 | Quiver | One more weapon in the air | the same |
 | Boots | Speed +10 % | the same |
@@ -212,10 +213,10 @@ Taken by touching; the others see who took it.
 | Object | Behaviour |
 |---|---|
 | Door, wide door | Locked; opens with a key. Stops weapons, light and sight while closed |
-| Gate and lever | The gate lets light and sight through, but nobody and no weapon |
-| Chest | Opens at a touch and gives what is in it |
-| Barrel, crate | Break after one hit; some hold coins or food |
-| Spikes | In and out every 2 seconds; 10 damage to heroes *and* monsters |
+| Gate and lever | The gate lets light and sight through, but nobody and no weapon. Touching the lever opens it for good |
+| Chest, of wood or iron | Opens at a touch; what is in it falls out in front. Iron ones hold the better things |
+| Crate, pot | Break after one hit; some hold coins or food |
+| Spikes | In and out every 2 seconds; 10 damage, less the armor, to heroes *and* monsters, once each time they come out |
 | Torch, cold torch | Section 4, *Dark, light and sight* |
 | Stairs down | The way on: steps into a shaft in the floor, and one walks down them. A pale light shines out |
 

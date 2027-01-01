@@ -58,6 +58,8 @@ class Level(Behaviour):
         if what['kind'] == 'key':
             self.keys += 1
             self.tell_keys()
+        elif what['kind'] == 'map':
+            self.show_all()
         elif what['kind'] == 'spare-torch' and not self.over:
             run.torch += data.TORCH['spare']
             self.tell_time()
@@ -65,6 +67,16 @@ class Level(Behaviour):
             player = run.players[what['player']]
             player['points'] += what['points']
             genie.publish('points_changed', player=what['player'], points=player['points'])
+
+    def show_all(self):
+        """The whole level is remembered, as if somebody had seen it."""
+        level = genie.scene.find('Map')
+        west, north, east, south = level.get_component('TilemapComponent').bounds()
+        cells = []
+        for y in range(north, south + 1):
+            for x in range(west, east + 1):
+                cells += [x, y]
+        genie.vision.reveal(level, cells)
 
     def unlock(self, door):
         """Said by a door a hero touches."""

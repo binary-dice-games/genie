@@ -303,6 +303,46 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - One prefab for all pickups is enough: they differ in a picture and in what the hero does with them.
 - **Try:** `least` in `TORCH` at 0.1; `GOES` at 3.
 
+## Step 7, second part: what lies, breaks, opens and stings
+
+- **Goal:** potions, powers, chests, crates, spikes, levers and gates: all a level is made of.
+- **Did:**
+  - *Scripts:* `data.py` has the numbers (`POWERS`, `POTIONS`, `SPIKES` ...) and `hero()`, which adds a hero's powers to his kind. `run.py` keeps potions and
+    powers from level to level. `hero.py` decides what he has a use for, `pickup.py` only offers itself. New: `crate.py`, `chest.py`, `spikes.py`, `lever.py`, `gate.py`.
+  - *Art:* the kit has no gate of bars, so `tools/make_art.py` draws `gate_color.png`: four stages, from the front and from the side. The broken pot is the kit's: piece `shards`
+    in `things.meta`.
+  - *Prefabs.* By hand, for each: *Object > Create Empty*, *Add Component*, the values, drag it to `prefabs`.
+
+    | Prefab | Sprite, *Image* | Body | Else |
+    |---|---|---|---|
+    | `crate` | `things.atlas#crate` | Rigidbody `Kinematic`, Box 13 x 9, *Offset* 0, -4, *Collision Layer* `Building` | Nav Blocking 14 x 14; *Tags* `target` |
+    | `chest` | `chests.atlas#chest` | Rigidbody `Static`, Box 14 x 9, *Offset* 0, -4 | Animated Sprite, *Animation* `open`, *Loop* and *Playing* off |
+    | `spikes` | `spikes.atlas#spikes`, *Ground Orientation* `Flat` | Trigger, Box 14 x 14, *Collides With* `Hero, Monster` | Animated Sprite, no *Animation*, *Frame Rate* 24 |
+    | `lever` | `lever.atlas#lever` | Trigger, Circle, *Radius* 9, *Collides With* `Hero` | Animated Sprite, *Animation* `pull`, *Loop* and *Playing* off |
+    | `gate` | `things.atlas#gate-1` | Rigidbody `Kinematic`, Box 32 x 8 | Nav Blocking 32 x 16; no Occluder |
+    | `gate_side` | five children `Bar1` to `Bar5`, 6.5 apart from y -12: `things.atlas#gate-bar-1` | Rigidbody `Kinematic`, Box 8 x 32 | Nav Blocking 16 x 32; no Occluder; *Floor Pivot* 0, 15 |
+
+    All but the spikes have *Pivot Source* `Image` and *Cast Shadows*. In `pickup`, the Trigger also *Collides With* `HeroShot`: a weapon destroys food.
+  - *Prefab* `level_ui`: nine small Sprites for each player, `Icon11` to `Icon49`, 16 x 16, *Offset Min* Y 42.
+  - *Scene* `traps` from `art/levels/traps.txt`. `tools/paint_level.py` learned the new signs; a line below the plan says what a chest holds and which gate a lever opens.
+- **Why:** a hero answers whether he has a use for a thing, and the thing stays if not. So nobody wastes the food that a friend needs.
+- **Check:** his powers stand below his name; three things are left: ![](images/16_powers.png)
+  The star shines, the spikes kill who followed: ![](images/17_spikes.png)
+  A blue potion lights the room: ![](images/18_potion.png)
+  A goblin behind bars: ![](images/19_gate.png)
+  `tests/play.py` `traps` does all of it in turn.
+- **Learned:**
+  - **A star needs no new picture.** The shader that colors the strains turns the hero's hue around and around.
+  - **A flash is light.** The potion raises the hero's own lamp for a moment: walls, shadows and sight all follow by themselves.
+  - Spikes hurt once each time they come out, not in every frame; who steps on them while they are out is hurt at once.
+  - The scripts' Python has no `dict(other)`: `other.copy()`.
+  - What falls out of a chest at a hero's feet does not notice him: gap 24.
+  - **One upright picture cannot follow a wall that runs away from the viewer.** The first `gate_side` was one: away from the middle of the screen the wall
+    slants, and the gate stood straight beside it. Now it is five single bars, and each stands where the perspective puts its foot.
+  - **An object and its children are sorted as one, at the root.** The nearest bar was drawn over the wall in front of it, until the gate's *Floor Pivot* lay at its near end.
+  - The side doors have the same flaw. They are boards and not bars, so the trick does not help them: gap 25.
+- **Try:** `late` of every second row of spikes at 2; `most` of the quiver at 9.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -330,8 +370,10 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | closed in the engine |
 | 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | closed in the engine: a level starts once everything it needs is loaded |
 | 21 | A test, or an agent, that asks if an object is shown | MCP's `get_object` leaves out *Visible* (and all fields that the Inspector shows in its header row) | `tests/play.py ... below` asked if the hero on the stairs is hidden and got no answer; the picture shows he is | closed in the engine: `visible` and `visible_in_tree` |
-| 22 | A script that is stopped only for its own fault | The scripts of a frame share 50 ms. Who runs when they are used up is stopped for good, even if it took little itself | `horde` while another test suite ran: a rat stopped in the middle of a line, `watchdog timeout`, next to `frame script budget (50 ms) exhausted`. Then read `entry::entry()` in `src/scripting/script_vm.cpp` | open |
-| 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | open; the game uses *Density* instead |
+| 22 | A script that is stopped only for its own fault | The scripts of a frame share 50 ms. Who runs when they are used up is stopped for good, even if it took little itself | `horde` while another test suite ran: a rat stopped in the middle of a line, `watchdog timeout`, next to `frame script budget (50 ms) exhausted`. Then read `entry::entry()` in `src/scripting/script_vm.cpp` | closed in the engine, in general: 20 and 50 ms are the pace scripts should keep, only an endless loop is stopped |
+| 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | closed in the engine. The game stays with *Density*: a hero can push his way out of a crowd |
+| 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | open |
+| 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

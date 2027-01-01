@@ -466,6 +466,1313 @@
         },
         "key": "#1b5cb65a",
         "node": "#65983dab"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-332.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [24.0, 58.0],
+              "offset_min": [8.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon11",
+          "sibling_order": 13
+        },
+        "key": "#d397ab23",
+        "node": "#0246eb62"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-316.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [40.0, 58.0],
+              "offset_min": [24.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon12",
+          "sibling_order": 14
+        },
+        "key": "#61043c93",
+        "node": "#56d47fba"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-300.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [56.0, 58.0],
+              "offset_min": [40.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon13",
+          "sibling_order": 15
+        },
+        "key": "#d5c53063",
+        "node": "#006f6135"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-284.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [72.0, 58.0],
+              "offset_min": [56.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon14",
+          "sibling_order": 16
+        },
+        "key": "#fbf55b0f",
+        "node": "#983091d3"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-268.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [88.0, 58.0],
+              "offset_min": [72.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon15",
+          "sibling_order": 17
+        },
+        "key": "#304f0da9",
+        "node": "#9e08558a"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-252.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [104.0, 58.0],
+              "offset_min": [88.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon16",
+          "sibling_order": 18
+        },
+        "key": "#00b9191e",
+        "node": "#53847afb"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-236.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [120.0, 58.0],
+              "offset_min": [104.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon17",
+          "sibling_order": 19
+        },
+        "key": "#63cc585e",
+        "node": "#4bc1c0d7"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-220.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [136.0, 58.0],
+              "offset_min": [120.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon18",
+          "sibling_order": 20
+        },
+        "key": "#fa50bc19",
+        "node": "#afec8ba9"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-204.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [152.0, 58.0],
+              "offset_min": [136.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon19",
+          "sibling_order": 21
+        },
+        "key": "#3d3dedd4",
+        "node": "#31adc1d0"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-176.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [180.0, 58.0],
+              "offset_min": [164.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon21",
+          "sibling_order": 22
+        },
+        "key": "#7334a874",
+        "node": "#77344bf9"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-160.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [196.0, 58.0],
+              "offset_min": [180.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon22",
+          "sibling_order": 23
+        },
+        "key": "#e5f89813",
+        "node": "#ac956891"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-144.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [212.0, 58.0],
+              "offset_min": [196.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon23",
+          "sibling_order": 24
+        },
+        "key": "#b19ca311",
+        "node": "#bdca94c1"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-128.992, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [228.0, 58.0],
+              "offset_min": [212.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon24",
+          "sibling_order": 25
+        },
+        "key": "#ed70b97e",
+        "node": "#b5a88d1a"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-112.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [244.0, 58.0],
+              "offset_min": [228.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon25",
+          "sibling_order": 26
+        },
+        "key": "#be013db0",
+        "node": "#42f915a2"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-96.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [260.0, 58.0],
+              "offset_min": [244.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon26",
+          "sibling_order": 27
+        },
+        "key": "#a4bd606b",
+        "node": "#32f5bcb7"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-80.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [276.0, 58.0],
+              "offset_min": [260.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon27",
+          "sibling_order": 28
+        },
+        "key": "#64c89429",
+        "node": "#94a33422"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-64.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [292.0, 58.0],
+              "offset_min": [276.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon28",
+          "sibling_order": 29
+        },
+        "key": "#8a7bf4a6",
+        "node": "#36a26f47"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-48.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [308.0, 58.0],
+              "offset_min": [292.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon29",
+          "sibling_order": 30
+        },
+        "key": "#5eec4b02",
+        "node": "#5b4b7d0b"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-20.992004, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [336.0, 58.0],
+              "offset_min": [320.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon31",
+          "sibling_order": 31
+        },
+        "key": "#f1d0ad22",
+        "node": "#9d103615"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-4.9920044, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [352.0, 58.0],
+              "offset_min": [336.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon32",
+          "sibling_order": 32
+        },
+        "key": "#c931df56",
+        "node": "#2049469b"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [11.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [368.0, 58.0],
+              "offset_min": [352.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon33",
+          "sibling_order": 33
+        },
+        "key": "#389517a3",
+        "node": "#7f425735"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [27.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [384.0, 58.0],
+              "offset_min": [368.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon34",
+          "sibling_order": 34
+        },
+        "key": "#5033a238",
+        "node": "#91c109c9"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [43.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [400.0, 58.0],
+              "offset_min": [384.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon35",
+          "sibling_order": 35
+        },
+        "key": "#4c013628",
+        "node": "#d67f6b14"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [59.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [416.0, 58.0],
+              "offset_min": [400.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon36",
+          "sibling_order": 36
+        },
+        "key": "#40d2dc30",
+        "node": "#b14e34b8"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [75.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [432.0, 58.0],
+              "offset_min": [416.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon37",
+          "sibling_order": 37
+        },
+        "key": "#3ca351cd",
+        "node": "#edba70da"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [91.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [448.0, 58.0],
+              "offset_min": [432.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon38",
+          "sibling_order": 38
+        },
+        "key": "#6203ada2",
+        "node": "#2339011c"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [107.007996, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [464.0, 58.0],
+              "offset_min": [448.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon39",
+          "sibling_order": 39
+        },
+        "key": "#46d866cf",
+        "node": "#5a678782"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [135.008, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [492.0, 58.0],
+              "offset_min": [476.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon41",
+          "sibling_order": 40
+        },
+        "key": "#3b82edc6",
+        "node": "#db1e2527"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [151.008, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [508.0, 58.0],
+              "offset_min": [492.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon42",
+          "sibling_order": 41
+        },
+        "key": "#42b6e223",
+        "node": "#556aa6a2"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [167.008, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [524.0, 58.0],
+              "offset_min": [508.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon43",
+          "sibling_order": 42
+        },
+        "key": "#9a5c6c66",
+        "node": "#f1adae93"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [183.008, -115.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [540.0, 58.0],
+              "offset_min": [524.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon44",
+          "sibling_order": 43
+        },
+        "key": "#21367771",
+        "node": "#803a091d"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#potion-blue"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [556.0, 58.0],
+              "offset_min": [540.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon45",
+          "sibling_order": 44
+        },
+        "key": "#0eb47604",
+        "node": "#b5843022"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#potion-blue"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [572.0, 58.0],
+              "offset_min": [556.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon46",
+          "sibling_order": 45
+        },
+        "key": "#ecf53481",
+        "node": "#919676c6"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#potion-blue"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [588.0, 58.0],
+              "offset_min": [572.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon47",
+          "sibling_order": 46
+        },
+        "key": "#3a2ab86e",
+        "node": "#ef17475e"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#potion-blue"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [604.0, 58.0],
+              "offset_min": [588.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon48",
+          "sibling_order": 47
+        },
+        "key": "#7f3ac896",
+        "node": "#4678a1b5"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#potion-blue"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [620.0, 58.0],
+              "offset_min": [604.0, 42.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon49",
+          "sibling_order": 48
+        },
+        "key": "#e66eaa84",
+        "node": "#ddd715a1"
       }
     ],
     "class": "Object",

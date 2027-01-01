@@ -1,0 +1,73 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Spikes in one cell of the floor, in and out every two seconds. They hurt heroes and monsters."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "frame_rate": 24.0,
+          "image": "textures/spikes.atlas#spikes",
+          "loop": false,
+          "playing": false
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Spikes",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/spikes.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "ground_orientation": "Flat",
+          "image": "textures/spikes.atlas#spikes",
+          "pivot_source": "Image"
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero,Monster",
+          "height": 14.0,
+          "width": 14.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Spikes",
+      "sibling_order": 2
+    },
+    "node": "#04ea914e"
+  }
+}

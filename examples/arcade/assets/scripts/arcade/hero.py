@@ -1,4 +1,5 @@
-"""A hero: walks and throws as its player wants. Every hero has this script; `player` tells them apart."""
+"""A hero: walks, throws and uses potions as its player wants, and takes what lies on the floor.
+Every hero has this script; `player` tells them apart."""
 import math
 import genie
 from genie import Behaviour, Param
@@ -25,6 +26,10 @@ class Hero(Behaviour):
         self.safe = 0.0
         self.below = False          # it took the stairs
         self.armed = False          # the press that joined the game does not throw
+        self.ready = False          # a potion for each press, not for each frame
+        self.star = 0.0             # seconds left
+        self.lantern = False
+        self.burst = 0.0            # of light, from a potion
 
     def on_start(self):
         self.lamp = self.object.find_child('Lamp').light
@@ -37,15 +42,26 @@ class Hero(Behaviour):
         self.kind = kind
         self.health = health
         self.object.find_child('Ring').get_component('SpriteComponent').color = data.COLORS[player]
-        self.numbers = data.HEROES[kind]
+        self.own = run.players[player]
+        self.numbers = data.hero(kind, self.own['powers'])
         self.object.anim.image = 'textures/' + kind + '.atlas#' + kind
         self.show('idle')
         self.tell()
+        self.tell_things()
 
     def tell(self):
-        if self.player in run.players:
-            run.players[self.player]['health'] = self.health
+        self.own['health'] = self.health
         genie.publish('hero_health', player=self.player, kind=self.kind, health=self.health)
+
+    def tell_things(self):
+        """What he carries, as the names of their pictures."""
+        things = ['potion-blue'] * self.own['potions']
+        things += [power for power in data.POWERS if power in self.own['powers']]
+        if self.lantern:
+            things.append('lantern')
+        if self.star > 0:
+            things.append('star')
+        genie.publish('hero_things', player=self.player, things=' '.join(things))
 
     def show(self, animation, loop=True):
         anim = self.object.anim
@@ -62,6 +78,8 @@ class Hero(Behaviour):
             self.safe -= dt
             white = self.safe > 0 and self.safe % 0.2 > 0.1
             self.object.get_component('SpriteComponent').shader_params.flash = [1.0 if white else 0.0]
+        if self.star > 0:
+            self.twinkle(dt)
 
         self.shine()
         move = genie.input.action_value2d('Move', self.player)
@@ -77,6 +95,12 @@ class Hero(Behaviour):
             turn = round(math.atan2(y, x) / (math.pi / 4)) * (math.pi / 4)
             self.aim = (round(math.cos(turn)), round(math.sin(turn)))
 
+        if not genie.input.action_pressed('Potion', self.player):
+            self.ready = True
+        elif self.ready:
+            self.ready = False
+            self.use_potion()
+
         if not genie.input.action_pressed('Throw', self.player):
             self.armed = True
         elif self.armed and self.wait <= 0:
@@ -88,7 +112,8 @@ class Hero(Behaviour):
         """Its lamp is the torch of the party: as that dies, light and view shrink."""
         part = run.light()
         if part > 0:
-            self.lamp.range, self.lamp.inner_range = self.reach[0] * part, self.reach[1] * part
+            far = part * (data.LANTERN if self.lantern else 1.0)
+            self.lamp.range, self.lamp.inner_range = self.reach[0] * far, self.reach[1] * far
             self.eye.range = self.reach[2] * part
         here, lamps = self.object.pose.position, 0.0
         for hero in genie.scene.find_by_tag('hero'):        # itself too
@@ -98,7 +123,8 @@ class Hero(Behaviour):
         bright = self.brightness * (0.4 + 0.6 * part) if part > 0 else 0.0
         if run.torch < 10:
             bright *= 0.85 + 0.15 * math.sin(genie.time.time * 23)
-        self.lamp.intensity = bright / max(1.0, lamps)
+        self.burst = max(0.0, self.burst - genie.time.dt * 3)
+        self.lamp.intensity = bright / max(1.0, lamps) + self.burst
 
     def throw(self):
         self.flying = [shot for shot in self.flying if shot]
@@ -116,18 +142,68 @@ class Hero(Behaviour):
         self.wait = self.pause
         self.show('attack', loop=False)
 
-    def take(self, kind, points):
-        """Said by a thing it touches."""
-        if kind == 'food':
-            self.health = min(100, self.health + data.FOOD)
-            self.tell()
+    # ── What lies on the floor ───────────────────────────────────────────────
+
+    def offer(self, kind, points, thing):
+        """Said by a thing it touches. What is of no use to him stays there for the others."""
+        if self.health <= 0 or self.below or not self.use(kind):
+            return
+        genie.send(thing, 'rise')
         genie.publish('picked_up', kind=kind, points=points, player=self.player)
+        self.tell_things()
+
+    def use(self, kind):
+        """Takes the effect of a thing, or tells that he has no use for it."""
+        if kind in ('food', 'potion-red'):
+            if self.health == 100:
+                return False
+            self.health = min(100, self.health + data.FOOD) if kind == 'food' else 100
+            self.tell()
+        elif kind == 'potion-blue':
+            if self.own['potions'] == data.POTIONS:
+                return False
+            self.own['potions'] += 1
+        elif kind in data.POWERS:
+            powers = self.own['powers']
+            if powers.get(kind, 0) == data.POWERS[kind]['most']:
+                return False
+            powers[kind] = powers.get(kind, 0) + 1
+            self.numbers = data.hero(self.kind, powers)
+        elif kind == 'lantern':
+            if self.lantern:
+                return False
+            self.lantern = True
+        elif kind == 'star':
+            self.star = data.STAR
+        return True                 # coins, keys and torches are the level's
+
+    def use_potion(self):
+        """A flash, and every monster he sees is hurt."""
+        if self.own['potions'] == 0:
+            return
+        self.own['potions'] -= 1
+        self.tell_things()
+        self.burst = 1.5
+        here = self.object.pose.position
+        genie.publish('shake', x=here.x, y=here.y)
+        for monster in genie.scene.find_by_tag('monster'):
+            if genie.vision.visibility_of(monster) > 0.5:
+                genie.send(monster, 'hit', data.POTION * self.numbers['magic'])
+
+    def twinkle(self, dt):
+        """All colors, one after the other; slower in the last two seconds."""
+        self.star = max(0.0, self.star - dt)
+        picture = self.object.get_component('SpriteComponent')
+        picture.shader_params.hue = [genie.time.time * (3 if self.star > 2 else 1) % 1 if self.star else 0.0]
+        picture.emissive = 0.5 if self.star else 0.0
+        if self.star == 0:
+            self.tell_things()
 
     # ── Health ───────────────────────────────────────────────────────────────
 
     def hit(self, strength):
         """Something hits it, with a strength its armor makes smaller."""
-        if self.health <= 0 or self.safe > 0 or self.below:
+        if self.health <= 0 or self.safe > 0 or self.star > 0 or self.below:
             return
         if not run.unhurt:
             self.health = max(0, self.health - max(1, strength - self.numbers['armor']))
@@ -137,7 +213,10 @@ class Hero(Behaviour):
             self.fall()
 
     def fall(self):
-        """It stays where it fell, as a gravestone."""
+        """It stays where it fell, as a gravestone. Its powers are gone."""
+        self.own['powers'] = {}
+        self.lantern = False
+        self.tell_things()
         self.retire('fallen')
         self.show('death', loop=False)
         genie.publish('hero_down', player=self.player)

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "Health and points of each player, the keys and how long the torch burns, at the top of the screen, and messages.",
+  "description": "Health, points and things of each player, the keys and how long the torch burns, at the top of the screen, and messages.",
   "tags": [
     "script"
   ],

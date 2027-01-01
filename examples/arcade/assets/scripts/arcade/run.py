@@ -6,11 +6,20 @@ BACK = 50                           # health of a fallen hero in the next level
 
 unhurt = False                      # set by a level that is only for trying
 torch = data.TORCH['start']         # seconds until the torch of the party dies, and the run ends
-players = {}                        # number: {'kind': ..., 'health': ..., 'points': ...}
+players = {}                        # number: {'kind': ..., 'health': ..., 'points': ..., 'potions': ..., 'powers': ...}
 
 
 def join(player, kind):
-    players[player] = {'kind': kind, 'health': 100, 'points': 0}
+    players[player] = {'kind': kind}
+    fresh(players[player])
+
+
+def fresh(hero):
+    """What a hero begins a run with."""
+    hero['health'] = 100
+    hero['points'] = 0
+    hero['potions'] = 0             # blue ones, to use later
+    hero['powers'] = {}             # how many of each of data.POWERS
 
 
 def light():
@@ -35,5 +44,4 @@ def again():
     global torch
     torch = data.TORCH['start']
     for hero in players.values():
-        hero['health'] = 100
-        hero['points'] = 0
+        fresh(hero)

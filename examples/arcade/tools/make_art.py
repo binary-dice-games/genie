@@ -10,6 +10,7 @@ writes  art/own/barbarian.png                        the knight's sheet, recolor
         assets/textures/dungeon/own_normal.png       and their relief
         assets/textures/buildings/buildings_color.png
         assets/textures/things/own_color.png         pickups, weapons, gravestone, crown, ring
+        assets/textures/things/gate_color.png        a gate of bars, from closed to open, and a single bar
 Needs Pillow.
 """
 import math
@@ -499,6 +500,33 @@ def ring():
     return picture
 
 
+def bars(picture, x, foot, tall):
+    """One bar of a gate, with a point at its top."""
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((x, foot - tall, x + 3, foot), fill=rgb('k'))
+    if tall > 2:
+        draw.line((x + 1, foot - tall + 2, x + 1, foot - 1), fill=rgb('e'))
+        draw.line((x + 2, foot - tall + 1, x + 2, foot - 1), fill=rgb('c'))
+        picture.putpixel((x + 1, foot - tall + 1), rgb('W'))
+
+
+def gate():
+    """Two cells wide. The bars sink into the floor: four stages, in the upper row from the front, below a single bar.
+    From the side a gate is made of single bars: one picture of it would stand upright and not follow the wall."""
+    sheet = Image.new('RGBA', (4 * 2 * T, 24 + 24))
+    for stage, tall in enumerate((20, 13, 6, 2)):
+        front = Image.new('RGBA', (2 * T, 24))
+        for x in range(0, 2 * T, 7):
+            bars(front, x, 23, tall)
+        for y in (23 - 15, 23 - 6):                 # two rails hold them together
+            if tall > 23 - y + 2:
+                ImageDraw.Draw(front).rectangle((0, y - 1, 31, y + 1), fill=rgb('k'))
+                ImageDraw.Draw(front).line((0, y, 31, y), fill=rgb('d'))
+        sheet.paste(front, (stage * 2 * T, 0))
+        bars(sheet, stage * 2 * T, 47, tall)
+    sheet.save(sheet_path('assets', 'textures', 'things', 'gate_color.png'))
+
+
 def things():
     cells = [drawn(rows) for rows in THINGS]
     for weapon in (AXE, SWORD):
@@ -517,3 +545,4 @@ if __name__ == '__main__':
     dungeon()
     buildings()
     things()
+    gate()

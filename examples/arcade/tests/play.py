@@ -1,13 +1,19 @@
 """Plays the game like several people: simulated gamepads and keys, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the heroes are.
 
-    python3 play.py <genie app> <project folder> <join|dark|stairs|fight|hunt> [renderer]
+    python3 play.py <genie app> <project folder> <join|dark|stairs|fight|hunt|party|below|strains|horde|torch|traps> [renderer]
 
 join    lets four devices join and walk;
 dark    looks at a room before, while and after a hero is in it, lights a cold torch, climbs the platform, drops off;
 stairs  walks down the stairs;
 fight   throws in eight directions, destroys a hut and its goblins;
-hunt    hides on a platform behind a wall, is found, and falls.
+hunt    hides on a platform behind a wall, is found, and falls;
+party   opens a door, and stays in one picture with the others;
+below   three take the stairs, one of them fallen;
+strains looks at monsters of all sizes and colors;
+horde   stands among 80 monsters;
+torch   collects points and time until the torch dies;
+traps   finds powers and potions, breaks crates, opens chests and gates, stands on spikes.
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this computer cannot open the
 renderer. ctest runs them (tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
@@ -604,7 +610,128 @@ def horde(game):
     check(all(1 <= x <= 59 and 1 <= y <= 41 for x, y in places), 'and walls still stop him')
 
 
-SCENES = {'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
+def traps(game):
+    def things():
+        """The icons below the name of player 1."""
+        found = []
+        for place in range(1, 10):
+            icon = game.call('get_object', object=game.find('Icon1%d' % place))
+            if icon['visible']:
+                found.append(icon['components']['SpriteComponent']['image'].split('#')[1])
+        return found
+
+    def face(x, y):
+        game.send(pad(1, 'left_stick_x', value=x * 0.5, hold=True), pad(1, 'left_stick_y', value=y * 0.5, hold=True),
+                  {'type': 'wait', 'ms': 60}, {'type': 'release_all'})
+
+    def throw():
+        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 60}, {'type': 'release_all'})
+        time.sleep(0.1)
+        game.until(lambda: not game.all('Shot1'), 'the weapon to land')
+
+    def line_up(y):
+        """Stands on that height within a few pixels: a walk ends up to half a cell away from where it should."""
+        for _ in range(30):
+            off = y - game.place(1)[1]
+            if abs(off) < 0.15:
+                return
+            push(game, 1, 0, 0.5 if off > 0 else -0.5, 40)
+        raise Failure('the hero does not find his place')
+
+    def points():
+        return int(game.field('Points1', 'TextComponent', 'text'))
+
+    joins(game, 1, pad(1, 'button_south'))
+    check(things() == [], 'a hero begins with nothing')
+    game.walk(1, (4.5, 6.2))
+    time.sleep(0.5)
+    check(game.all('potion-red'), 'who is whole leaves the red potion for others')
+    game.walk(1, (2.5, 6.2), (2.5, 3.7), (4.5, 3.7), (6.5, 3.7), (8.5, 3.7))
+    time.sleep(0.6)
+    check(things() == ['potion-blue', 'whetstone', 'shield', 'quiver', 'boots'], 'he carries what he walks over')
+    game.look('traps_1_powers', 0, 0, 30, 14)
+    game.send(pad(1, 'left_stick_x', value=-1, hold=True), {'type': 'wait', 'ms': 150}, keep=True)
+    speed = math.hypot(*game.velocity(1)) / 16
+    game.send({'type': 'release_all'})
+    check(abs(speed - 5.5) < 0.1, 'the boots make him faster (%.1f)' % speed)
+
+    game.walk(1, (3.5, 7.5))
+    face(0, 1)
+    throw()
+    check(game.all('food') and not [o for o in game.living('Crate') if o['fields']['tags'] and
+          o['components']['PoseComponent']['position'][0] < 64], 'a crate breaks at one hit, and holds food')
+    throw()
+    check(not game.all('food'), 'a second throw destroys the food')
+    game.walk(1, (5.5, 7.5))
+    face(0, 1)
+    throw()
+    game.until(lambda: game.all('coins'), 'the coins in the pot')
+    game.walk(1, (5.5, 9.6))
+    game.until(lambda: points() == 20, 'their points')
+
+    HALL = 20, 11, 26, 13
+    before, _ = game.look('traps_2_unknown', *HALL)
+    game.walk(1, (5.5, 12.6), (3.5, 12.6))
+    push(game, 1, 0, -1, 300)
+    game.until(lambda: game.all('map'), 'the chest to open')
+    game.walk(1, (1.9, 12.6), (3.5, 12.6))      # what appears on his feet does not notice him (gap 24)
+    game.until(lambda: not game.all('map') and
+               game.look('traps_3_map', *HALL)[0] > before + 2, 'the map from the chest to show the next room')
+    check(True, 'a chest opens at a touch, and the map in it shows the whole level')
+
+    game.walk(1, (9.5, 10.5), (11.8, 7))
+    check(push(game, 1, 1, 0)[0] < 13, 'a gate stops him')
+    game.walk(1, (10.5, 10), (12.3, 11.5))
+    time.sleep(0.8)
+    game.look('traps_4_gate_open', 0, 0, 30, 14)
+    game.walk(1, (10.5, 9), (8.5, 6.3))
+    check('star' in things(), 'a star')
+    health, goblins = game.health(1), len(game.living('goblin')) + len(game.living('Goblin'))
+    game.walk(1, (11.5, 7), (15.5, 7), (19.5, 9.5))
+    game.until(lambda: len(game.living('Goblin')) < goblins, 'the spikes to kill a goblin who comes', 5)
+    game.look('traps_5_star', 0, 0, 36, 14)
+    check(game.health(1) == health, 'nothing hurts him while the star shines')
+    game.until(lambda: 'star' not in things(), 'the star to go out', 9)
+    game.until(lambda: game.health(1) < health, 'the spikes to hurt him', 5)
+    check(game.health(1) == health - 6, 'by 10 less his armor, 3, and his shield, 1')
+
+    check(len(game.living('Goblin')) == goblins - 1, 'the others sleep')
+    game.walk(1, (20.5, 6))
+    game.send(pad(1, 'button_east', hold=True), {'type': 'wait', 'ms': 60}, keep=True)
+    game.look('traps_6_potion', 0, 0, 36, 14)
+    game.send({'type': 'release_all'})
+    time.sleep(0.5)
+    check(len(game.living('Goblin')) == goblins - 3 and 'potion-blue' not in things(),
+          'the potion kills both he sees, not the one behind the gate')
+
+    game.walk(1, (25.5, 4.5))
+    line_up(4.5)
+    face(1, 0)
+    throw()
+    check(len(game.living('Goblin')) == 1, 'a weapon does not get through the bars')
+    game.look('traps_7_through_the_bars', 0, 0, 36, 14)
+    game.walk(1, (27.2, 6.7))
+    time.sleep(0.8)
+    game.walk(1, (25.5, 4.5))
+    line_up(4.5)
+    face(1, 0)
+    throw()
+    check(not game.living('Goblin'), 'once the lever is pulled it does')
+    game.walk(1, (32, 4), (34.3, 6.7))
+    time.sleep(0.8)
+    game.walk(1, (32, 7), (32, 10), (29.7, 10.5), (29.7, 12.6), (31.5, 12.6))
+    push(game, 1, 0, -1, 300)
+    game.until(lambda: game.all('potion-blue'), 'the iron chest to open')
+    game.walk(1, (29.7, 12.6), (31.5, 12.6))
+    game.until(lambda: 'potion-blue' in things(), 'the potion in the iron chest')
+    game.look('traps_8_iron_chest', 0, 0, 36, 14)
+    hurt = game.health(1)
+    game.walk(1, (29.7, 12.6), (29.7, 10.5), (32, 10), (32, 4), (20, 4), (15.5, 7), (11, 7), (4.5, 6.5))
+    game.until(lambda: not game.all('potion-red') and game.health(1) > hurt, 'the red potion to heal him')
+    check(True, 'the red potion is still there, and heals him')
+
+
+SCENES = {'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
           'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
@@ -613,7 +740,8 @@ def main():
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
-         'strains': strains, 'horde': horde, 'torch': torch}[what](game)
+         'strains': strains, 'horde': horde, 'torch': torch,
+         'traps': traps}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

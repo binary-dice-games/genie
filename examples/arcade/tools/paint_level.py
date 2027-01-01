@@ -15,9 +15,14 @@ paint once, then go on in the editor.
     %  the stairs down: 3 x 2 cells, a shaft without a floor; one walks in from the west
     - =  locked door in a wall from west to east, one cell or two     Y  key
     | $  locked door in a wall from north to south, one cell or two
+    +    gate in a wall from west to east, two cells      !  from north to south
+    l    lever       ^  spikes       *  something to pick up
+    x u  crate, pot                  c C  chest of wood, of iron, which open to the south
 
-    Below the plan, a line `12,5 giant` gives the monster or building in that cell a strain, counted from
-    0 in the upper left. `K` with the strain king is the King.
+    Below the plan, a line `12,5 word` says more about a cell, counted from 0 in the upper left:
+    the strain of a monster or building (`K` with the strain king is the King), what lies there or is in a
+    crate or chest (a picture of things.atlas such as food, or `treasure:200` with its points), or the name
+    of the gate a lever opens. Without one, the first lever opens the first gate, and so on.
 
 LEVELS has what is special about a level, such as the scene its stairs lead to.
 """
@@ -31,12 +36,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
+CONTENTS = 'xucC*'                  # these hold something, or are it
 DOORS = {'-': 'door', '=': 'door_wide', '|': 'door_side', '$': 'door_wide_side'}
 HORDE = ['horde']                   # levels to see many monsters: the buildings are busy
 LEVELS = {                          # parameters of level.py; levels to try something have no end
     'party': {'next': 'scenes/below.scene'},
     'torch': {'starts': 45.0},
     'dark_room': {'burns': False}, 'fight': {'burns': False}, 'strains': {'burns': False},
+    'traps': {'burns': False},
     'horde': {'burns': False, 'unhurt': True},
 }
 BUILDINGS = {'1': 'burrow', '2': 'hut', '3': 'barracks', '4': 'shrine'}
@@ -61,14 +68,17 @@ class Plan:
         with open(os.path.join(HERE, '..', 'art', 'levels', name + '.txt')) as f:
             lines = f.read().splitlines()
         self.rows = [line for line in lines if line and ',' not in line]
-        self.strains = {}
+        self.words = {}
         for line in lines:
             if ',' in line:
-                cell, strain = line.split()
-                self.strains[tuple(int(n) for n in cell.split(','))] = strain
-        for x, y in self.strains:
-            if self.at(x, y) not in 'rgksRGKS1234':
-                sys.exit('no monster or building at %d,%d' % (x, y))
+                cell, word = line.split()
+                self.words[tuple(int(n) for n in cell.split(','))] = word
+        for x, y in self.words:
+            if self.at(x, y) not in 'rgksRGKS1234l' + CONTENTS:
+                sys.exit('nothing at %d,%d that needs a word' % (x, y))
+        for x, y in self.cells('*'):
+            if (x, y) not in self.words:
+                sys.exit('what lies at %d,%d?' % (x, y))
         self.width, self.height = len(self.rows[0]), len(self.rows)
         uneven = [i + 1 for i, row in enumerate(self.rows) if len(row) != self.width]
         if uneven:
@@ -98,7 +108,7 @@ def paint_map(plan, tilemap):
             call('paint_blocks', object=tilemap, shape=shape, color=0, cells=cells, collision='solid', **more)
 
     monsters = ''.join(MONSTERS)
-    floor = plan.cells('.oPTt@<>Y' + ''.join(DOORS) + monsters.upper() + monsters + ''.join(BUILDINGS))
+    floor = plan.cells('.oPTt@<>Y+!l^' + CONTENTS + ''.join(DOORS) + monsters.upper() + monsters + ''.join(BUILDINGS))
     for tile, cells in (('kit@2,2', floor), ('kit@3,2', some(floor, 7)), ('kit@2,3', some(floor, 11, (5, 3))),
                         ('kit@3,3', some(floor, 23, (3, 7)))):
         call('paint_tiles', object=tilemap, tile=tile, cells=cells)
@@ -166,6 +176,36 @@ def adjust(made, component, fields):
     call('set_fields', object=made.get('id') or made['object']['id'], component=component, fields=fields)
 
 
+def middles(plan, kind):
+    """The middle of each thing that takes two cells side by side, or of one cell."""
+    cells = plan.cells(kind)
+    return [((x + (1 + ([x + 1, y] in cells)) / 2) * CELL, (y + (1 + ([x, y + 1] in cells)) / 2) * CELL)
+            for x, y in cells if [x - 1, y] not in cells and [x, y - 1] not in cells]
+
+
+def furnish_more(plan):
+    """What breaks, opens, stings, or lies around."""
+    for kind, prefab in (('x', 'crate'), ('u', 'crate'), ('c', 'chest'), ('C', 'chest'), ('*', 'pickup')):
+        for x, y in plan.cells(kind):
+            holds, _, points = plan.words.get((x, y), '').partition(':')
+            name = {'x': 'Crate', 'u': 'Pot', '*': holds}.get(kind, 'Chest')
+            made = place(prefab, name, (x + 0.5) * CELL, (y + 0.75) * CELL)
+            params = {'kind' if kind == '*' else 'holds': holds, 'points': int(points or 0)}
+            if prefab == 'crate':
+                params['kind'] = name.lower()
+            elif prefab == 'chest':
+                params['iron'] = kind == 'C'
+            adjust(made, 'ScriptComponent', {'slots.0.params.' + key: value for key, value in params.items()})
+    for x, y in plan.cells('^'):
+        place('spikes', 'Spikes', (x + 0.5) * CELL, (y + 0.5) * CELL)
+    gates = sorted([(y, x, 'gate') for x, y in middles(plan, '+')] + [(y, x, 'gate_side') for x, y in middles(plan, '!')])
+    for i, (y, x, prefab) in enumerate(gates, 1):
+        place(prefab, 'Gate%d' % i, x, y)
+    for i, (x, y) in enumerate(plan.cells('l'), 1):
+        adjust(place('lever', 'Lever%d' % i, (x + 0.5) * CELL, (y + 0.75) * CELL), 'ScriptComponent',
+               {'slots.0.params.opens': plan.words.get((x, y), 'Gate%d' % i)})
+
+
 def furnish(plan):
     for i, (x, y) in enumerate(plan.cells('Tt'), 1):
         torch = place('torch', 'Torch%d' % i, (x + 0.5) * CELL, y * CELL + 1)
@@ -174,7 +214,7 @@ def furnish(plan):
     for kind, name in MONSTERS.items():
         for sign, wakes in ((kind, 8), (kind.upper(), 0)):
             for x, y in plan.cells(sign):
-                strain = plan.strains.get((x, y), 'common')
+                strain = plan.words.get((x, y), 'common')
                 king = strain == 'king'
                 monster = place('king' if king else 'monster', 'King' if king else name.capitalize(),
                                 (x + 0.5) * CELL, (y + 0.75) * CELL)
@@ -187,20 +227,17 @@ def furnish(plan):
         for x, y in plan.cells(kind):
             building = place('building', name.capitalize(), (x + 1) * CELL, (y + 1) * CELL)
             adjust(building, 'ScriptComponent', {'slots.0.params.kind': name,
-                                                 'slots.0.params.strain': plan.strains.get((x, y), 'common')})
+                                                 'slots.0.params.strain': plan.words.get((x, y), 'common')})
             if plan.name in HORDE:
                 adjust(building, 'ScriptComponent', {'slots.0.params.limit': 20, 'slots.0.params.every': 1.0,
                                                      'slots.0.params.far': 60.0})
             adjust(building, 'SpriteComponent', {'image': 'textures/buildings.atlas#' + name})
     for x, y in plan.cells('Y'):
         place('key', 'Key', (x + 0.5) * CELL, (y + 0.75) * CELL)
+    furnish_more(plan)
     for kind, prefab in DOORS.items():          # each stands in the middle of its cells
-        cells = plan.cells(kind)
-        for x, y in cells:
-            if [x - 1, y] in cells or [x, y - 1] in cells:
-                continue
-            east, south = (1 + ([x + 1, y] in cells)) / 2, (1 + ([x, y + 1] in cells)) / 2
-            place(prefab, 'Door', (x + east) * CELL, (y + south) * CELL)
+        for x, y in middles(plan, kind):
+            place(prefab, 'Door', x, y)
     shaft = plan.cells('%')
     if shaft:                                   # on the first steps, so that one sees a hero walk down
         x, y = min(shaft)
