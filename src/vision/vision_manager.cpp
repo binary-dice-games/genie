@@ -624,7 +624,9 @@ void vision_manager::update_targets(scene& sc, const world& w, float dt) {
         [&](object& obj, sight_target_component& target) {
           sight_state& s = target.state();
           s.visibility = visibility_in(w, obj, target.channel());
-          const bool seen = s.visibility > 0.0f;
+          // Fractions are multiples of a fifth: the slack is for rounding.
+          const bool seen = s.visibility > 0.0f &&
+              s.visibility >= target.visible_threshold() - 1e-3f;
           if (seen) {
             s.since_seen = 0.0f;
             s.ever_seen = true;

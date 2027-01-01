@@ -119,10 +119,13 @@ hiding:
 | `"hide_when_unseen"` | bool | false | Draw the object and its children only while seen. |
 | `"fade_time"` | float | 0.15 | Seconds to fade in or out. |
 | `"grace_time"` | float | 0.1 | Stays "visible" this long after the last sample was lost; stops flicker at edges. |
+| `"visible_threshold"` | float | 0 | Fraction of the samples that must be seen; 0: any. |
 
 **Samples.** The floor point and four points of the footprint (the object's
 `OccluderComponent` footprint, else the sprite width by 8 units). The object
-is visible when any sample is; `visibility` is the fraction seen.
+is visible when any sample is, or `"visible_threshold"` of them; `visibility` is the
+fraction seen. Hiding is all or nothing, so with the default an enemy at the edge
+of sight is drawn whole, most of it over remembered ground.
 
 Runtime state, not serialized, read through methods: `is_visible()`,
 `visibility()`, `was_seen()`, `last_seen_time()`, `last_seen_position()`. The

@@ -58,6 +58,7 @@ Tracks whether its object is seen (floor point and footprint corners) and calls
 | `hide_when_unseen` | false | Draw the object and its children only while seen. |
 | `fade_time` | 0.15 | Seconds to fade in or out. |
 | `grace_time` | 0.1 | Stays visible this long after being lost. |
+| `visible_threshold` | 0 | How much of it must be seen: 0 any one sample, 0.5 half of them, 1 all. Under fog of war, 0.6 keeps an enemy hidden while most of it would stand in the gray. |
 
 State: `is_visible()`, `visibility()`, `was_seen()`, `last_seen_time()`,
 `last_seen_position()`. Hiding affects drawing and clicking only: physics,

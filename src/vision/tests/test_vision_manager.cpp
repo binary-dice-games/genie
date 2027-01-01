@@ -173,6 +173,32 @@ TEST_F(VisionManagerTest, GraceTimeKeepsATargetVisible) {
   EXPECT_FALSE(target->state().visible);
 }
 
+TEST_F(VisionManagerTest, VisibleThresholdWantsMoreThanOneSample) {
+  add_viewer();
+  add_wall(50);
+  auto enemy = add_object("Enemy", {100, 0});
+  auto footprint = add<genie::occluder_component>(*enemy, "OccluderComponent"_key);
+  (*footprint)["source"_key] = "Footprint"_key;
+  (*footprint)["footprint_width"_key] = 4.0f;
+  (*footprint)["footprint_depth"_key] = 200.0f; // its ends stick out beside the wall
+  (*footprint)["light_mask"_key] = int32_t{0};
+  auto target = add<genie::sight_target_component>(*enemy, "SightTargetComponent"_key);
+  (*target)["grace_time"_key] = 0.0f;
+  vision->tick(*sc, 0.1f);
+  const float part = target->state().visibility;
+  ASSERT_GT(part, 0.0f);
+  ASSERT_LT(part, 1.0f);
+  EXPECT_TRUE(target->state().visible); // 0: any part
+
+  (*target)["visible_threshold"_key] = part;
+  vision->tick(*sc, 0.1f);
+  EXPECT_TRUE(target->state().visible);
+  (*target)["visible_threshold"_key] = part + 0.1f;
+  vision->tick(*sc, 0.1f);
+  EXPECT_FALSE(target->state().visible);
+  EXPECT_FLOAT_EQ(target->state().visibility, part);
+}
+
 TEST_F(VisionManagerTest, MapRemembersWhatWasSeenAndIsSaved) {
   auto viewer = add_viewer();
   add_wall(50);
