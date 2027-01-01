@@ -11,6 +11,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sprite_item.hpp"
+#include "src/scene/texture_filter_field.hpp"
 #include "src/spatial/quad_tree.hpp"
 
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -81,7 +83,7 @@ struct mesh_cell_ref {
  *    or HUD (DESIGN section 3.4).
  *  - `"texture_filter"` (`key_t`, default `"Inherit"`) -- how its images are
  *    sampled: `"Nearest"`, `"Linear"` or `"PixelArt"`; `"Inherit"` takes the
- *    project's `render.texture_filter`. An object's own setting wins
+ *    project's `render.texture_filter`. A component's own setting wins
  *    (spec/73_texture_filtering/DESIGN.md).
  *  - `"perspective"` (`bool`, default `true`) -- whether the active camera's
  *    ground perspective (spec/49_fake_perspective) tilts this layer. Off: the
@@ -147,7 +149,7 @@ class layer : public bison::cloneable_dynamic<layer> {
     return cached_field_or<bool>(*this, perspective_field_, bison::key_t{"perspective"}, true);
   }
   /// @brief Cached `"texture_filter"`: how the images of the layer's objects
-  ///        are sampled unless they say; none (`"Inherit"`): as the project.
+  ///        are sampled unless their components say; none (`"Inherit"`): as the project.
   std::optional<genie::texture_filter> filter() const {
     return texture_filter_of(cached_field_or<bison::key_t>(
         *this, texture_filter_field_, bison::key_t{"texture_filter"}, bison::key_t{"Inherit"}));

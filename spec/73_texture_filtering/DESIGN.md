@@ -31,8 +31,11 @@ and neither may leave the image's padding.
 
 ## Who decides
 
-Object, its parents, layer, project (`render.texture_filter`), atlas
-(`.meta` `"filter"`): the first that is not `Inherit`/`Auto`.
+The component that draws (`SpriteComponent`, `TilemapComponent`,
+`ParticleEmitterComponent`), layer, project (`render.texture_filter`), atlas
+(`.meta` `"filter"`): the first that is not `Inherit`/`Auto`. It is not a
+field of the object: what an object looks like belongs to its components, and
+two of them may differ.
 `scene_walk::filter_of()` resolves all but the atlas and calls
 `frame_builder::set_filter()`; an atlas's own filter and mipmap count are
 registered per texture (`set_texture_filter()`, `sampling_of()`).

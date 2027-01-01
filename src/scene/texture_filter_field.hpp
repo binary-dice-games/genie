@@ -1,7 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file texture_filter_field.hpp
- * @brief The `"texture_filter"` field of layers and objects
+ * @brief The `"texture_filter"` field of layers and the components
+ *        that draw images
  *        (spec/73_texture_filtering/DESIGN.md).
  */
 #pragma once

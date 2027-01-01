@@ -310,7 +310,7 @@ class atlas_asset : public asset {
 
   /// @brief How this atlas's pages are sampled: the manifest's `"filter"`
   ///        (`"linear"` by default), where the project, the layer and the
-  ///        object leave it to the atlas.
+  ///        component leave it to the atlas.
   texture_filter filter() const {
     return content_->filter;
   }

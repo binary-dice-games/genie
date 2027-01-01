@@ -255,7 +255,7 @@ on, a pixel with nothing drawn or a fully emissive one skips the lights.
 no loop, no light lookups). A view of a menu or a plainly lit scene pays for
 none of what it does not use.
 
-**Texture filtering.** An object, its layer, the project or the atlas chooses
+**Texture filtering.** A component, its layer, the project or the atlas chooses
 nearest, linear or antialiased pixel-art sampling, packed per quad into the
 vertices; textures loaded from files have mipmaps. See
 `spec/73_texture_filtering/DESIGN.md`.

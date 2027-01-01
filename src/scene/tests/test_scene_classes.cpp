@@ -6,7 +6,9 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
+#include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
@@ -969,20 +971,19 @@ TEST_F(SceneClassesTest, ParentLookupSeesRelinksAndUnlinks) {
   EXPECT_FLOAT_EQ(child->world_transform().tx, 1.0f);
 }
 
-TEST_F(SceneClassesTest, TextureFilterComesFromTheNearestParentThatSays) {
-  auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
-  auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
-  parent->add_child("c"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
-  EXPECT_FALSE(genie::filter_in_tree(*child));
-  (*parent)["texture_filter"_key] = "PixelArt"_key;
-  EXPECT_EQ(genie::filter_in_tree(*child), genie::texture_filter::PixelArt);
-  EXPECT_FALSE(child->filter());
-  (*child)["texture_filter"_key] = "Nearest"_key;
-  EXPECT_EQ(genie::filter_in_tree(*child), genie::texture_filter::Nearest);
-  EXPECT_EQ(genie::filter_in_tree(*parent), genie::texture_filter::PixelArt);
-  (*child)["texture_filter"_key] = "Inherit"_key;
-  (*parent)["texture_filter"_key] = "Linear"_key;
-  EXPECT_EQ(genie::filter_in_tree(*child), genie::texture_filter::Linear);
+TEST_F(SceneClassesTest, TextureFilterIsAFieldOfLayersAndOfWhatDrawsImages) {
+  const auto check = [](auto& component) {
+    EXPECT_FALSE(component.filter());
+    component["texture_filter"_key] = "PixelArt"_key;
+    EXPECT_EQ(component.filter(), genie::texture_filter::PixelArt);
+    component["texture_filter"_key] = "Linear"_key;
+    EXPECT_EQ(component.filter(), genie::texture_filter::Linear);
+    component["texture_filter"_key] = "Inherit"_key;
+    EXPECT_FALSE(component.filter());
+  };
+  check(*dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key));
+  check(*dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key));
+  check(*dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key));
 
   auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   EXPECT_FALSE(layer->filter());

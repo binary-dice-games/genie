@@ -9,13 +9,11 @@
 #include "src/math/facing.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
-#include "src/scene/texture_filter_field.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace bdg::genie {
@@ -274,13 +272,6 @@ class object : public bison::cloneable_dynamic<object> {
   bison::key_t id() const { return cached_field_or<bison::key_t>(*this, id_field_, bison::key_t{"id"}, bison::key_t{}); }
 
   /// @brief This object's own `"visible"` field (see visible_in_tree()).
-  /// @brief Cached `"texture_filter"`: how the images of this object and of
-  ///        everything under it are sampled; none (`"Inherit"`): as above it
-  ///        (`filter_in_tree()`).
-  std::optional<genie::texture_filter> filter() const {
-    return texture_filter_of(cached_field_or<bison::key_t>(
-        *this, texture_filter_field_, bison::key_t{"texture_filter"}, bison::key_t{"Inherit"}));
-  }
   bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
 
   /// @brief The key it was attached under in its layer's `"objects"`, or a
@@ -296,7 +287,6 @@ class object : public bison::cloneable_dynamic<object> {
   mutable bison::field_cache id_field_;
   mutable bison::field_cache components_field_;
   mutable bison::field_cache visible_field_;
-  mutable bison::field_cache texture_filter_field_;
   mutable bison::field_cache sibling_order_field_;
 
   /// One remembered component. `held` keeps it alive, so a write that went
@@ -377,10 +367,6 @@ bool subtree_linked_to_a_layer(const object& root);
 /// @brief Whether @p obj and every one of its ancestors is visible. Requires
 ///        linked parents, like `object::world_transform()`.
 bool visible_in_tree(const object& obj);
-
-/// @brief `object::filter()` of the nearest of @p obj and its parents that has
-///        one (spec/73_texture_filtering/DESIGN.md).
-std::optional<texture_filter> filter_in_tree(const object& obj);
 
 /// @brief The world height of @p obj (world units): its own position's `z`
 ///        plus its ancestors' (spec/56_scene_grid/DESIGN.md 3.2). Requires

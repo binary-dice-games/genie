@@ -1546,6 +1546,17 @@ void register_tilemap_component() {
           attr<Step>(0.01),
           attr<Category>("Appearance"), attr<Order>(8)});
   proto->addField(
+      "texture_filter"_rkey,
+      field{
+          "Inherit"_rkey,
+          attr<DisplayName>("Texture Filter"),
+          attr<Description>("How the tiles are sampled. \"Nearest\": whole texels, for pixel art at whole-number "
+                            "zooms. \"Linear\": smooth. \"PixelArt\": sharp texels with antialiased edges, for "
+                            "pixel art in perspective or isometric views, rotated or at any zoom. \"Inherit\": "
+                            "as the layer, the project's render.texture_filter, then the atlas."),
+          attr<Enum>(Enum::table{{"Inherit", 0}, {"Nearest", 1}, {"Linear", 2}, {"PixelArt", 3}}),
+          attr<Category>("Appearance"), attr<Order>(8)});
+  proto->addField(
       "collision"_rkey,
       field{
           true,

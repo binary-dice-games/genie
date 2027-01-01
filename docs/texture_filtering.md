@@ -18,8 +18,10 @@ does.
 
 The first of these that says something decides:
 
-1. The **object**: **Texture Filter** in the Inspector (`texture_filter`), or
-   its nearest parent's. Default `Inherit`.
+1. The **component** that draws the image: **Texture Filter**
+   (`texture_filter`) of a Sprite, Tilemap or Particle Emitter Component.
+   Default `Inherit`. Animated sprites and videos use their Sprite
+   Component's. Children do not inherit it.
 2. The **layer**: its **Texture Filter** (`texture_filter`). Default `Inherit`.
 3. The **project**: `render.texture_filter` in `genie.json` or the project's
    settings. Default `Auto`.

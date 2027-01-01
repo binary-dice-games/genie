@@ -140,7 +140,7 @@ class scene_walk {
   void receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
       const rect& uv, ImTextureID albedo);
   float object_alpha(const object& obj);
-  std::optional<texture_filter> filter_of(const object& obj) const;
+  std::optional<texture_filter> filter_of(const mesh_cell_ref& cell) const;
   bool cut_hides() const { return geometry_.cut && geometry_.cut->hides(); }
   /// Clip y to reference-plane units; 0: no facing data.
   float facing_scale() const {
@@ -198,11 +198,29 @@ float scene_walk::object_alpha(const object& obj) {
   return faded_alpha_;
 }
 
-/// How @p obj's images are sampled: as the nearest of itself, its parents, the
-/// layer and the project that says; none: as their atlases do
+/// How the images of @p cell are sampled: as the component that draws it, its
+/// layer or the project says; none: as their atlases do
 /// (spec/73_texture_filtering/DESIGN.md).
-std::optional<texture_filter> scene_walk::filter_of(const object& obj) const {
-  if (const auto own = filter_in_tree(obj))
+std::optional<texture_filter> scene_walk::filter_of(const mesh_cell_ref& cell) const {
+  const auto of = [](const auto* component) {
+    return component ? component->filter() : std::optional<texture_filter>{};
+  };
+  std::optional<texture_filter> own;
+  switch (cell.cell_index) {
+    case kTilemapCell:
+    case kTilemapTileCell:
+    case kTilemapWallCell:
+      own = of(cell.obj->component_as<tilemap_component>());
+      break;
+    case kEmitterCell:
+      own = of(cell.obj->component_as<particle_emitter_component>());
+      break;
+    case kTextCell: // text has its own rules
+      break;
+    default:
+      own = of(cell.obj->component_as<sprite_component>());
+  }
+  if (own)
     return own;
   const auto shared = layer_->filter();
   return shared ? shared : f_.settings.filter;
@@ -600,7 +618,7 @@ bool scene_walk::begin_cell(const mesh_cell_ref& cell, const view_2d& lv) {
   if (cut_alpha <= 0.0f)
     return false;
   geometry_.set_fade(seen_alpha * cut_alpha);
-  geometry_.set_filter(filter_of(obj));
+  geometry_.set_filter(filter_of(cell));
   // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
   // with its clip as a scissor; one wholly outside it is culled.
   std::optional<rect> clip;

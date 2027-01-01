@@ -2877,7 +2877,7 @@ void inspector_window::build_meta_settings_section(
         field{static_cast<int32_t>(
                   texture_filter_named(meta->value("filter", std::string{"linear"})).value_or(texture_filter::Linear)),
             attr<DisplayName>("Filter"),
-            attr<Description>("How the images are sampled where the project, the layer and the object leave it to "
+            attr<Description>("How the images are sampled where the project, the layer and the component leave it to "
                               "the atlas."),
             attr<Enum>(Enum::table{{"Linear", static_cast<int32_t>(texture_filter::Linear)},
                 {"Nearest", static_cast<int32_t>(texture_filter::Nearest)},

@@ -1173,7 +1173,7 @@ TEST_F(RenderViewportDeferredTest, NearestAtlasPagesAreRegisteredNearestForTheGe
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, TheNearestOfObjectParentLayerProjectAndAtlasSaysTheFilter) {
+TEST_F(RenderViewportDeferredTest, ComponentLayerProjectAndAtlasSayTheFilterInThatOrder) {
   using genie::texture_filter;
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
@@ -1196,8 +1196,11 @@ TEST_F(RenderViewportDeferredTest, TheNearestOfObjectParentLayerProjectAndAtlasS
     return (*parent.findField<dynamic_ptr>(collection))->findField<dynamic_ptr>(key)->get();
   };
   dynamic* layer = entry(*scene, "layers"_key, "L"_key);
-  dynamic* near_object = entry(*layer, "objects"_key, "Near"_key);
-  dynamic* far_object = entry(*layer, "objects"_key, "Far"_key);
+  const auto sprite_of = [&](bdg::bison::key_t name) {
+    return static_cast<genie::object*>(entry(*layer, "objects"_key, name))->component_as<genie::sprite_component>();
+  };
+  auto* near_sprite = sprite_of("Near"_key);
+  auto* far_sprite = sprite_of("Far"_key);
   using filters = std::vector<texture_filter>;
   constexpr auto kNearest = texture_filter::Nearest, kLinear = texture_filter::Linear,
                  kPixelArt = texture_filter::PixelArt;
@@ -1207,11 +1210,11 @@ TEST_F(RenderViewportDeferredTest, TheNearestOfObjectParentLayerProjectAndAtlasS
   EXPECT_EQ(drawn(), (filters{kLinear, kLinear}));
   (*layer)["texture_filter"_key] = "PixelArt"_key;
   EXPECT_EQ(drawn(), (filters{kPixelArt, kPixelArt}));
-  (*near_object)["texture_filter"_key] = "Nearest"_key;
+  (*near_sprite)["texture_filter"_key] = "Nearest"_key;
   EXPECT_EQ(drawn(), (filters{kPixelArt, kNearest}));
   genie::config::load_layers({});
   (*layer)["texture_filter"_key] = "Inherit"_key;
-  (*far_object)["texture_filter"_key] = "Linear"_key;
+  (*far_sprite)["texture_filter"_key] = "Linear"_key;
   EXPECT_EQ(drawn(), (filters{kLinear, kNearest}));
   sa.stop();
 }

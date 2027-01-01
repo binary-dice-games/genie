@@ -15,6 +15,7 @@
 #include "src/math/transform2d.hpp"
 #include "src/scene/block_shape.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/texture_filter_field.hpp"
 #include "src/scene/tile_face.hpp"
 #include "src/scene/tilemap_collision.hpp"
 
@@ -344,6 +345,13 @@ class tilemap_component : public component {
   transform2d mirror(const tileset_asset* tileset) const;
 
   // ── Playback ───────────────────────────────────────────────────────────
+
+  /// @brief Cached `"texture_filter"`: how the tiles are sampled; none
+  ///        (`"Inherit"`): as the layer says (spec/73_texture_filtering).
+  std::optional<genie::texture_filter> filter() const {
+    return texture_filter_of(cached_field_or<bison::key_t>(
+        *this, texture_filter_field_, bison::key_t{"texture_filter"}, bison::key_t{"Inherit"}));
+  }
 
   /// @brief `"loop"`: false plays each tile animation once.
   bool loop() const {
@@ -738,6 +746,7 @@ class tilemap_component : public component {
   mutable bison::field_cache flip_y_field_;
   mutable bison::field_cache flip_pivot_field_;
   mutable bison::field_cache loop_field_;
+  mutable bison::field_cache texture_filter_field_;
   mutable bison::field_cache playing_field_;
   mutable bison::field_cache time_offset_field_;
   mutable bison::field_cache sort_per_tile_field_;

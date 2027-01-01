@@ -553,7 +553,7 @@ class deferred_capable_renderer {
 
   /**
    * @brief Sets how @p tex is sampled where neither the project, the layer
-   *        nor the object says (spec/73_texture_filtering/DESIGN.md), and the
+   *        nor the component says (spec/73_texture_filtering/DESIGN.md), and the
    *        mipmaps it may use anywhere. Atlas pages register their `.meta`'s
    *        `"filter"` and `"mipmaps"` once resolved; other textures are
    *        `Linear` without mipmaps. Passes that only read coverage (shadow

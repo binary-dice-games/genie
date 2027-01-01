@@ -653,7 +653,7 @@ void register_layer() {
       field{
           "Inherit"_rkey,
           attr<DisplayName>("Texture Filter"),
-          attr<Description>("How the images of this layer are sampled, unless an object says otherwise. "
+          attr<Description>("How the images of this layer are sampled, unless a component says otherwise. "
                             "\"Nearest\": whole texels, for pixel art at whole-number zooms (a HUD). "
                             "\"Linear\": smooth. \"PixelArt\": sharp texels with antialiased edges, for pixel "
                             "art in perspective or isometric views. \"Inherit\": the project's "
