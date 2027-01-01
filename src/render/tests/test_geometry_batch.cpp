@@ -213,7 +213,7 @@ TEST_F(FrameBuilderTest, RaiseAddsToHeightsAndMarksFlatQuads) {
 TEST(PackedVertexTest, KeepsWhatTheShadersRead) {
   for (const float upright :
        {0.0f, 1.0f, 2.0f + 128.0f / 255.0f, 2.0f + 199.5f / 255.0f, 253.0f / 255.0f, 252.0f / 255.0f,
-           kRaisedFlat}) {
+           251.0f / 255.0f, kRaisedFlat}) {
     const geometry_vertex in{
         -0.5f, 0.75f, 0.25f, 1.0f, 0.5f, 1.0f, 0.5f, 3.0f, 1.0f, -37.5f, upright, -4.0f, 4.0f, 1.5f};
     vertex_material material{3, 14, false, true, 63};

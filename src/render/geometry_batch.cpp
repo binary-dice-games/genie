@@ -33,7 +33,7 @@ constexpr float kHeightSteps = 16.0f, kHeightOrigin = -1024.0f;
 /// uv steps per unit: a power of two, so the texel boundaries of a
 /// power-of-two page are stored exactly.
 constexpr float kUvSteps = 32768.0f;
-constexpr float kRight = 253.0f / 255.0f, kLeft = 252.0f / 255.0f;
+constexpr float kRight = 253.0f / 255.0f, kLeft = 252.0f / 255.0f, kSprite = 251.0f / 255.0f;
 
 uint32_t unorm(float value, float steps) {
   return static_cast<uint32_t>(std::clamp(value, 0.0f, 1.0f) * steps + 0.5f);
@@ -132,7 +132,7 @@ packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& mater
   out.data0 = static_cast<uint32_t>(steps + 0.5f) | uint32_t{unorm8(v.emissive)} << 16 |
       (material.albedo_slot & 15u) << 24 | (material.normal_slot & 15u) << 28;
 
-  // `upright` is 0, 1, an isometric wall's code, 2 + (128 + dx / 2) / 255,
+  // `upright` is 0, 1, a standing sprite's or an isometric wall's code, 2 + (128 + dx / 2) / 255,
   // `kRaisedFlat`, or `kFacingBase` + a facing_code() of a block's face.
   uint32_t kind = v.upright == 0.0f ? 0u : 1u, offset = 0;
   if (v.upright >= kFacingBase - 0.5f) {
@@ -147,6 +147,8 @@ packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& mater
     kind = 3;
   } else if (std::abs(v.upright - kLeft) < 0.001f) {
     kind = 4;
+  } else if (std::abs(v.upright - kSprite) < 0.001f) {
+    kind = 7;
   }
   const uint32_t turn = static_cast<uint32_t>(std::clamp(std::abs(v.normal_x) - 1.0f, 0.0f, 3.0f) + 0.5f);
   out.data1 = kind | (material.text ? kTextBit : 0u) | (material.flat_normal ? kFlatNormalBit : 0u) |
@@ -177,6 +179,7 @@ geometry_vertex unpack_vertex(const packed_vertex& v, vertex_material* material)
       : kind == 3        ? kRight
       : kind == 5        ? kFacingBase + static_cast<float>(v.data1 >> kOffsetShift & 127u)
       : kind == 6        ? kRaisedFlat
+      : kind == 7        ? kSprite
                          : kLeft;
   const float magnitude = 1.0f + static_cast<float>(v.data1 >> kTurnShift & 3u);
   out.normal_x = v.data1 & kNegXBit ? -magnitude : magnitude;

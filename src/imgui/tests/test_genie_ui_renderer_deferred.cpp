@@ -103,7 +103,7 @@ struct captured_lighting_uniforms {
   float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
   int32_t occlusion_samples, occlusion_taps, _count_pad;
-  float ground_squash, _ground_pad[3];
+  float ground_squash, ground_lift, ground_lean, backlight;
   captured_light lights[16];
   genie::gpu_sight_uniforms sight;
 };
@@ -2733,7 +2733,7 @@ TEST_F(RenderViewportDeferredTest, UprightSpriteVerticesRecordTheirHeightAboveTh
   ASSERT_GE(verts.size(), 4u);
   // A 10 unit tall quad: its top vertices are 10 higher than its bottom ones,
   // and heights are measured from the pivot.
-  EXPECT_FLOAT_EQ(verts[0].upright, 1.0f);
+  EXPECT_FLOAT_EQ(verts[0].upright, 251.0f / 255.0f); // a sprite, not a wall
   EXPECT_NEAR(verts[0].height - verts[3].height, 10.0f, 1e-3f);
   EXPECT_NEAR(verts[0].height, verts[1].height, 1e-3f);
   sa.stop();

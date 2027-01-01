@@ -99,7 +99,8 @@ UNIFORM_BLOCK uniform LightingUniforms {
   vec4 viewport_size; // width, height, debug view (1 = normals), occlusion bias
   ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps
   // x = screen height of a unit of ground depth (spec/61; 1 = none), y = minus
-  // the camera's height, z = how much height converges under perspective
+  // the camera's height, z = how much height converges under perspective,
+  // w = how much of a light behind a standing sprite reaches it
   vec4 ground;
   gpu_light lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
@@ -326,6 +327,11 @@ void main() {
   float facing_code = facing.g * inv_facing * 255.0;
   vec2 front = abs(facing_code - 253.0) < 0.5 ? vec2(0.70710678, 0.70710678)
       : abs(facing_code - 252.0) < 0.5 ? vec2(-0.70710678, 0.70710678) : vec2(0.0, 1.0);
+  // g = 251/255, or 254/255 as above: a standing sprite, not a wall.
+  if (offset_card || abs(facing_code - 251.0) < 0.5) {
+    upright = 1.0;
+    back_weight = 1.0 - u.ground.w;
+  }
   // g = 64 + azimuth in 64 steps from down the screen toward its right, + 64
   // for a slope: a face of a block (spec/71_block_shapes DESIGN 5.1).
   if (facing_code > 63.5 && facing_code < 191.5) {

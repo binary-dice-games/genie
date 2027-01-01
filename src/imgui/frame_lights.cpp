@@ -428,6 +428,7 @@ void light_collector::run() {
   uniforms_.ground_squash = view_.ground_squash();
   uniforms_.ground_lift = side_ ? 0.0f : view_.lift;
   uniforms_.ground_lean = view_.lean;
+  uniforms_.backlight = request_.settings.backlight_strength;
   uniforms_.viewport_width = view_.size.x;
   uniforms_.viewport_height = view_.size.y;
   uniforms_.debug_view = request_.debug_view;

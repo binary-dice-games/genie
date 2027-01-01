@@ -272,8 +272,14 @@ and `b` (the remainder, so ~16 bits: a single 8-bit channel stepped every
 weight (the other targets' alphas serve the same purpose for their own blend, so
 none was free). The lighting pass rebuilds the base `y` and, for every
 non-ambient light, multiplies visibility by
-`1 - upright * smoothstep(0, 0.4, t.y)`, `t` being the unit floor direction in
-which the light travels to the base.
+`1 - upright * (1 - b) * smoothstep(0, 0.4, t.y)`, `t` being the unit floor
+direction in which the light travels to the base.
+
+`b` is `render.backlight_strength` (default 0.15) for sprites and 0 for walls and
+blocks. A figure lit only from behind would be a black shape, which reads as an
+error; a wall must stay dark, or light would seem to pass through it. Sprites
+therefore have codes of their own in `g`: 251, or 254 when judged at their own
+occluder, next to 255 for walls.
 
 The flag is set for mesh sprites and tiles of tilemaps that are `Upright` with
 `"receive_shadows"` on (a tile's base is its card's, 5.3), while

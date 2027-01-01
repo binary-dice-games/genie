@@ -63,7 +63,7 @@ struct gpu_lighting_uniforms {
   float ground_squash; ///< `view_2d::ground_squash()` (spec/61_isometric_view).
   float ground_lift;   ///< `view_2d::lift`: minus the camera's height; 0 from the side.
   float ground_lean;   ///< `view_2d::lean`.
-  float _ground_pad;
+  float backlight;     ///< `render.backlight_strength`.
   gpu_light_uniform lights[kMaxLights];
   gpu_sight_uniforms sight; ///< Spec 52: the third output.
 };

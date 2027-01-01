@@ -300,7 +300,9 @@ void append_perspective_quad(frame_builder& frame, const quad_material& material
       v.w = view.depth(p[i].y);
     if (upright && mark_upright) {
       v.height = base.y - p[i].y;
-      v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : 1.0f;
+      v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : tmpl.upright > 0.0f ? tmpl.upright : 1.0f;
+    } else {
+      v.upright = 0.0f;
     }
     verts[i] = v;
   }

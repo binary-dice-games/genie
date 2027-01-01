@@ -864,6 +864,8 @@ void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
   // Upright sprites record where they stand, so the lighting pass can tell
   // whether a light is in front of or behind them (spec/33 section 3.6).
   const bool mark_upright = f_.settings.sprite_backlight && surface.receives && !flat;
+  if (mark_upright)
+    tmpl.upright = viewport::kStandingSprite;
   const std::optional<float> judged_x =
       surface.has_occluder ? own_occluder_center(*cell.obj, surface.width, lv) : std::nullopt;
 
@@ -886,7 +888,7 @@ void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
       if (mark_upright) {
         vert.height = (base_y - vert.y) * 0.5f * float(f_.rh) / zoom;
         vert.upright =
-            judged_x ? upright_offset_code((vert.x - judged_clip_x) * 0.5f * float(f_.rw) / zoom) : 1.0f;
+            judged_x ? upright_offset_code((vert.x - judged_clip_x) * 0.5f * float(f_.rw) / zoom) : tmpl.upright;
       }
     }
     geometry_.append_quad(material, verts);
