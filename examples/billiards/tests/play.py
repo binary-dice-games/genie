@@ -253,9 +253,11 @@ def fouls(start):
     game.shoot((72.2, 36.2), (62, 26.2))
     game.says('MessageText', 'Foul: the cue ball was pocketed')
     game.says('Status', 'Player 2: ball in hand, place it anywhere')
-    game.on_table(('move', 0, -10), ('click', 0, -10))
+    # Gently and not towards a pocket: how far the cue ball follows the other one depends on
+    # the frame rate, and a cue ball in a pocket is the foul that counts.
+    game.on_table(('move', 20, 0), ('click', 20, 0))
     game.says('Status', 'Player 2: stripes')
-    game.shoot((0, 20), (0, 6))
+    game.shoot((0, 20), (6, 14))
     game.says('MessageText', 'Foul: the wrong ball was hit first')
     game.says('Status', 'Player 1: ball in hand, place it anywhere')
 
