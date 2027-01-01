@@ -249,6 +249,25 @@ class ImportTest(unittest.TestCase):
         tile = next(t for t in self.load("tilesets/level.tileset.json")["tiles"] if t["id"] == 1)
         self.assertEqual(tile["properties"], {"collision": "Full"})
 
+    def test_a_layer_says_whether_it_is_solid(self):
+        none = '<property name="thickness" type="int" value="0"/>'
+        solid = '<property name="collision" type="bool" value="%s"/>'
+        rows = [[1, 0, 0], [0, 0, 0]]
+        path = self.side_map(self.layer("Ground", rows) + self.layer("Picture", rows, none) +
+                             self.layer("Flat ground", rows, none + solid % "true") +
+                             self.layer("Ghost", rows, solid % "false"), "")
+
+        def collision(side_view):
+            tmx_import.import_files([path], self.assets, side_view=side_view)
+            maps = self.load("prefabs/level.prefab")["root"]["children"]
+            return [m["components"][1]["fields"].get("collision", True) for m in maps]
+        self.assertEqual(collision(True), [True, False, True, False])
+        self.assertEqual(collision(False), [True, True, True, False])
+
+        path = self.side_map(self.layer("Wrong", rows, '<property name="collision" value="Full"/>'), "")
+        with self.assertRaises(tmx_import.ImportError_):
+            tmx_import.import_files([path], self.assets, side_view=True)
+
     def test_side_view_planks_have_a_front_and_a_top(self):
         tiles = """<tile id="0"><properties><property name="collision" value="Full"/><property name="top" value="1"/>
  <property name="one_way" type="bool" value="true"/></properties></tile>"""
