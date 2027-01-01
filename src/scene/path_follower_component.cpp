@@ -255,8 +255,8 @@ int path_follower_component::advance(float dt) {
   return ends;
 }
 
-vec2 path_follower_component::place() const {
-  return shape_transform().apply(shape().point_at(distance()).point);
+vec2 path_follower_component::place(float distance) const {
+  return shape_transform().apply(shape().point_at(distance).point);
 }
 
 vec2 path_follower_component::heading() const {

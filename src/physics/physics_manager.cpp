@@ -2299,6 +2299,8 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   const int max_steps = static_cast<int>(std::lround(std::ceil(kMaxSecondsPerTick * static_cast<float>(rate) - 1e-3f)));
   int steps = 0;
   while (state.accumulator >= time_step && steps < max_steps) {
+    if (before_step_)
+      before_step_(sc, time_step);
     run_one_step(state, events_.get(), sc, time_step, /*first_of_tick=*/steps == 0);
     state.accumulator -= time_step;
     ++steps;
@@ -2364,6 +2366,8 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   world_state& state = impl_->prepare(sc, &is_remote_, assets.get());
   sync_tilemaps(sc, state, assets.get());
+  if (before_step_)
+    before_step_(sc, dt_seconds);
   run_one_step(state, events_.get(), sc, dt_seconds, /*first_of_tick=*/true);
 }
 

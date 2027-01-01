@@ -171,6 +171,11 @@ class physics_manager : public bison::dynamic {
    */
   void set_remote_query(std::function<bool(const object&)> fn) { is_remote_ = std::move(fn); }
 
+  /// @brief Called before each step of @p dt seconds, to move `Kinematic`
+  ///        bodies by `set_linear_velocity()` or `teleport()` at the rate of
+  ///        physics. It must not add or remove objects or components.
+  void set_before_step(std::function<void(scene&, float dt)> fn) { before_step_ = std::move(fn); }
+
   /**
    * @brief Advance @p sc's physics world by however much wall-clock time
    *        has elapsed since this scene was last ticked, in fixed
@@ -315,6 +320,7 @@ class physics_manager : public bison::dynamic {
   game_time_ptr game_time_; ///< set_game_time()
   event_manager_ptr events_;
   std::function<bool(const object&)> is_remote_;
+  std::function<void(scene&, float)> before_step_;
   std::weak_ptr<asset_manager> assets_;
 
   struct impl;

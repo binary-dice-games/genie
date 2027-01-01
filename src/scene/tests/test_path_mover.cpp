@@ -87,6 +87,11 @@ class PathMoverTest : public ::testing::Test {
     m.obj->set_component("RigidbodyComponent"_key, as_dynamic(body));
     return body;
   }
+  genie::physics_manager_ptr make_physics() {
+    auto physics = genie::physics_manager::instantiate(events_);
+    physics->set_before_step([this](genie::scene& sc, float dt) { mover_->step_bodies(sc, dt); });
+    return physics;
+  }
   void step(float seconds) {
     mover_->debug_step(*scene_, seconds);
   }
@@ -387,7 +392,7 @@ TEST_F(PathMoverTest, KeepsTheDepthRowInAVerticalScene) {
 
 TEST_F(PathMoverTest, AKinematicPlatformCarriesWhatStandsOnIt) {
   (*scene_)["physics_plane"_key] = "Vertical"_key;
-  auto physics = genie::physics_manager::instantiate(events_);
+  auto physics = make_physics();
   auto platform = add({0, 0, 0}, {0, 0, 60, 0});
   (*platform.path)["speed"_key] = 30.0f;
   add_body(platform, "Kinematic", 64, 8);
@@ -412,8 +417,38 @@ TEST_F(PathMoverTest, AKinematicPlatformCarriesWhatStandsOnIt) {
   EXPECT_GT(crate.at().z, 10.0f); // still on it
 }
 
+TEST_F(PathMoverTest, WhatStandsOnAPlatformStaysWhenFramesAreUneven) {
+  (*scene_)["physics_plane"_key] = "Vertical"_key;
+  auto physics = make_physics();
+  physics->set_units_per_meter(32.0f); // this strong a gravity needs it
+  auto platform = add({0, 0, 0}, {0, 0, 160, 0});
+  (*platform.path)["speed"_key] = 40.0f;
+  (*platform.path)["wait"_key] = 1.0f;
+  (*add_body(platform, "Kinematic", 72, 12))["friction"_key] = 0.9f;
+  auto crate = add({0, 0, 20}, {}, nullptr, false);
+  auto body = add_body(crate, "Dynamic", 28, 28);
+  (*body)["friction"_key] = 0.9f;
+  (*body)["gravity_scale"_key] = 30.0f;
+  // Slow and hitching frames; physics makes at most 5 steps in one and the
+  // rest later (physics_manager::tick()).
+  const float frames[] = {0.016f, 0.03f, 0.007f, 0.05f, 0.016f, 0.15f, 0.02f, 0.033f};
+  float backlog = 0.0f, far = 0.0f, late = 0.0f;
+  for (int i = 0; i < 300; ++i) {
+    const float dt = frames[i % 8];
+    step(dt);
+    backlog += dt;
+    for (int n = 0; n < 5 && backlog >= kDt; ++n, backlog -= kDt)
+      physics->debug_step(*scene_, kDt);
+    far = std::max(far, std::abs(crate.at().x - platform.at().x));
+    late = std::max(late, std::abs(platform.path->place(platform.path->distance()).x - platform.at().x));
+  }
+  EXPECT_LT(far, 8.0f);
+  EXPECT_LT(late, 0.01f);
+  EXPECT_GT(crate.at().z, 10.0f);
+}
+
 TEST_F(PathMoverTest, AKinematicBodyComesToRestAtItsEnd) {
-  auto physics = genie::physics_manager::instantiate(events_);
+  auto physics = make_physics();
   auto m = add({0, 0, 0}, {0, 0, 20, 0});
   (*m.path)["mode"_key] = "Once"_key;
   auto body = add_body(m, "Kinematic", 8, 8);
@@ -422,7 +457,8 @@ TEST_F(PathMoverTest, AKinematicBodyComesToRestAtItsEnd) {
     physics->debug_step(*scene_, kDt);
   }
   EXPECT_NEAR(m.at().x, 20.0f, 0.05f);
-  EXPECT_FALSE(m.path->driven_to);
+  EXPECT_FALSE(m.path->driven);
+  EXPECT_EQ(ended_.size(), 1u);
   const auto v = body->as<std::vector<float>>("velocity"_key);
   EXPECT_NEAR(v[0], 0.0f, 1e-3f);
   // Set elsewhere, it is put there.

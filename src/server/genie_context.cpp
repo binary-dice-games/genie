@@ -218,6 +218,11 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   };
   physics_manager->set_remote_query(is_remote);
   path_mover->set_remote_query(is_remote);
+  physics_manager->set_before_step(
+      [mover = std::weak_ptr<genie::path_mover>(path_mover)](scene& sc, float dt) {
+        if (const auto m = mover.lock())
+          m->step_bodies(sc, dt);
+      });
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;

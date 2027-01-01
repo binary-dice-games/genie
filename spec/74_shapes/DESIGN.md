@@ -206,7 +206,10 @@ rails. Script alias `path`.
   height, keeping the depth row.
 - `path_mover` advances all followers after scripts and before animation and
   physics, on the scaled game clock. An object with a `Kinematic` body is moved
-  by velocity, so that what stands on a platform is carried along. `Dynamic`
+  by velocity, so that what stands on a platform is carried along. It advances
+  with physics' own steps (`physics_manager::set_before_step()`): moved per
+  frame, it drifted from its path whenever frames were uneven, and correcting
+  that shook off its load. `Dynamic`
   bodies are not moved and log one warning: physics owns them. A body keeps
   its rotation, so `Rotate` does nothing for a `Kinematic` one. The speed is
   that in the scene, also on a scaled object. Objects another machine owns are

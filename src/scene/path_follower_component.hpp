@@ -72,8 +72,8 @@ class path_follower_component : public shaped_component {
    */
   int advance(float dt);
 
-  /// @brief The place at `"distance"`, in the scene plane.
-  vec2 place() const;
+  /// @brief The place at @p distance along the way, in the scene plane.
+  vec2 place(float distance) const;
   /// @brief The direction of travel there in the parent's space: the plane's
   ///        y is down, also in a vertical scene.
   vec2 heading() const;
@@ -90,8 +90,7 @@ class path_follower_component : public shaped_component {
     return true;
   }
 
-  /// Set by path_mover while it moves this object's body by velocity: where to.
-  std::optional<vec2> driven_to;
+  bool driven = false; ///< path_mover moves this object's body by velocity.
   /// The distance path_mover put the object at: another one was set since.
   float placed_at = 0.0f;
   bool warned = false; ///< About a body it cannot move.

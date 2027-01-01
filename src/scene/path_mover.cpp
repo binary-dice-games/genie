@@ -24,11 +24,20 @@ using namespace bdg::bison;
 namespace {
 
 constexpr float kMaxDtSeconds = 0.25f;
-/// How fast a body that is off its path comes back to it, per second.
-constexpr float kPull = 10.0f;
-constexpr float kPhysicsStep = 1.0f / 60.0f;
-/// Further off than this it is put there instead.
+/// A body further off its path than this is put there.
 constexpr float kPutThere = 16.0f;
+
+/// @brief The object's body and its type; `{null, 0}` without one.
+std::pair<rigidbody_component*, key_t> body_of(const object& obj) {
+  auto* body = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key));
+  return {body, body ? body->get_as<key_t>("body_type"_key, "Dynamic"_key) : key_t{}};
+}
+
+/// @brief What the body did last, or was told to since.
+vec2 velocity_of(rigidbody_component& body) {
+  auto* field = body.findField("velocity"_key);
+  return field ? static_cast<vec2>(vec2_field_view(*field)) : vec2{};
+}
 
 /// @brief Puts @p obj at @p to, a point of the scene plane, keeping what the
 ///        plane leaves out: the height, or the depth row.
@@ -71,7 +80,7 @@ void path_mover::tick(scene& sc) {
 
 void path_mover::debug_step(scene& sc, float dt) {
   const bool stored = std::exchange(stored_, false);
-  std::vector<std::pair<object*, int>> arrived;
+  std::vector<std::pair<key_t, int>> arrived = std::exchange(arrived_, {});
   sc.for_each_component<path_follower_component>(
       "PathFollowerComponent"_key, [&](layer&, object& obj, path_follower_component& path) {
         if (is_remote_ && is_remote_(obj))
@@ -79,21 +88,25 @@ void path_mover::debug_step(scene& sc, float dt) {
         path.ensure_anchor();
         if (stored)
           path.clear_progress();
-        const vec2 from = path.place();
+        const key_t body = body_of(obj).second;
+        if (body.id == "Kinematic"_key.id)
+          return; // step_bodies()
         const bool was_playing = path.playing();
         const int ends = path.advance(dt);
-        // A stopped one is moved only when its distance was set.
-        if (was_playing || path.distance() != path.placed_at || path.driven_to)
-          move(obj, path, from, dt);
+        const bool moved = was_playing || path.distance() != path.placed_at;
         path.placed_at = path.distance();
         if (ends > 0)
-          arrived.emplace_back(&obj, ends);
+          arrived.emplace_back(obj.id(), ends);
+        auto* pose = obj.pose();
+        if (!moved || !pose) // a stopped one is moved only when its distance was set
+          return;
+        if (body.id == "Dynamic"_key.id)
+          return warn_once(obj, path, "physics moves a Dynamic body, so its path is not followed: make it Kinematic");
+        turn(obj, *pose, path);
+        put(obj, *pose, path.place(path.distance()), path.shape_upright());
       });
   // After the walk: a handler may change the scene.
-  std::vector<std::pair<key_t, int>> ids;
-  for (const auto& [obj, ends] : arrived)
-    ids.emplace_back(obj->id(), ends);
-  for (const auto& [id, ends] : ids)
+  for (const auto& [id, ends] : arrived)
     for (int i = 0; i < ends; ++i) {
       if (object* obj = sc.find_object(id); obj && obj->findMethod("on_path_end"_key))
         obj->call("on_path_end"_key, dynamic{});
@@ -104,64 +117,64 @@ void path_mover::debug_step(scene& sc, float dt) {
     events_->dispatch({"path_end"_key});
 }
 
-void path_mover::move(object& obj, path_follower_component& path, vec2 from, float dt) {
-  auto* pose = obj.pose();
-  if (!pose)
+void path_mover::step_bodies(scene& sc, float dt) {
+  if (dt <= 0.0f)
+    return;
+  sc.for_each_component<path_follower_component>(
+      "PathFollowerComponent"_key, [&](layer&, object& obj, path_follower_component& path) {
+        const auto [body, type] = body_of(obj);
+        auto* pose = obj.pose();
+        if (type.id != "Kinematic"_key.id || !pose || (is_remote_ && is_remote_(obj)))
+          return;
+        path.ensure_anchor();
+        const bool upright = path.shape_upright();
+        const vec2 from = path.place(path.placed_at);
+        const bool was_playing = path.playing(), first = !path.driven;
+        // The first step makes the body, which takes no velocity before.
+        if (const int ends = first ? 0 : path.advance(dt); ends > 0)
+          arrived_.emplace_back(obj.id(), ends);
+        const bool moved = was_playing || path.distance() != path.placed_at;
+        path.placed_at = path.distance();
+        if (!moved && !path.driven)
+          return;
+        path.driven = true;
+        if (moved)
+          turn(obj, *pose, path);
+        const vec2 to = path.place(path.distance());
+        const vec2 off = to - plane_transform(obj, upright).apply({0.0f, 0.0f});
+        const bool jumped = (to - from).length() > std::abs(path.speed()) * dt * 1.5f + 0.01f;
+        const bool there = off.length() < 1e-3f;
+        if (!there && (first || jumped || off.length() > kPutThere)) {
+          put(obj, *pose, to, upright);
+          body->teleport(to.x, to.y);
+          body->set_linear_velocity(0.0f, 0.0f);
+          return;
+        }
+        // By velocity, so that what stands on it is carried along.
+        const vec2 velocity = there ? vec2{} : off * (1.0f / dt);
+        if ((velocity_of(*body) - velocity).length() > 1e-3f)
+          body->set_linear_velocity(velocity.x, velocity.y);
+        path.driven = path.playing() || !there; // arrived and stopped: leave it alone
+      });
+}
+
+void path_mover::turn(object& obj, pose_component& pose, path_follower_component& path) {
+  const auto mode = path.turn();
+  if (mode == path_follower_component::turn_mode::none)
     return;
   const vec2 heading = path.heading();
-  const bool upright = path.shape_upright();
-  const vec2 to = path.place();
-  auto* body = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key));
-  const key_t type = body ? body->get_as<key_t>("body_type"_key, "Dynamic"_key) : key_t{};
-  if (body && type.id == "Dynamic"_key.id)
-    return warn_once(obj, path, "physics moves a Dynamic body, so its path is not followed: make it Kinematic");
-
-  if (path.turn() == path_follower_component::turn_mode::face) {
+  if (mode == path_follower_component::turn_mode::face) {
     // From the side there is only left and right.
-    if (!upright)
-      pose->face(heading.x, heading.y);
+    if (!path.shape_upright())
+      pose.face(heading.x, heading.y);
     else if (std::abs(heading.x) > 1e-3f)
-      pose->face(heading.x, 0.0f);
-  } else if (path.turn() == path_follower_component::turn_mode::rotate && heading.length() > 1e-6f) {
-    if (body && type.id == "Kinematic"_key.id)
-      warn_once(obj, path, "a Kinematic body keeps its rotation, so its path's Turn \"Rotate\" does nothing");
-    else
-      pose->set_rotation(std::atan2(heading.y, heading.x));
-  }
-
-  if (!body || type.id != "Kinematic"_key.id)
-    return put(obj, *pose, to, upright);
-  // By velocity, so that what stands on it is carried along. Physics steps at
-  // its own rate: what it is off from where the last step ended is made up.
-  const vec2 is = plane_transform(obj, upright).apply({0.0f, 0.0f});
-  const vec2 last = path.driven_to.value_or(from); // with what a parent moved since
-  const vec2 step = to - last;
-  const bool jumped = (to - from).length() > std::abs(path.speed()) * dt * 1.5f + 1.0f;
-  const bool first = !path.driven_to;
-  path.driven_to = to;
-  if (first || jumped || (last - is).length() > kPutThere) {
-    // The body may not exist yet: then the pose counts.
-    if (jumped || (last - is).length() > 1e-3f) {
-      put(obj, *pose, to, upright);
-      body->teleport(to.x, to.y);
-      body->set_linear_velocity(0.0f, 0.0f);
-      return;
-    }
-  }
-  if (dt <= 0.0f) // a stopped clock: physics does not step either
+      pose.face(heading.x, 0.0f);
     return;
-  const vec2 off = last - is;
-  // On the way, being a physics step behind or ahead is no error.
-  const bool moving = step.length() > 1e-3f;
-  const bool close = off.length() <= (moving ? step.length() / dt * kPhysicsStep : 0.01f);
-  const vec2 velocity = (moving ? step * (1.0f / dt) : vec2{}) + (close ? vec2{} : off * std::min(kPull, 1.0f / dt));
-  // Against what the body does: one that did not exist yet took no request.
-  const auto* seen = body->findField("velocity"_key);
-  const vec2 now = seen ? static_cast<vec2>(vec2_field_view(*const_cast<field*>(seen))) : vec2{};
-  if ((now - velocity).length() > 1e-3f)
-    body->set_linear_velocity(velocity.x, velocity.y);
-  if (!path.playing() && !moving && close)
-    path.driven_to.reset(); // arrived: leave it alone
+  }
+  if (body_of(obj).second.id == "Kinematic"_key.id)
+    warn_once(obj, path, "a Kinematic body keeps its rotation, so its path's Turn \"Rotate\" does nothing");
+  else if (heading.length() > 1e-6f)
+    pose.set_rotation(std::atan2(heading.y, heading.x));
 }
 
 void path_mover::warn_once(const object& obj, path_follower_component& path, const char* message) {
