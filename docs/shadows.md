@@ -98,8 +98,8 @@ in as the light moves behind. Ambient light is unaffected.
 It applies to mesh sprites with **Receive Shadows** on and **Ground Orientation**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
-its own torch.) Tile sprites behave the same way; tilemaps,
-particles and sprites with a custom sprite shader are not affected.
+its own torch.) Tile sprites and sprites with a custom sprite shader
+behave the same way; tilemaps and particles are not affected.
 
 ## Limits
 
