@@ -103,6 +103,12 @@ class import_run {
       return fail(reason);
     if (options_.mode == import_mode::skip) {
       result.warnings.push_back(entry.owner + ": " + reason);
+      if (!state.outputs_exist) {
+        result.waiting.push_back(entry.owner);
+        for (size_t i = 0; entry.lock && i < entry.lock->outputs.size(); ++i)
+          if (!entry.lock->outputs[i].document.empty())
+            result.waiting.push_back(entry.lock->outputs[i].path);
+      }
       return true;
     }
     // Without the art or the tools, what the last import wrote still bakes.
@@ -358,8 +364,9 @@ std::vector<import_result> run_imports(const source_tree& sources, const fs::pat
         r.error = prefix + r.error;
       for (std::string& warning : r.warnings)
         warning = prefix + warning;
-      for (std::string& meta : r.metas)
-        meta = prefix + meta;
+      for (auto* metas : {&r.metas, &r.waiting})
+        for (std::string& meta : *metas)
+          meta = prefix + meta;
       results.push_back(std::move(r));
     }
   }

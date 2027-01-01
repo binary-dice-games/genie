@@ -494,8 +494,11 @@ void asset_window::on_init() {
   scan_->sync = sync_ctx_;
   if (auto found = scan_disk(init_gs.resource_dir, sources_of(init_gs)))
     show_disk(init_gs, std::move(*found));
-  if (init_gs.asset_manager && init_gs.asset_manager->take_import_on_open())
+  if (init_gs.asset_manager && init_gs.asset_manager->take_import_on_open()) {
     rebuild(init_gs, rebuild_scope::stale_imports);
+    if (!job_) // it could not start
+      init_gs.asset_manager->end_import_on_open();
+  }
 }
 
 // ── Disk scan -> tile grid ───────────────────────────────────────────────────
@@ -929,8 +932,11 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
         auto sess = wish::context_wlock{*job->sync};
         dispatch_scope scope{*sess};
         std::lock_guard<std::mutex> lock(job->mtx);
-        if (auto& em = static_cast<context&>(*sess).editor_manager)
-          em->unbaked_assets().end_bake();
+        auto& gs = static_cast<context&>(*sess);
+        if (gs.editor_manager)
+          gs.editor_manager->unbaked_assets().end_bake();
+        if (gs.asset_manager)
+          gs.asset_manager->end_import_on_open();
         if (job->window)
           job->window->job_.reset();
         job->done = true;
@@ -1000,6 +1006,8 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       log_info(kLogAssets, ok ? "asset rebuild finished" : "asset rebuild failed");
     if (gs.editor_manager)
       gs.editor_manager->unbaked_assets().end_bake();
+    if (gs.asset_manager)
+      gs.asset_manager->end_import_on_open();
     if (job->window) {
       auto* w = job->window;
       if (w->progress_ptr_) {

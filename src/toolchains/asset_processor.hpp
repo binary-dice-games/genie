@@ -82,6 +82,7 @@ struct asset_process_result {
   bool success = false;
   std::string error; // populated when !success
   bool is_import = false; ///< The outcome of an `"import"` section.
+  bool waiting = false; ///< Not baked: its import, which was skipped, has yet to make its source. A success.
   std::vector<std::string> warnings; ///< Imports only.
 };
 

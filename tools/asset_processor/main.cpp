@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
   toolchains::asset_processor processor(std::move(options), registry);
   auto results = processor.run();
 
-  int baked = 0, up_to_date = 0, failed = 0, imported = 0, imports = 0;
+  int baked = 0, up_to_date = 0, failed = 0, waiting = 0, imported = 0, imports = 0;
   for (const auto& r : results) {
     for (const auto& warning : r.warnings)
       std::cout << "[genie-asset-processor] warning: " << warning << "\n";
@@ -164,6 +164,8 @@ int main(int argc, char** argv) {
       ++failed;
       std::cerr << "[genie-asset-processor] FAILED " << r.meta_path.string()
                 << ": " << r.error << "\n";
+    } else if (r.waiting) {
+      ++waiting;
     } else if (r.processed) {
       ++baked;
       std::cout << "[genie-asset-processor] baked " << r.meta_path.string()
@@ -176,6 +178,8 @@ int main(int argc, char** argv) {
   std::cout << "[genie-asset-processor] " << baked << " baked, " << up_to_date
             << " up-to-date, " << failed << " failed (" << results.size() - static_cast<size_t>(imports)
             << " total)\n";
+  if (waiting)
+    std::cout << "[genie-asset-processor] " << waiting << " waiting for an import\n";
   if (imports)
     std::cout << "[genie-asset-processor] " << imported << " of " << imports << " imports run\n";
 

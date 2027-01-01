@@ -318,6 +318,33 @@ TEST_F(ImportPipelineTest, Modes) {
   EXPECT_EQ(run(o).imported, 1);
 }
 
+TEST_F(ImportPipelineTest, AssetsWaitForASkippedImport) {
+  write_file(root / "art/hero.txt", "asset textures * 1\nasset prefabs * 1\n");
+  const std::string toolchain = R"("toolchain":"fake","sources":[{"role":"a","path":"hero.txt"}]})";
+  write_file(assets / "textures/hero.meta",
+      R"({"import":{"importer":"fake","sources":["../../art/hero.txt"],"options":{}},)" + toolchain);
+  auto skip = options();
+  skip.imports.mode = import_mode::skip;
+  const auto waiting = [&] {
+    int count = 0;
+    for (const auto& r : asset_processor{skip, registry}.run()) {
+      EXPECT_TRUE(r.success) << r.error;
+      count += r.waiting;
+    }
+    return count;
+  };
+  EXPECT_EQ(waiting(), 1) << "it was never imported";
+  EXPECT_EQ(run().errors, "");
+  EXPECT_EQ(waiting(), 0);
+  fs::remove(assets / "textures/hero.txt");
+  fs::remove(assets / "prefabs/hero.txt");
+  EXPECT_EQ(waiting(), 2) << "its owner and what else it makes";
+
+  // No import makes this one's source.
+  write_file(assets / "textures/other.meta", "{" + toolchain);
+  EXPECT_NE(run(skip).errors.find("other.meta: missing source file"), std::string::npos);
+}
+
 TEST_F(ImportPipelineTest, FiltersSelectAnImportByWhatItGenerates) {
   write_file(root / "art/hero.txt", "asset textures * 1\nasset prefabs * 1\n");
   write_file(root / "art/orb.txt", "asset effects * 1\n");

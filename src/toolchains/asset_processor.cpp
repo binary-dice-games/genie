@@ -265,10 +265,11 @@ std::vector<asset_process_result> asset_processor::run() {
   // sources of several assets (spec/65_import_pipeline section 4). Only then
   // are the .meta files collected, which imports create and remove.
   std::vector<asset_process_result> import_results;
-  std::unordered_set<std::string> imported;
+  std::unordered_set<std::string> imported, waiting;
   for (auto& r : run_imports(tree, options_.output_dir, options_.imports,
            [&](const std::string& meta) { return selected(tree.resolve(meta)); })) {
     imported.insert(r.metas.begin(), r.metas.end());
+    waiting.insert(r.waiting.begin(), r.waiting.end());
     asset_process_result out;
     out.meta_path = tree.resolve(r.owner);
     out.is_import = true;
@@ -337,8 +338,10 @@ std::vector<asset_process_result> asset_processor::run() {
       const std::filesystem::path abs =
           tree.resolve((std::filesystem::path{meta_rel}.parent_path() / src.relative_path).lexically_normal());
       if (!std::filesystem::exists(abs)) {
-        results[i].error =
-            meta_rel + ": missing source file " + src.relative_path;
+        results[i].waiting = waiting.count(meta_rel) != 0;
+        if (!results[i].waiting)
+          results[i].error =
+              meta_rel + ": missing source file " + src.relative_path;
         sources_ok = false;
         break;
       }
@@ -346,7 +349,7 @@ std::vector<asset_process_result> asset_processor::run() {
       signature_files.push_back(abs);
     }
     if (!sources_ok) {
-      results[i].success = false;
+      results[i].success = results[i].waiting;
       continue;
     }
 

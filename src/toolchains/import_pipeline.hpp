@@ -78,6 +78,9 @@ struct import_result {
   std::string error;                 ///< Set when !success.
   std::vector<std::string> warnings;
   std::vector<std::string> metas;    ///< When it ran, the `.meta` files it generated.
+  /// When it should run but may not (`import_mode::skip`) and files it makes
+  /// are missing: the `.meta` files whose sources may be among them.
+  std::vector<std::string> waiting;
 };
 
 /**
