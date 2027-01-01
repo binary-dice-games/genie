@@ -1,6 +1,6 @@
 # 73_particle_shapes -- particle areas, preview, bursts and richer motion
 
-Status: planned (see [PLAN.md](PLAN.md)). Builds on
+Status: implemented (see [PLAN.md](PLAN.md)). Builds on
 [../19_particles/DESIGN.md](../19_particles/DESIGN.md) (emitters, attractors,
 force fields, the simulation) and [../74_shapes/DESIGN.md](../74_shapes/DESIGN.md)
 (the shape primitive, its fields and its gizmo), whose first three steps are

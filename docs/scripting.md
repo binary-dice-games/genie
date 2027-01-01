@@ -126,7 +126,7 @@ All callbacks are optional; define only the ones you need.
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
-| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). A trigger's **Offset** moves its shape off the object's position, e.g. up from its foot. |
+| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). A trigger's **Offset** moves its shape off the object's position, e.g. up from its foot; it may be a [polygon](shapes.md). |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
 | `on_contact(contact)` | The same beginning as `on_collide`, with details: `contact['other']`, `['speed']` (how fast the two approached, world units per second: the volume of a hit), `['point']` (`vec2`) and `['normal']` (`vec2`, unit length, out of the other object). |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
@@ -134,7 +134,8 @@ All callbacks are optional; define only the ones you need.
 | `on_landed(height)` | It reached the floor below, having fallen `height` world units (fall damage, landing effects). |
 | `on_animation_start(name)` / `on_animation_end(name)` | AnimatedSpriteComponent and TileSpriteComponent playback (for the latter, `name` is the page); a TilemapComponent sends only the end. |
 | `on_sprite_points(event)` | An animated sprite or tile shows a frame with named pivots: `event['points']` maps names to world `vec2`s ([sprite pivots](animation.md#sprite-pivots-and-colliders)). |
-| `on_particles_done()` | A particle burst finished. |
+| `on_particles_done()` | A particle burst finished ([particles.md](particles.md)). |
+| `on_path_end()` | A Path Follower reached an end of its way ([shapes.md](shapes.md#paths)). |
 | `on_became_visible()` / `on_became_hidden()` | A viewer starts or stops seeing an object with a Sight Target ([visibility.md](visibility.md)). |
 | `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` is a dict: `event['button']`, `event['x']`, `event['y']` (world). Engine arrays such as `find_path().points` support `len()` and indexing. Only objects whose scripts define one of these are click targets. |
 | `on_toggle(value)`, `on_submit(text)`, `on_scrolled(position)` | Game UI: a toggle switched, a text input submitted, a scroll view or scrollbar moved. `on_click(event)` also fires for UI buttons. |
@@ -150,7 +151,7 @@ its components is available by reflection:
 
 ```python
 pose = self.object.pose                  # component shortcuts: pose, mesh, rigidbody,
-pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera, light, particles,
+pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera, light, particles, path,
                                          #   cull_volume, ...
 pose.set_scale(2.0, 2.0)                 # methods take positional or keyword arguments
 self.object.get_component('TriggerComponent').width = 12.0
@@ -164,6 +165,9 @@ pose.members()                           # what a reference exposes
 
 - Reading a vector field returns a copy: write the whole value back
   (`p = pose.position; p = p + vec2(1, 0); pose.position = p`).
+- Components with a [shape](shapes.md#in-scripts) answer `shape_contains(position)`,
+  `shape_closest(position)`, `shape_sample(u, v)` and more; an emitter has
+  `play()`, `stop(clear)` and `burst(count)` ([particles.md](particles.md#in-scripts)).
 - Scripts cannot add fields to engine objects, write read-only fields or
   change a field's type (`AttributeError`/`TypeError`).
 - References never keep an object alive. After an object is destroyed,

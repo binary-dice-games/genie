@@ -452,6 +452,31 @@ TEST_F(NavManagerTest, APolygonObstacleIsAppliedAgainWhenItChanges) {
   EXPECT_TRUE(nav->debug_cell_walkable(*sc, {190.0f, 150.0f}));
 }
 
+TEST_F(NavManagerTest, APolygonObstacleStandsInAVerticalScene) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = "Vertical"_key;
+  (*sc)["cell_size"_key] = 1.0f;
+  auto ground = make_object_with_pose("Ground", 5.0f, 0.5f);
+  add_static_box(*ground, 10.0f, 1.0f);
+  ground->component_as<genie::pose_component>()->set_z(-0.5f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  auto wall = make_object_with_pose("Wall", 4.0f, 0.5f);
+  auto nb = add_nav_blocking(*wall, 1.0f, 1.0f);
+  (*nb)["shape"_key] = "Polygon"_key;
+  (*nb)["points"_key] = std::vector<float>{0, 0, 2, 0, 2, -4, 0, -4}; // 4 high
+  lyr->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
+  params.cell_size = 1.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 6.0f;
+  nav->bake(*sc, params);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {4.5f, -3.5f}, 0.5f));
+  nav->tick(*sc);
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {4.5f, -3.5f}, 0.5f)) << "up in it";
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {4.5f, -4.5f}, 0.5f)) << "above it";
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {6.5f, -0.5f}, 0.5f)) << "beside it";
+}
+
 TEST_F(NavManagerTest, RepeatedPathQueriesHitTheCacheUntilTheGridChanges) {
   auto [sc, lyr] = make_scene();
   auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);

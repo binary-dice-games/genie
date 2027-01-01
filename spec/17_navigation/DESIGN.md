@@ -204,12 +204,8 @@ override, zero live engine state.
 **`NavBlockingComponent`** — marks the owning object as a *dynamic*
 navigation obstacle (a door, an enemy, or any other runtime-changing
 blocker):
-- `"shape"` (`key_t`, default `"Box"_key`) — `"Box"_key`/`"Circle"_key`,
-  matching `RigidbodyComponent`/`TriggerComponent`'s own convention.
-- `"width"`/`"height"` (`float`, default `1.0`) — box full extents, ignored
-  unless `"shape"` is `"Box"_key`.
-- `"radius"` (`float`, default `0.5`) — circle radius, ignored unless
-  `"shape"` is `"Circle"_key`.
+- the shape fields (spec/74_shapes/DESIGN.md section 3.2): `Box`, `Circle`,
+  `Polygon` or closed `Spline`; the cells whose centre is inside are covered.
 - `"blocking"` (`bool`, default `true`) — whether this obstacle currently
   blocks navigation. A script flips this directly (a door sets it `false`
   on open, `true` on close) — no command/request-id indirection needed the
@@ -317,8 +313,8 @@ state.
 
 - **In-flight path replanning** — `find_path()` is query-only; no
   per-agent tracking or automatic re-route on obstacle change.
-- **Arbitrary-polygon collider support** — rasterization only understands
-  `RigidbodyComponent`'s existing Box/Circle shapes.
+- **Polygon bodies** — `RigidbodyComponent` is a box or a circle; blocking and
+  terrain zones may be polygons.
 - **A literal click-drag cell-cost paint brush** — terrain cost is
   authored via placed `NavTerrainComponent` objects instead.
 - **Physically accurate jump arcs** — Sideview jump edges use a simplified

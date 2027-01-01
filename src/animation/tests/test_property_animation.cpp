@@ -16,6 +16,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -43,7 +44,7 @@ genie::anim_key key_at(int frame, genie::anim_value value) {
 genie::animation_data test_animations() {
   using genie::anim_type;
   genie::animation_data data;
-  for (const char* name : {"move", "high", "turn", "swap"}) {
+  for (const char* name : {"move", "high", "turn", "swap", "grow"}) {
     data.add_clip(name);
     data.find(name)->frame_rate = 10.0f;
     data.find(name)->duration = 10;
@@ -56,6 +57,9 @@ genie::animation_data test_animations() {
   data.set_key("move", {"missing"}, "", "visible", anim_type::Bool, key_at(0, false));
   data.set_key("high", {}, "PoseComponent", "position", anim_type::Vector, key_at(0, vec(100)));
   data.set_key("turn", {"head"}, "PoseComponent", "rotation", anim_type::Float, key_at(0, 3.0f));
+  // "grow" changes a trigger's shape (spec/74_shapes).
+  data.set_key("grow", {}, "TriggerComponent", "radius", anim_type::Float, key_at(0, 10.0f));
+  data.set_key("grow", {}, "TriggerComponent", "radius", anim_type::Float, key_at(10, 30.0f));
   // "swap" changes the sprite's image and glow (spec/42_sprite_surface).
   data.set_key("swap", {}, "SpriteComponent", "image", anim_type::String, key_at(0, std::string{"a.atlas#one"}));
   data.set_key("swap", {}, "SpriteComponent", "image", anim_type::String, key_at(5, std::string{"b.atlas#two"}));
@@ -318,6 +322,19 @@ TEST_F(PropertyAnimationTest, AnImageTrackSwapsTheSprite) {
 
 // spec/66 CPU-8: the asset is kept between frames, until the manager's entry
 // is replaced.
+TEST_F(PropertyAnimationTest, AShapeFollowsItsAnimatedFields) {
+  auto trigger = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+  (*trigger)["shape"_key] = "Circle"_key;
+  hero->set_component("TriggerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(trigger)});
+  animation().play("grow");
+  step(0.0f);
+  EXPECT_FALSE(trigger->shape().contains({15.0f, 0.0f}));
+  const auto revision = trigger->shape_revision();
+  step(0.5f);
+  EXPECT_TRUE(trigger->shape().contains({15.0f, 0.0f}));
+  EXPECT_NE(trigger->shape_revision(), revision); // physics rebuilds its sensor
+}
+
 TEST_F(PropertyAnimationTest, AReplacedAssetIsPickedUp) {
   animation().play("move");
   step(0.0f);

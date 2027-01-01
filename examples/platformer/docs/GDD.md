@@ -110,7 +110,7 @@ All are prefabs, configured in the Inspector, and work wherever they are placed.
 |---|---|
 | Spring | Throws the hero 7 tiles up |
 | Spikes | Hurt; always out, or in and out every 2 seconds |
-| Saw | Hurts; stands still or moves between two points |
+| Saw | Hurts; stands still, or moves along its *Path Follower* (*Playing* on) |
 | Tesla coil | Hurts during its flash, 1 second of every 3 |
 | Crumbling plank | Breaks 0.5 seconds after the hero steps on it; back after 3 |
 | Boxes (wood, planks, metal) | Solid; hit from below or stomped they break after 1, 2 or 3 hits and throw out 1, 3 or 5 coins |

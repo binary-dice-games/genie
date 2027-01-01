@@ -1619,6 +1619,30 @@ TEST_F(PhysicsManagerTest, BodiesOnDifferentLevelsPassThroughEachOther) {
   EXPECT_TRUE(physics->ray_cast(*s.sc, {0.0f, 10.0f}, {6.0f, 10.0f})); // every level
 }
 
+TEST_F(PhysicsManagerTest, APolygonTriggerNoticesItsOwnLevelOnly) {
+  auto s = make_level_scene();
+  const auto make = [&](const char* name, float elevation) {
+    auto obj = make_object_with_pose(name, 0.0f, 10.0f);
+    pose_of(*obj).set_z(elevation);
+    s.lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return obj;
+  };
+  auto zone = make("Zone", 1.0f);
+  auto trigger = add_trigger(*zone);
+  (*trigger)["shape"_key] = "Polygon"_key;
+  (*trigger)["points"_key] = std::vector<float>{-2, -2, 2, -2, 0, 2};
+  auto low = make("Low", 0.0f);
+  add_rigidbody(*low, "Kinematic"_key);
+  std::vector<bison::key_t> entered;
+  record_calls_on(*zone, "on_enter"_key, entered);
+  physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_TRUE(entered.empty()) << "below it";
+  auto high = make("High", 1.0f);
+  add_rigidbody(*high, "Kinematic"_key);
+  physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_EQ(entered.size(), 1u);
+}
+
 TEST_F(PhysicsManagerTest, AFloorAgentWalksUpARampIntoTheUpperLevelsWorldAndBack) {
   auto s = make_level_scene();
   // A pillar on level 0 under the platform: only a level-0 body hits it.

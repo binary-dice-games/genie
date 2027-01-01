@@ -1020,6 +1020,15 @@ Like the transform gizmo, a drag writes the fields live and
 `set_field_command`s, or `set_rotation` for an aim). Inner values never exceed
 the outer ones. See `docs/lights.md`.
 
+### Shape gizmos and the particle preview
+
+Every component with shape fields (found by its `ShapeFields` attribute) gets
+the handles of `src/imgui/shape_gizmo.*`, which work as the light handles do;
+which of an object's shapes has them, and the Inspector's Shape group, are in
+spec/74_shapes/DESIGN.md section 5. While an object with emitters is selected
+outside play mode, `particle_manager::preview()` runs their effect without
+writing to the scene (spec/73_particle_shapes/DESIGN.md section 5).
+
 ### Component icons
 
 Components with no mesh (light, audio source/listener, trigger, particle

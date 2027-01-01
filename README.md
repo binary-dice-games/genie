@@ -33,7 +33,7 @@ animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md),
 [sprite sheet](docs/importing.md#sprite-sheets-png) and
 [Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase),
-[3D model import](docs/importing.md#3d-models-glb-gltf) (GLB rendered to sprites), [particles](spec/19_particles/DESIGN.md)
+[3D model import](docs/importing.md#3d-models-glb-gltf) (GLB rendered to sprites), [particles](docs/particles.md)
 
 **Perspective and isometric views.** A fake ground perspective for top-down
 games: flat objects lie in the ground, upright ones stand on it, tilemap floors
@@ -63,7 +63,8 @@ Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps
 [Tiled import](docs/importing.md)
 
 **Physics and navigation.** Box2D rigid bodies, collisions and triggers;
-weighted A* pathfinding (top-down or side-view) with dynamic obstacles,
+areas and paths made by dragging ([shapes](docs/shapes.md)): triggers, patrols, moving
+platforms; weighted A* pathfinding (top-down or side-view) with dynamic obstacles,
 async requests on a worker thread and hierarchical (HPA*) search for long paths.
 [Physics](spec/11_physics/DESIGN.md),
 [navigation](spec/17_navigation/DESIGN.md)
@@ -204,6 +205,8 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/shadows.md](docs/shadows.md) | 2D shadows: lights, sprites and tilemaps that cast/receive, light height and shadow length, softness, limits, settings. |
 | [docs/occlusion.md](docs/occlusion.md) | Light occlusion: occluder components, tile occluders, light fields, soft edges, settings. |
 | [docs/visibility.md](docs/visibility.md) | What the player can see: viewers, sight queries, hiding unseen objects, vision maps, fog of war. |
+| [docs/shapes.md](docs/shapes.md) | Shapes: boxes, circles, polygons and splines dragged in the Scene view for triggers, nav zones and emitters; path followers; script methods. |
+| [docs/particles.md](docs/particles.md) | Particles: emitter areas, live preview, bursts and one-shots, curves, wind and attractors. |
 | [docs/cull_volumes.md](docs/cull_volumes.md) | Cull volumes: hiding a roof or all but one room while the player is inside, fades, what counts as inside. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, previews, writing effects, HUD layers. |
 | [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades; sprite pivots, pivot events and colliders. |

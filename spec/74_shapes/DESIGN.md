@@ -1,6 +1,6 @@
 # 74_shapes -- one shape primitive for areas and paths
 
-Status: planned (see [PLAN.md](PLAN.md)). Builds on
+Status: implemented (see [PLAN.md](PLAN.md)). Builds on
 [../11_physics/DESIGN.md](../11_physics/DESIGN.md) (triggers, colliders),
 [../17_navigation/DESIGN.md](../17_navigation/DESIGN.md) (cost and blocking
 zones), [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) section 3.4 (the

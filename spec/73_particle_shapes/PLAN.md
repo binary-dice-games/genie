@@ -161,7 +161,12 @@ particles.
 the rain and the circle. Look at the PNGs (`GENIE_DEMO_SCREENSHOT_DIR`), not
 only at the assertions.
 
-**Status: planned.**
+**Status: done.** `ParticlesSceneShowsTheCampfireFlames` also checks the rain
+along its line and the circle; the PNGs were looked at. Moving the platformer's
+confetti showed that it had never been visible: the goals stand at x 1970,
+outside the default `"bounds"` of 1000 units around the origin. Both prefabs
+have wide bounds now, and `docs/particles.md` names the trap; the default is
+unchanged.
 
 ## Completion Criteria
 
@@ -176,3 +181,8 @@ only at the assertions.
 - Floor-plane scenes with today's components give the same particles as before.
 - Both backends agree; Linux tests pass. Record any of the `wasm`, MSYS2 and
   MSVC builds that were not verified.
+
+**Result:** met on Linux: ctest without failures, all demo scenes and the
+platformer's `tests/play.py` included. Not verified: the `wasm`, MSYS2 and MSVC
+builds. The `projects/packages` submodule was not checked out, so its content
+was not run.

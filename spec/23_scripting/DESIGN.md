@@ -498,7 +498,7 @@ struct script_ref {
    `obj.find_component("PoseComponent")`. Aliases are declared once on
    the component's prototype (`pose`, `sprite`, `rigidbody`,
    `trigger`, `audio`, `anim`, `text`, `camera`, `light`, `particles`,
-   `scripts`, ...), so no list lives in the bridge.
+   `path`, `scripts`, ...), so no list lives in the bridge.
 6. Otherwise `AttributeError` with the class name and the closest
    scriptable member name.
 
@@ -744,6 +744,7 @@ holds the routing; adding an event is one row:
 | `collision_begin` / `collision_end` (`physics_manager`) | `on_collide(other)`, `on_contact(contact)` / `on_collide_end(other)` | `contact`: `other`, `speed`, `point`, `normal`; a callback of its own, so `on_collide(other)` keeps its signature |
 | `animation_start` / `animation_end` (`animation_manager`) | `on_animation_start(name)` / `on_animation_end(name)` | |
 | `particle_burst_complete` (`particle_manager`) | `on_particles_done()` | |
+| `path_end` (`path_mover`) | `on_path_end()` | |
 | `pointer_click` / `pointer_enter` / `pointer_exit` (**new**, see below) | `on_click(event)` / `on_pointer_enter(event)` / `on_pointer_exit(event)` | `event['button']`, `event['x']`, `event['y']` |
 | input action channels (`input_manager`, e.g. `on_player_jump`) | `on_action(name, value)` on every subscribed instance | `self.subscribe("on_player_jump", fn)` for a specific one |
 | `script_message` (**new**, `genie.send`) | the named method, or `on_message(name, params)` | |

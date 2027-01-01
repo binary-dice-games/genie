@@ -154,7 +154,8 @@ paused and stopped; playing, the gizmo is off as for every shape.
 **Goal:** confirmed on real output and documented.
 
 **Deliverables:** a demo scene "Shapes": a concave trigger, a mud polygon, a
-patrol, a moving platform, something running along a spline. The platformer's
+patrol, something running along a spline; the moving platform is in "Tilemap
+ramps", since it needs a side view and gravity. The platformer's
 `Saw` uses a follower instead of its own motion. `docs/shapes.md` with a row
 in `README.md`; `docs/scripting.md` (methods, alias, `on_path_end`);
 `docs/extensions.md`; `docs/demo_content.md`. The designs of spec 09, 11 and
@@ -163,7 +164,14 @@ in `README.md`; `docs/scripting.md` (methods, alias, `on_path_end`);
 **Tests:** a screenshot test of the demo scene on both backends. Look at the
 PNGs, not only at the assertions.
 
-**Status: planned.**
+**Status: done.** `ShapesSceneShowsAreasAndMovesAlongWays` checks the scene on
+both backends; the PNGs, and the handles in the editor, were looked at. The
+platform shook its crate off at first: partly the frame rate (step 6), partly
+missing `physics.units_per_meter`, without which bodies under a pixel game's
+gravity sink into what they stand on, paths or not. The demo sets it now, and
+`docs/shapes.md` says so. The saw's follower has `"playing"` off in the prefab,
+so the levels' saws stand still as before. Added tests of earlier steps: a
+polygon trigger on a level, a standing nav polygon, animated shape fields.
 
 ## Completion Criteria
 
@@ -174,3 +182,8 @@ PNGs, not only at the assertions.
 - Scenes saved before this project load, behave and perform as before.
 - Linux tests pass. Record any of the `wasm`, MSYS2 and MSVC builds that were
   not verified.
+
+**Result:** met on Linux: ctest without failures, all demo scenes and the
+platformer's `tests/play.py` included. Not verified: the `wasm`, MSYS2 and MSVC
+builds. The `projects/packages` submodule was not checked out, so its content
+was not run.

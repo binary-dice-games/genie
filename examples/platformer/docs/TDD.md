@@ -115,7 +115,7 @@ Positions are the feet. Bodies are `Box`, *Fixed Rotation*, friction 0.
 | `coin`, `gem`, `star` | Trigger `Circle` | `Pickup` (kind, value) | |
 | `checkpoint`, `goal`, `sign` | Trigger (not the sign) | `Checkpoint`, `Goal` | |
 | `spring` | Rigidbody `Static` | `Spring` | |
-| `spikes`, `saw`, `coil` | Trigger | one each | |
+| `spikes`, `saw`, `coil` | Trigger; the saw a Path Follower | one each | |
 | `crumbling` | Rigidbody `Static` | `Crumbling` | |
 | `box_wood`, `box_plank`, `box_metal` | Rigidbody `Static` 22 x 22 | `Box` (hits, coins) | `box` |
 | `level_ui`, `level_button`, `button` | Game UI components | `Hud`, `GameMenu`, `LevelButton`, `Button` | |
