@@ -768,11 +768,10 @@ TEST_F(TextureAtlasToolchainTest, PixelArtFilterIsRecordedInManifest) {
 
 // ── Mipmaps (spec/73_texture_filtering) ────────────────────────────────────
 
-TEST_F(TextureAtlasToolchainTest, PaddingSaysHowManyMipmapsThereAre) {
+TEST_F(TextureAtlasToolchainTest, AnAtlasHasMipmapsOnlyIfItAsksForThem) {
   write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
-  const std::pair<const char*, int> cases[] = {{"", 0}, {", \"padding\": 0", 0}, {", \"padding\": 2", 1},
-      {", \"padding\": 7", 2}, {", \"padding\": 8", 3}, {", \"padding\": 8, \"mipmaps\": 0", 0},
-      {", \"padding\": 2, \"mipmaps\": 3", 3}};
+  const std::pair<const char*, int> cases[] = {
+      {"", 0}, {", \"padding\": 8", 0}, {", \"mipmaps\": 2", 2}, {", \"padding\": 2, \"mipmaps\": 3", 3}};
   for (const auto& [fields, levels] : cases) {
     std::vector<std::filesystem::path> outputs;
     std::string error;

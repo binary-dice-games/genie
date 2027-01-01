@@ -260,7 +260,7 @@ TEST_F(FrameBuilderTest, QuadsGetTheSamplerOfTheSetFilterOrOfTheirTexture) {
   EXPECT_EQ(frame.main.runs[0].texture_count, 4u);
   EXPECT_EQ(sampler(0), nearest);
   EXPECT_EQ(sampler(1), linear);
-  EXPECT_EQ(sampler(2), mipmapped); // as many mipmaps as the atlas allows
+  EXPECT_EQ(sampler(2), mipmapped); // with the mipmaps the atlas asks for
   EXPECT_EQ(sampler(3), linear);
   EXPECT_EQ(sampler(4), mipmapped);
   EXPECT_EQ(sampler(5), nearest);

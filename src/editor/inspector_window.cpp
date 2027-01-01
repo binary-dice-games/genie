@@ -2882,10 +2882,9 @@ void inspector_window::build_meta_settings_section(
             attr<Enum>(Enum::table{{"Linear", static_cast<int32_t>(texture_filter::Linear)},
                 {"Nearest", static_cast<int32_t>(texture_filter::Nearest)},
                 {"PixelArt", static_cast<int32_t>(texture_filter::PixelArt)}})});
-    const int32_t padding = meta->value("padding", 1);
-    fields.emplace_back("padding", field{int32_t{padding}, attr<DisplayName>("Padding")});
+    fields.emplace_back("padding", field{int32_t{meta->value("padding", 1)}, attr<DisplayName>("Padding")});
     fields.emplace_back("mipmaps",
-        field{int32_t{meta->value("mipmaps", mip_levels_for_padding(padding))}, attr<DisplayName>("Mipmaps"),
+        field{int32_t{meta->value("mipmaps", 0)}, attr<DisplayName>("Mipmaps"),
             attr<Range>(0.0, double{kMaxMipLevels}),
             attr<Description>("Halved sizes used where the images are drawn smaller than they are, such as far "
                               "ground in perspective. Each one doubles the padding needed (3: 8 pixels).")});

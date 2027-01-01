@@ -10,9 +10,9 @@ number.
 | `Linear` | Smooth: pixels blend into their neighbours. | Painted or high-resolution art. |
 | `PixelArt` | Hard-edged image pixels whose edges are blended over one screen pixel. The same picture as `Nearest` at whole-number zooms, steady everywhere else. | Pixel art in perspective or isometric views, or that zooms, rotates or scrolls smoothly. |
 
-`Linear` and `PixelArt` read mipmaps (halved copies of the image) where it is
-drawn smaller than it is, so distant ground does not shimmer. `Nearest` never
-does.
+Where an image is drawn smaller than it is, `Linear` and `PixelArt` can read
+mipmaps (halved copies of it), so that distant ground does not shimmer. The
+atlas has to [ask for them](#mipmaps-and-padding).
 
 ## Choosing it
 
@@ -42,11 +42,8 @@ game runs. Text has its own rules and ignores all of this.
 
 A pixel of the n-th mipmap covers 2^n pixels of the atlas page, so images
 need that much padding between them or they bleed into each other. An atlas's
-`.meta` says how many mipmaps may be used:
-
-- `"mipmaps": 3` (0 to 6) raises the padding to 8 pixels (2^3).
-- Without it, there are as many as `"padding"` allows: 1 for 2 pixels, 2 for
-  4, 3 for 8. The default padding of 1 allows none.
+`.meta` says how many to use, from 0 (the default: none) to 6. `"mipmaps": 3`
+raises the padding to 8 pixels (2^3).
 
 Each level covers a further halving: with 3, images stay steady down to an
 eighth of their size. Give the ground of a perspective scene 3; sprites that

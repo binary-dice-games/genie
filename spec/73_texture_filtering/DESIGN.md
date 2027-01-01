@@ -63,9 +63,10 @@ An atlas limits how many are read. The toolchain
 levels every image has at least 2^n pixels of extruded border and its cell is
 aligned to 2^n, so that no texel of mipmap n mixes two images. The
 sampler's maximum LOD stops there.
-`"mipmaps"` in the `.meta` raises the padding; left out, the padding says how
-many there are, so existing atlases keep their layout unless padding allows
-mipmaps, and only alignment changes.
+`"mipmaps"` in the `.meta` says how many, and raises the padding. Left out,
+there are none, whatever the padding: reading them costs time (about a quarter
+of a frame on a software renderer), and an atlas that is never drawn small
+gains nothing. Such an atlas keeps its layout.
 
 Transparent texels take the colour of the visible ones beside them, alpha
 unchanged: blending and averaging would otherwise pull edges towards the

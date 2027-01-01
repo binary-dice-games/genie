@@ -175,8 +175,9 @@ class texture_atlas_toolchain : public toolchain {
   /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
   /// 3: rectangular pages. 5: lookup tables, 6: direction sets
   /// (spec/64_directional_sprites), 7: 16 directions.
+  /// 8, 9: mipmaps (spec/73_texture_filtering).
   uint32_t output_version() const override {
-    return 8;
+    return 9;
   }
 
   bool process(

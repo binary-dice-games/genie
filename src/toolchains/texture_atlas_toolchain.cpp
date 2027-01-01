@@ -981,12 +981,9 @@ bool texture_atlas_toolchain::process(
     error = "texture_atlas toolchain: \"padding\" must be in [0, 64]";
     return false;
   }
-  // "mipmaps": how many the renderer may use. A texel of mipmap n covers 2^n
-  // pixels and must not reach a neighbour, so they raise the padding; left
-  // out, there are as many as the padding allows.
-  int32_t mip_levels = mip_levels_for_padding(padding);
-  if (input.meta)
-    mip_levels = input.meta->get_as<int32_t>("mipmaps"_key, mip_levels);
+  // "mipmaps": how many the renderer uses. A texel of mipmap n covers 2^n
+  // pixels and must not reach a neighbour, so they raise the padding.
+  const int32_t mip_levels = input.meta ? input.meta->get_as<int32_t>("mipmaps"_key, 0) : 0;
   if (mip_levels < 0 || mip_levels > kMaxMipLevels) {
     error = "texture_atlas toolchain: \"mipmaps\" must be in [0, 6]";
     return false;
