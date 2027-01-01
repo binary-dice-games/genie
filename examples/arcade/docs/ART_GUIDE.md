@@ -13,8 +13,9 @@ what we add must look as if it came with it.
 ## 2. Technical rules
 
 - **Scale:** 1 pixel is 1 world unit and 3 pixels of the 1280 x 720 window. Tiles are 16 x 16, characters
-  32 x 32 with a body about 16 high; the feet are at row 24 of the frame.
-- **Pivot:** at the feet, (0.5, 0.25) from the lower left, so that sorting, light and scaling start from the ground.
+  32 x 32 with a body about 16 high; the feet end at row 21 of the frame.
+- **Pivot:** at the feet, pixel 16, 21 from the upper left, so that sorting, light and scaling start from the ground.
+  Every Sprite needs *Pivot Source* `Image`: by default it uses the middle of the frame.
 - **Filter** nearest. Enemies are scaled by 0.75 to 3; that gives uneven pixels at 0.75 and 1.25, accepted for
   the variety it brings.
 - **Outline:** 1 pixel, `#181425`. Light comes from the upper left, but softly: the real light is the engine's.
@@ -24,7 +25,8 @@ what we add must look as if it came with it.
 - **Normal maps:** the kit has none. Walls and floors get theirs from `tools/make_art.py`; characters stay flat.
 - **Sheets stay whole.** The kit's files are neither edited nor cut: those we use are copied unchanged to
   `art/craftpix/`, and genie's importers and toolchains cut them while baking ([TDD](TDD.md#3-from-the-art-to-the-assets)).
-  **Our own art comes as whole sheets too**, in the kit's layout, in `art/own/`.
+  Sheets that an atlas takes directly lie in `assets/textures/<atlas>/`, whole as well: genie expects them there.
+  **Our own art comes as whole sheets too**, in the kit's layout.
 
 ## 3. Palette
 
@@ -61,17 +63,20 @@ The kit is drawn flat: a wall has its top and a low front in one tile. genie's w
 top and the four sides of a wall are separate faces. So **these faces are ours**, drawn in the kit's
 stones and colors:
 
-| Tile, 16 x 16 | Variants | |
+| Tile, 16 x 16 | Name in the tileset | |
 |---|---|---|
-| Wall top | 2 | Light stones, as the kit's wall tops. Repeats in both directions |
-| Wall side | 3, one with moss, one with a ring | Three rows of stones, dark at the bottom |
-| Column top and side | 1 each | Round slab; side with a lighter middle |
-| Platform edge (side) | 2 | As the wall's, one step darker, so that a platform is told from a wall |
-| Platform floor | 2 | The kit's slabs, **one step lighter** than the ground |
-| Ramp | 1, turned to 4 directions | Planks with cross battens, lighter towards the top |
-| Stairs down | 32 x 32 | Steps into the dark, with a pale glow from below |
+| Wall top | `own@0,0`, cracked `own@1,0` | Light stones, as the kit's wall tops. Repeats in both directions |
+| Wall side | `own@2,0`, moss `own@3,0`, ring `own@4,0` | Three rows of stones, dark at the bottom |
+| Column top, side | `own@5,0`, `own@6,0` | Round slab; side with a lighter middle |
+| Platform floor | `own@0,1`, cracked `own@1,1` | The kit's slabs, **one step lighter** than the ground |
+| Platform edge (side) | `own@2,1`, cracked `own@3,1` | As the wall's, one step darker, so that a platform is told from a wall |
+| Ramp | rising east or west `own@4,1`, north or south `own@5,1` | Planks with cross battens. Built from the blocks *Wedge low* and *Wedge high*, two cells for a level |
+| Floor | `kit@2,2`, cracked `3,2`, `4,2`, `4,3`, small stones `2,3`, broken `3,3` | The kit's |
+| Dark floor | `kit@2,4`, broken `3,4`, `4,4` | The kit's, for rooms of another kind |
+| Round pattern, four tiles | `kit@15,6`, `16,6`, `15,7`, `16,7`; worn two rows lower | The kit's, for the middle of a room |
+| Stairs down | `things.atlas#stairs`, 32 x 32 | A picture, not a tile: steps into the dark between two walls. The glow is a light |
 
-Floors, cracks, slabs, rubble, rugs and bones are the kit's, unchanged.
+![A room of these tiles, lit by two torches and a hero](images/04_art_in_the_dark.png)
 
 ## 5. Shape and readability
 
@@ -79,7 +84,8 @@ Floors, cracks, slabs, rubble, rugs and bones are the kit's, unchanged.
 - What gives points is gold, food is red or brown, power-ups blue or violet. Pickups float by 1 pixel and glint.
 - What hurts is white and pointed, or glows orange.
 - **Buildings** are 2 x 2 cells and 2 high, dark at the door, so that one sees where enemies come out. Three
-  pictures each (whole, cracked, half broken) and a heap that stays.
+  pictures each (whole, cracked, half broken) and a heap that stays. Each monster has its own: burrow for rats, hut for
+  goblins, barracks for orcs, shrine for shamans.
 
 ### The barbarian
 
@@ -104,7 +110,10 @@ become a dark mud (left half), with the hue turned they are red, blue, gold and 
 | Giant | +0.45, violet | 0.8 | 2 | Steps shake the picture a little |
 | King | -0.18, gold | 1.1 | 3 | A crown (ours) |
 
-The rat is gray, so a turned hue shows less on it; its strains rely on size too, and the fire rat on its light.
+**The rat is gray and has hardly a hue to turn.** It takes a tint, which works on gray: Young `#d9d9d9`, Cave `#73b3ff`,
+Fire `#ff8c4d`, Giant `#cc80ff`, King `#ffd959`.
+
+The hue comes from our shader `shaders/strain.shader`; its *Flash* makes a monster white when it is hit.
 
 ## 6. Animation and effects
 
@@ -142,22 +151,26 @@ The kit has none. `tools/make_audio.py` makes the sounds and the music, as in th
 
 ## 9. Asset list
 
-| From the kit, `art/craftpix/` | |
-|---|---|
-| Archer, knight, mage; rat, goblin, orc, shaman | One sheet each: `Character1..3.png`, `Enemy1..4.png` |
-| Arrow, fireball, blood, shadow | |
-| Floors, slabs, rubble, rugs | `Tileset.png`, whole |
-| Doors, wide doors, chests, levers, spikes, fire | Strips, whole |
-| Barrels, crates, pots, tables, shelves, candles, weapon racks, key, coins, sword, shield, bow | Single pictures |
-| Window frames, buttons, bars, icons, logo plate, font | |
+All of it on one page: the scene `art`.
 
-| Ours, whole sheets in `art/own/` | Made by |
+![Everything beside each other](images/03_art.png)
+
+| From the kit | |
 |---|---|
-| `barbarian.png`, 8 x 15 frames as the knight's; axe, flying sword | `tools/make_art.py` |
-| Wall, column, platform, ramp and stairs tiles, with normal maps | the same |
-| Four buildings in four states; gravestone; crown | the same |
-| Food, two potions, whetstone, quiver, boots, lantern, star, map, treasure | the same |
-| Player ring, touch controls, app icon | the same |
+| Archer, knight, mage; rat, goblin, orc, shaman | One sheet each: `Character1..3.png`, `Enemy1..4.png`, in `art/craftpix/` |
+| Doors, wide doors, chests, lever, spikes, fire, blood | Strips, in `art/craftpix/` |
+| Floors | `Tileset.png`, as `textures/dungeon/kit_color.png` |
+| Crates, pots, rubble, tables, chairs, shelves, racks, torch, candle, web, book; arrow, fireball, shadow | `Objects.png`, `Objects_small_details.png`, `Character_details.png`, in `textures/things/` |
+| Window frames, buttons (also as bars), icons, logo plate | Four sheets in `textures/ui/` |
+| Font | `fonts/tiny.otf`. Its G looks almost like its C; no accents and no `# $ % & @` |
+
+| Ours, whole sheets | Made by |
+|---|---|
+| `art/own/barbarian.png`, 8 x 15 frames as the knight's | `tools/make_art.py` |
+| `textures/dungeon/own_color.png` and `own_normal.png`: faces of walls, columns, platforms, ramps | the same |
+| `textures/buildings/`: four buildings in four states | the same |
+| `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring, stairs | the same |
+| Touch controls, app icon | the same, with step 9 |
 | All sounds and music | `tools/make_audio.py` |
 
 License of the kit: CraftPix's file license, `license.txt` beside the copied files.

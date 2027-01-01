@@ -1,0 +1,4 @@
+{
+  "description": "Furniture, crates, rubble, arrow and fireball from three whole sheets of the kit, and our pickups, thrown weapons, gravestone, crown, ring and stairs.",
+  "notes": "The pieces are named in the .meta. own_color.png is made by tools/make_art.py."
+}

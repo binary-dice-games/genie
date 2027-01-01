@@ -1,4 +1,4 @@
 {
-  "description": "The mage: idle, hurt, walk, death and attack, looking down, left and up; right is left mirrored.",
+  "description": "The mage: idle, hurt, walk, death and attack, looking down, up and left; right is left mirrored.",
   "notes": "Character3.png of the CraftPix kit, whole; the importer cuts it (docs/ART_GUIDE.md)."
 }

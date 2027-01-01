@@ -11,7 +11,7 @@
       ],
       "pivot": [
         16,
-        24
+        21
       ],
       "animations": [
         "knight/idle-down",
@@ -49,7 +49,7 @@
       "image": "knight",
       "pivot_px": [
         16.0,
-        24.0
+        21.0
       ]
     }
   ],

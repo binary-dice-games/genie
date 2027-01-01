@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Fire1.png"
+    ],
+    "options": {
+      "frame": [
+        16,
+        16
+      ],
+      "pivot": [
+        8,
+        15
+      ],
+      "animations": [
+        "fire/burn"
+      ],
+      "frame_rate": 12,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "fire"
+    }
+  ],
+  "output_name": "fire",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "fire",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Spikes.png"
+    ],
+    "options": {
+      "frame": [
+        17,
+        17
+      ],
+      "pivot": [
+        8,
+        8
+      ],
+      "animations": [
+        "spikes/rise"
+      ],
+      "frame_rate": 12,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "spikes"
+    }
+  ],
+  "output_name": "spikes",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "spikes",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    }
+  ]
+}

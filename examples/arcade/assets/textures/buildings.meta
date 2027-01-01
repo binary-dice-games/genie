@@ -1,0 +1,277 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "buildings"
+    }
+  ],
+  "output_name": "buildings",
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "buildings",
+      "pieces": [
+        {
+          "name": "burrow",
+          "rect": [
+            0,
+            0,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "burrow-cracked",
+          "rect": [
+            40,
+            0,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "burrow-broken",
+          "rect": [
+            80,
+            0,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "burrow-heap",
+          "rect": [
+            120,
+            0,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "hut",
+          "rect": [
+            0,
+            48,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "hut-cracked",
+          "rect": [
+            40,
+            48,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "hut-broken",
+          "rect": [
+            80,
+            48,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "hut-heap",
+          "rect": [
+            120,
+            48,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "barracks",
+          "rect": [
+            0,
+            96,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "barracks-cracked",
+          "rect": [
+            40,
+            96,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "barracks-broken",
+          "rect": [
+            80,
+            96,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "barracks-heap",
+          "rect": [
+            120,
+            96,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "shrine",
+          "rect": [
+            0,
+            144,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "shrine-cracked",
+          "rect": [
+            40,
+            144,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "shrine-broken",
+          "rect": [
+            80,
+            144,
+            40,
+            48
+          ]
+        },
+        {
+          "name": "shrine-heap",
+          "rect": [
+            120,
+            144,
+            40,
+            48
+          ]
+        }
+      ]
+    }
+  ],
+  "pivots": [
+    {
+      "image": "burrow",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "burrow-cracked",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "burrow-broken",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "burrow-heap",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "hut",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "hut-cracked",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "hut-broken",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "hut-heap",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "barracks",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "barracks-cracked",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "barracks-broken",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "barracks-heap",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "shrine",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "shrine-cracked",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "shrine-broken",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    },
+    {
+      "image": "shrine-heap",
+      "pivot_px": [
+        20.0,
+        32.0
+      ]
+    }
+  ]
+}

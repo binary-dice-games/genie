@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "b57564fb832b48e4",
+  "inputs": [
+    {"path":"art/craftpix/Chest1_D.png","hash":"fe5d98df016d9c45"},
+    {"path":"art/craftpix/Chest2_D.png","hash":"fc133257b1a62a29"}
+  ],
+  "outputs": [
+    {"path":"textures/chests.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"chests"}],"output_name":"chests","filter":"nearest","padding":2,"pivots":[{"image":"chest","pivot_px":[8.0,23.0]},{"image":"chest-iron","pivot_px":[8.0,23.0]}]}},
+    {"path":"textures/chests/chest-iron_color.png","hash":"d8d1ba50ba5a114d"},
+    {"path":"textures/chests/chest-iron_color_open_01.png","hash":"d8d1ba50ba5a114d"},
+    {"path":"textures/chests/chest-iron_color_open_02.png","hash":"38fdf7f7162f0179"},
+    {"path":"textures/chests/chest-iron_color_open_03.png","hash":"5cf773b77724292a"},
+    {"path":"textures/chests/chest-iron_color_open_04.png","hash":"d9d293f335c5dd9b"},
+    {"path":"textures/chests/chest_color.png","hash":"2a8cf0b3eb852948"},
+    {"path":"textures/chests/chest_color_open_01.png","hash":"2a8cf0b3eb852948"},
+    {"path":"textures/chests/chest_color_open_02.png","hash":"5014fd80118db354"},
+    {"path":"textures/chests/chest_color_open_03.png","hash":"95efef4eaf64a182"},
+    {"path":"textures/chests/chest_color_open_04.png","hash":"5db30d1dec57a29f"}
+  ]
+}

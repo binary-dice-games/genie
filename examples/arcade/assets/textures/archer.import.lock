@@ -2,12 +2,12 @@
   "format": 1,
   "importer": "sheet",
   "version": 1,
-  "settings": "8da5942510b4b46",
+  "settings": "60a6848a40371b3",
   "inputs": [
     {"path":"art/craftpix/Character1.png","hash":"2ebb1935c54e3665"}
   ],
   "outputs": [
-    {"path":"textures/archer.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"archer"}],"output_name":"archer","filter":"nearest","padding":2,"pivots":[{"image":"archer","pivot_px":[16.0,24.0]}]}},
+    {"path":"textures/archer.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"archer"}],"output_name":"archer","filter":"nearest","padding":2,"pivots":[{"image":"archer","pivot_px":[16.0,21.0]}]}},
     {"path":"textures/archer/archer_color.png","hash":"95d4d2af07134c93"},
     {"path":"textures/archer/archer_color_attack-down_01.png","hash":"13771788fcb79479"},
     {"path":"textures/archer/archer_color_attack-down_02.png","hash":"896040bb286d5009"},

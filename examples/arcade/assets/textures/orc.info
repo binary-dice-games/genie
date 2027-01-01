@@ -1,0 +1,4 @@
+{
+  "description": "The orc, also the King: idle, hurt, walk, death and attack, looking down, up and left; right is left mirrored.",
+  "notes": "Enemy3.png of the CraftPix kit, whole; the importer cuts it (docs/ART_GUIDE.md)."
+}

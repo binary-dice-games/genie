@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "b48c998a2963dda9",
+  "inputs": [
+    {"path":"art/craftpix/Door_D.png","hash":"f712d14976bb0899"}
+  ],
+  "outputs": [
+    {"path":"textures/door.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"door"}],"output_name":"door","filter":"nearest","padding":2,"pivots":[{"image":"door","pivot_px":[10.0,16.0]}]}},
+    {"path":"textures/door/door_color.png","hash":"6c4c0660079707df"},
+    {"path":"textures/door/door_color_open_01.png","hash":"6c4c0660079707df"},
+    {"path":"textures/door/door_color_open_02.png","hash":"b6c110cc4bf52f7d"},
+    {"path":"textures/door/door_color_open_03.png","hash":"eab3592a7e29c609"},
+    {"path":"textures/door/door_color_open_04.png","hash":"acc7fadf0a152e3d"}
+  ]
+}

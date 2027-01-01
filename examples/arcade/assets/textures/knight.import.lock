@@ -2,12 +2,12 @@
   "format": 1,
   "importer": "sheet",
   "version": 1,
-  "settings": "59fbf8cde1e2d48d",
+  "settings": "ef7514fcdb363af0",
   "inputs": [
     {"path":"art/craftpix/Character2.png","hash":"197fc6ea502337ee"}
   ],
   "outputs": [
-    {"path":"textures/knight.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"knight"}],"output_name":"knight","filter":"nearest","padding":2,"pivots":[{"image":"knight","pivot_px":[16.0,24.0]}]}},
+    {"path":"textures/knight.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"knight"}],"output_name":"knight","filter":"nearest","padding":2,"pivots":[{"image":"knight","pivot_px":[16.0,21.0]}]}},
     {"path":"textures/knight/knight_color.png","hash":"1decf6a8828b9696"},
     {"path":"textures/knight/knight_color_attack-down_01.png","hash":"cc5fef5ab4fa5ddd"},
     {"path":"textures/knight/knight_color_attack-down_02.png","hash":"4d777f9be02203e7"},

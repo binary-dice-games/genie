@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Door_D.png"
+    ],
+    "options": {
+      "frame": [
+        20,
+        20
+      ],
+      "pivot": [
+        10,
+        16
+      ],
+      "animations": [
+        "door/open"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "door"
+    }
+  ],
+  "output_name": "door",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "door",
+      "pivot_px": [
+        10.0,
+        16.0
+      ]
+    }
+  ]
+}

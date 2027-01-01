@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "259a8f6449234e8e",
+  "inputs": [
+    {"path":"art/craftpix/Lever1.png","hash":"b262c3d794d00ec0"}
+  ],
+  "outputs": [
+    {"path":"textures/lever.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"lever"}],"output_name":"lever","filter":"nearest","padding":2,"pivots":[{"image":"lever","pivot_px":[8.0,15.0]}]}},
+    {"path":"textures/lever/lever_color.png","hash":"8a4a216048f73811"},
+    {"path":"textures/lever/lever_color_pull_01.png","hash":"8a4a216048f73811"},
+    {"path":"textures/lever/lever_color_pull_02.png","hash":"912356491ec75a34"},
+    {"path":"textures/lever/lever_color_pull_03.png","hash":"36c4d8ce4c937106"},
+    {"path":"textures/lever/lever_color_pull_04.png","hash":"a34582103b648fc1"}
+  ]
+}

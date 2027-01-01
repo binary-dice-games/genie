@@ -82,7 +82,7 @@ tiles; pictures are from `sdl3_gl` with software rendering.
 - **Did:** `genie --new_project=examples/arcade`; in `genie.project` the input map, 16 units a meter and the collision layers.
   `input/arcade.json` has one map, *Player*; its keyboard bindings have the scheme `left` or `right`, *Pause* has none.
   - *Art:* `Character1.png` to `Character3.png`, whole, in `art/craftpix/`; a `.meta` for each with the importer `sheet`,
-    *frame* 32 x 32, *pivot* 16, 24 and a name for each of the 15 rows.
+    *frame* 32 x 32, *pivot* 16, 21 and a name for each of the 15 rows.
   - *Scene* `heroes`: a Camera with *Orthographic Size* 120, an *Ambient* light, an empty object with the script `choose.py`.
   - *Prefab* `hero`: Animated Sprite `textures/knight.atlas#knight`, Sprite, Rigidbody (`Dynamic`, `Circle`, radius 5, *Fixed
     Rotation*, friction 0, *Gravity Scale* 0), the script `hero.py`.
@@ -95,8 +95,29 @@ tiles; pictures are from `sdl3_gl` with software rendering.
   - Heroes pushed each other. The test found it: hero 3 walked and hero 2 moved. *Collides With* of the hero lists everything but
     *Hero*. Shots need two layers, *HeroShot* and *MonsterShot*, as each hits only the other side.
   - Two keys at once give (1, 1), so the script shortens the direction to length 1.
-  - Opening a fresh copy logs an error for each atlas that was never imported (gap 12).
+  - Opening a fresh copy logged an error for each atlas that was never imported (gap 12, closed since).
 - **Try:** a fifth gamepad: nobody joins. Another number in `allow_joining`.
+
+## Step 2: art
+
+- **Goal:** everything we will see, on one page, before a level is built.
+- **Did:**
+  - *Figures and strips:* the kit's sheets, whole, in `art/craftpix/`; a `.meta` with the importer `sheet` for each frame size.
+  - *Tiles, furniture, interface:* whole sheets in `assets/textures/<atlas>/`; the atlas's `.meta` names the `pieces` to cut.
+  - *Ours:* `python tools/make_art.py` draws the barbarian, the faces of walls with their relief, buildings and pickups.
+  - *Shader* `strain`: *Hue*, *Saturation*, *Flash*.
+  - *Scene* `art`: 219 objects in groups. Floor and room are one Tilemap: blocks *Cube*, *Cylinder*, *Wedge low* and *Wedge high*
+    with color 0, painted face by face.
+- **Why:** mistakes of size and brightness show only beside each other. New art goes on this page first.
+- **Check:** ![](images/03_art.png) The same room with *Ambient* 0.12, two torches and a hero's light: ![](images/04_art_in_the_dark.png)
+- **Learned:**
+  - A Sprite stands on the middle of its picture until *Pivot Source* is `Image`. At size 1 that is 5 pixels and nobody saw it; the
+    King, three times as large, sank into the floor. The pivot itself was wrong too: the feet end at row 21, not 24.
+  - Hue needs color. The gray rat turned green and pink; a tint, which spoils the goblins, is right for the rat.
+  - The first platform floor had a light edge on every stone and was the brightest thing in the picture. One slab a tile, no edges.
+  - A tile painted as a *ramp* has nothing under it: from the side one looks into black. Wedge blocks have sides.
+  - Two images of one atlas cannot share a name, and a sheet counts: `logo.png` with a piece `logo` is refused.
+- **Try:** *Intensity* of the light *Ambient* from 1 to 0.1. Another *Hue* on a goblin.
 
 ## Engine gaps
 
@@ -115,7 +136,9 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 9 | Normal maps from flat art | No tool | Read | later |
 | 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | later |
 | 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | later |
-| 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | open |
+| 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | closed in the engine |
+| 13 | Text that starts at its object | Ignores the *Pivot* of a Text: always centered | Labels of the page `art` were half a width too far left; then read in `src/render/text_quads.cpp` | open |
+| 14 | A figure on a platform lit as the floor under it | A light on the ground lights the platform's top, not who stands there | The archer in `images/04_art_in_the_dark.png` | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

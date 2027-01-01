@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Lever1.png"
+    ],
+    "options": {
+      "frame": [
+        16,
+        18
+      ],
+      "pivot": [
+        8,
+        15
+      ],
+      "animations": [
+        "lever/pull"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "lever"
+    }
+  ],
+  "output_name": "lever",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "lever",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "50fab004e6574a3f",
+  "inputs": [
+    {"path":"art/craftpix/D_Blood.png","hash":"8b97b25860c5cb87"},
+    {"path":"art/craftpix/S_Blood.png","hash":"d92ab33a60fd312e"},
+    {"path":"art/craftpix/U_Blood.png","hash":"9357a637f93a0b"}
+  ],
+  "outputs": [
+    {"path":"textures/blood.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"blood"}],"output_name":"blood","filter":"nearest","padding":2,"pivots":[{"image":"blood","pivot_px":[16.0,21.0]}]}},
+    {"path":"textures/blood/blood_color.png","hash":"5c908cd49ceda291"},
+    {"path":"textures/blood/blood_color_down_01.png","hash":"5c908cd49ceda291"},
+    {"path":"textures/blood/blood_color_down_02.png","hash":"215bc4523689acba"},
+    {"path":"textures/blood/blood_color_down_03.png","hash":"25d196f218e2f546"},
+    {"path":"textures/blood/blood_color_down_04.png","hash":"15e45cac421b966b"},
+    {"path":"textures/blood/blood_color_side_01.png","hash":"3a74b113d64f3c6e"},
+    {"path":"textures/blood/blood_color_side_02.png","hash":"9518350a5f27d42e"},
+    {"path":"textures/blood/blood_color_side_03.png","hash":"84af24ed4e8eda5c"},
+    {"path":"textures/blood/blood_color_side_04.png","hash":"12d09cdb4efebf01"},
+    {"path":"textures/blood/blood_color_up_01.png","hash":"30074610a6dfe8a2"},
+    {"path":"textures/blood/blood_color_up_02.png","hash":"3cc567c7d4aaadf7"},
+    {"path":"textures/blood/blood_color_up_03.png","hash":"a598762095643f7d"},
+    {"path":"textures/blood/blood_color_up_04.png","hash":"b147af92fc1f42f5"}
+  ]
+}

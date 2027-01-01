@@ -2,12 +2,12 @@
   "format": 1,
   "importer": "sheet",
   "version": 1,
-  "settings": "8b724afe95cdb88e",
+  "settings": "77f0c4fa39823893",
   "inputs": [
     {"path":"art/craftpix/Character3.png","hash":"54ff38be6e9b023c"}
   ],
   "outputs": [
-    {"path":"textures/mage.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"mage"}],"output_name":"mage","filter":"nearest","padding":2,"pivots":[{"image":"mage","pivot_px":[16.0,24.0]}]}},
+    {"path":"textures/mage.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"mage"}],"output_name":"mage","filter":"nearest","padding":2,"pivots":[{"image":"mage","pivot_px":[16.0,21.0]}]}},
     {"path":"textures/mage/mage_color.png","hash":"56693595f7498272"},
     {"path":"textures/mage/mage_color_attack-down_01.png","hash":"db3f4aede6f1d6fe"},
     {"path":"textures/mage/mage_color_attack-down_02.png","hash":"a12a26f4d3245449"},

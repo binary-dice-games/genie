@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "68e256adc589600",
+  "inputs": [
+    {"path":"art/craftpix/BigDoor_D.png","hash":"b98160dc7cfe80f1"}
+  ],
+  "outputs": [
+    {"path":"textures/door-wide.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"door-wide"}],"output_name":"door-wide","filter":"nearest","padding":2,"pivots":[{"image":"door-wide","pivot_px":[18.0,24.0]}]}},
+    {"path":"textures/door-wide/door-wide_color.png","hash":"149860b001fd6d29"},
+    {"path":"textures/door-wide/door-wide_color_open_01.png","hash":"149860b001fd6d29"},
+    {"path":"textures/door-wide/door-wide_color_open_02.png","hash":"b36e02ba1267ead7"},
+    {"path":"textures/door-wide/door-wide_color_open_03.png","hash":"c2ed20c274e7363f"},
+    {"path":"textures/door-wide/door-wide_color_open_04.png","hash":"ba35cff67352b517"},
+    {"path":"textures/door-wide/door-wide_color_open_05.png","hash":"75f0a2110fce3d26"},
+    {"path":"textures/door-wide/door-wide_color_open_06.png","hash":"c365a3d391d683e0"}
+  ]
+}

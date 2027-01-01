@@ -1,0 +1,4 @@
+{
+  "description": "The barbarian: idle, hurt, walk, death and attack, looking down, up and left; right is left mirrored.",
+  "notes": "Made from the kit's knight by tools/make_art.py."
+}

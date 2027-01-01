@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Enemy3.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "orc/idle-down",
+        "orc/idle-up",
+        "orc/idle-side",
+        "orc/hurt-down",
+        "orc/hurt-up",
+        "orc/hurt-side",
+        "orc/walk-down",
+        "orc/walk-up",
+        "orc/walk-side",
+        "orc/death-down",
+        "orc/death-up",
+        "orc/death-side",
+        "orc/attack-down",
+        "orc/attack-up",
+        "orc/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "orc"
+    }
+  ],
+  "output_name": "orc",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "orc",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "orc_idle",
+      "mirror": true
+    },
+    {
+      "image": "orc_hurt",
+      "mirror": true
+    },
+    {
+      "image": "orc_walk",
+      "mirror": true
+    },
+    {
+      "image": "orc_death",
+      "mirror": true
+    },
+    {
+      "image": "orc_attack",
+      "mirror": true
+    }
+  ]
+}

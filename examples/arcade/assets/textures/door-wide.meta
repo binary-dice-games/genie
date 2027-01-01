@@ -1,0 +1,42 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/BigDoor_D.png"
+    ],
+    "options": {
+      "frame": [
+        36,
+        36
+      ],
+      "pivot": [
+        18,
+        24
+      ],
+      "animations": [
+        "door-wide/open"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "door-wide"
+    }
+  ],
+  "output_name": "door-wide",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "door-wide",
+      "pivot_px": [
+        18.0,
+        24.0
+      ]
+    }
+  ]
+}

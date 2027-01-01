@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Enemy4.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "shaman/idle-down",
+        "shaman/idle-up",
+        "shaman/idle-side",
+        "shaman/hurt-down",
+        "shaman/hurt-up",
+        "shaman/hurt-side",
+        "shaman/walk-down",
+        "shaman/walk-up",
+        "shaman/walk-side",
+        "shaman/death-down",
+        "shaman/death-up",
+        "shaman/death-side",
+        "shaman/attack-down",
+        "shaman/attack-up",
+        "shaman/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "shaman"
+    }
+  ],
+  "output_name": "shaman",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "shaman",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "shaman_idle",
+      "mirror": true
+    },
+    {
+      "image": "shaman_hurt",
+      "mirror": true
+    },
+    {
+      "image": "shaman_walk",
+      "mirror": true
+    },
+    {
+      "image": "shaman_death",
+      "mirror": true
+    },
+    {
+      "image": "shaman_attack",
+      "mirror": true
+    }
+  ]
+}

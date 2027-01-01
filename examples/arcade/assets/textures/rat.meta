@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Enemy1.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "rat/idle-down",
+        "rat/idle-up",
+        "rat/idle-side",
+        "rat/hurt-down",
+        "rat/hurt-up",
+        "rat/hurt-side",
+        "rat/walk-down",
+        "rat/walk-up",
+        "rat/walk-side",
+        "rat/death-down",
+        "rat/death-up",
+        "rat/death-side",
+        "rat/attack-down",
+        "rat/attack-up",
+        "rat/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "rat"
+    }
+  ],
+  "output_name": "rat",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "rat",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "rat_idle",
+      "mirror": true
+    },
+    {
+      "image": "rat_hurt",
+      "mirror": true
+    },
+    {
+      "image": "rat_walk",
+      "mirror": true
+    },
+    {
+      "image": "rat_death",
+      "mirror": true
+    },
+    {
+      "image": "rat_attack",
+      "mirror": true
+    }
+  ]
+}

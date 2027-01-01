@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "7f96e6fd951e6c14",
+  "inputs": [
+    {"path":"art/craftpix/Door_S.png","hash":"df38d25fc6dbf1c6"}
+  ],
+  "outputs": [
+    {"path":"textures/door-side.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"door-side"}],"output_name":"door-side","filter":"nearest","padding":2,"pivots":[{"image":"door-side","pivot_px":[6.0,25.0]}]}},
+    {"path":"textures/door-side/door-side_color.png","hash":"3cf5c6ff50fc36da"},
+    {"path":"textures/door-side/door-side_color_open_01.png","hash":"3cf5c6ff50fc36da"},
+    {"path":"textures/door-side/door-side_color_open_02.png","hash":"8dcbabc42450ce25"},
+    {"path":"textures/door-side/door-side_color_open_03.png","hash":"f825dbb774063a82"},
+    {"path":"textures/door-side/door-side_color_open_04.png","hash":"e06c061552c04bc"}
+  ]
+}

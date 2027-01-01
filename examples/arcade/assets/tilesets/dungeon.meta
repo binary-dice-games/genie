@@ -1,0 +1,28 @@
+{
+  "toolchain": "tileset",
+  "sources": [
+    {
+      "role": "images",
+      "path": "../textures/dungeon"
+    },
+    {
+      "role": "atlas",
+      "path": "../textures/dungeon.meta"
+    }
+  ],
+  "atlas": "textures/dungeon.atlas",
+  "grid": {
+    "tile_size": [
+      16,
+      16
+    ]
+  },
+  "stamps": [
+    {
+      "name": "kit"
+    },
+    {
+      "name": "own"
+    }
+  ]
+}

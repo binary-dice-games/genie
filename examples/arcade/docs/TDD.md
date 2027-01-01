@@ -48,15 +48,15 @@ and 4 glowing shots or monsters; a validator script checks the torches of each l
 
 | Art, whole files | Turned into assets by | Gives |
 |---|---|---|
-| `5Tiled_files/Character1..3.png`, `Enemy1..4.png` (8 x 15 frames each) | Importer `sheet`, one `.meta` for each, `frame` 32 x 32, `pivot` 16, 24, the 15 rows named `knight/idle-down`, `-up`, `-side`, then *hurt, walk, death, attack* | Atlas and animated prefab. `"directions"` with `mirror` added in the `.meta` makes *right* from *left* (measured) |
+| `5Tiled_files/Character1..3.png`, `Enemy1..4.png` (8 x 15 frames each) | Importer `sheet`, one `.meta` for each, `frame` 32 x 32, `pivot` 16, 21, the 15 rows named `knight/idle-down`, `-up`, `-side`, then *hurt, walk, death, attack* | Atlas with animations. `"directions"` with `mirror` added in the `.meta` makes *right* from *left* (measured) |
 | `Tileset.png` (19 x 11 tiles) | The atlas's `"slices"`, 16 x 16, and a `stamps` entry in the tileset | Tiles `kit@<column>,<row>`, for floors and for every face of a block (measured) |
 | `BigDoor_*`, `Door_*`, `Chest*`, `Fire1`, `Lever*`, `Spikes` strips | Importer `sheet`, one `.meta` for each frame size | Animations |
-| Objects that the kit has as single pictures (barrels, key, coins ...), arrow, fireball | Importer `sheet`, one frame each | Images with readable names |
-| `TileMap1.png`, bars, buttons | The atlas's `"slices"` with `offset`, `spacing` and named `pieces` with borders (measured) | Window frames, bars, buttons, by name |
+| `Objects.png`, `Objects_small_details.png`, `Character_details.png` | The atlas's `"slices"` with named `pieces` | Furniture, rubble, arrow, fireball, by name |
+| `TileMap1.png`, `ButtonsMap.png`, `Iconset1.png`, logo | The same, with borders | Window frames, buttons, icons, by name |
 | `Dungeon Tileset.tmx` | Not needed. The importer `tiled` takes it too (measured), but it is a picture of the sheet, not a level | |
 
-**Our own art** is made the same way: `tools/make_art.py` draws whole sheets in the kit's layout (`dungeon.png` and its normal map,
-`barbarian.png`, `buildings.png`, `items.png`) to `art/own/`, and the same importers take them.
+**Our own art** is made the same way: `tools/make_art.py` draws whole sheets in the kit's layout and the same toolchains take them. The
+barbarian goes to `art/own/` for the importer; the sheets that an atlas takes directly lie in its folder, `assets/textures/<atlas>/`.
 
 ## 4. Scenes and layers
 
@@ -135,7 +135,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 are closed** in the engine, 6 to 11 wait, 12 is new and needs your decision.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 and 12 are closed** in the engine, 6 to 11 wait, 13 and 14 are new and need your decision.
 
 **Closed**
 
@@ -146,6 +146,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 3 | Remembered places in gray, in a dark dungeon | `fog_of_war` grayed the lit picture: nearly black without light | Its parameter *Memory Light* shows the art without its light. The effect is copied from the demo project, as the engine's other effects are |
 | 4 | Monsters that are never seen in gray places | Shown whole as soon as one corner of the feet was seen | *Visible Threshold* on the Sight Target |
 | 5 | Pictures out of a whole sheet | `"slices"` cut an even grid from the corner, and nothing else | `offset`, `spacing` and named `pieces` ([game UI](../../../docs/game_ui.md)) |
+| 12 | A clean log when a fresh copy is opened | The first opening baked before it had run the imports: an error for every imported atlas, `missing source file knight` | Assets whose import still has to run are counted as waiting, and the log says so ([imports](../../../spec/65_import_pipeline/DESIGN.md)) |
 
 **Open, for later**
 
@@ -157,7 +158,8 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 9 | Relief on walls from flat art | The kit has no normal maps, and no tool makes any | An option of importers and atlases that makes them from brightness | nothing; better light |
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
-| 12 | A clean log when a fresh copy is opened | The first opening bakes before it has run the imports: an error for every imported atlas, `missing source file knight`. The import then runs and all is well | Run imports that never ran before the first bake, or say nothing until they have | nothing; the log of a new user |
+| 13 | Text that starts at its object | *Pivot* of a Text is stored but not used when the text is drawn: its box is always centered on the object (`append_text_quads` in `src/render/text_quads.cpp`) | Draw the text from the box's own corner | the HUD, wherever a text's pivot is not the middle |
+| 14 | Who stands on a platform is lit as its floor is | A torch on the ground lights the top of a platform, but a figure on that top stays black ([picture](images/04_art_in_the_dark.png)) | Light both, or neither | nothing: heroes carry a light, and torches by a platform can hang a level higher |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -167,7 +169,7 @@ Small, and corrected: the docs said a sprite with a shader of its own is not dar
 |---|---|
 | Speed of four shadow lights, four viewers and fog on a real graphics card: here only software rendering was possible | You run the trial level of step 3 before more is built |
 | 16 lights in a picture | The limits in section 2 |
-| Kit has no buildings, wall faces, food or sounds | Ours, shown to you in step 2 before levels are built |
+| Kit has no buildings, wall faces, food or sounds | Ours, on the page of step 2, before levels are built |
 
 ### Raised floors
 
@@ -184,7 +186,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 
 0. ~~Close gaps 1 to 5 in the engine.~~ Done.
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
-2. **Art:** imports of the kit, our sheets, a page with everything beside each other. *You look at it.*
+2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
 3. **The dark room:** light, sight, memory, torches, a platform. *You try it on your machine.*
 4. **Fight:** throwing, one monster, one building, health.
 5. **The party:** camera, joining, keys, doors, stairs, falling and coming back.

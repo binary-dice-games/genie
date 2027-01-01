@@ -11,7 +11,7 @@
       ],
       "pivot": [
         16,
-        24
+        21
       ],
       "animations": [
         "mage/idle-down",
@@ -49,7 +49,7 @@
       "image": "mage",
       "pivot_px": [
         16.0,
-        24.0
+        21.0
       ]
     }
   ],
