@@ -173,8 +173,8 @@ Read-only (annotation `readOnlyHint`):
 | Tool | Arguments | Returns |
 |---|---|---|
 | `get_editor_state` | — | session id, play state, active scene, loaded scenes, selection, `revision`, undo/redo labels and depths, build capabilities |
-| `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names; optionally each object's world position |
-| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer; `panel_open` for a menu panel |
+| `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names, `visible` when hidden; optionally each object's world position |
+| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer, `visible` and `visible_in_tree`; `panel_open` for a menu panel |
 | `find_objects` | `scene?`, `name?` (substring), `class?`, `component?`, `limit?` | Matching objects (id, path, class) |
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |

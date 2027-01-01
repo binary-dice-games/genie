@@ -119,7 +119,11 @@ if none), which `get_project_context` returns to later conversations.
 lists the `groups` (id, name, terrain or stamp, a stamp's size) and the `tiles` (id, name,
 group) that `paint_tiles` takes. A tile's name is the image it shows.
 
-`get_object` returns `panel_open` for an object with a `UiPanelComponent`:
+`get_object` returns `visible`, the object's own *Visible*, and `visible_in_tree`, which is
+false also when an object above it is hidden. `get_scene_hierarchy` marks a hidden object with
+`"visible": false`. Neither tells whether a camera or a hero sees it.
+
+`get_object` also returns `panel_open` for an object with a `UiPanelComponent`:
 whether the menu panel is open now, for example to wait for one after a click.
 
 Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,

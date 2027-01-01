@@ -340,6 +340,23 @@ TEST_F(McpTest, SelectorOptionsAndValueBindingsCanBeSet) {
       EXPECT_EQ(f["type"], "list");
 }
 
+TEST_F(McpTest, HiddenObjectsAreTold) {
+  ok("create_scene", {{"name", "S"}});
+  auto a = ok("create_object", {{"name", "A"}})["id"].get<uint32_t>();
+  auto b = ok("create_object", {{"name", "B"}, {"parent", a}})["id"].get<uint32_t>();
+  EXPECT_TRUE(ok("get_object", {{"object", b}})["visible_in_tree"].get<bool>());
+
+  ok("set_fields", {{"object", a}, {"fields", {{"visible", false}}}});
+  EXPECT_FALSE(ok("get_object", {{"object", a}})["visible"].get<bool>());
+  json child = ok("get_object", {{"object", b}});
+  EXPECT_TRUE(child["visible"].get<bool>());
+  EXPECT_FALSE(child["visible_in_tree"].get<bool>()) << "its parent is hidden";
+
+  json node = ok("get_scene_hierarchy", {{"root", a}})["root"];
+  EXPECT_EQ(node["visible"], false);
+  EXPECT_FALSE(node["children"][0].contains("visible")) << "said of hidden objects only";
+}
+
 TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {
   ok("create_scene", {{"name", "S"}});
   auto a = ok("create_object", {{"name", "A"}})["id"].get<uint32_t>();
