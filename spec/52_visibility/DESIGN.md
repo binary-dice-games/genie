@@ -235,7 +235,10 @@ New library effects:
 - `fog_of_war` (Scene stage): unexplored pixels become `"fog_color"`;
   remembered pixels are desaturated, blurred and dimmed (`"saturation"`,
   `"blur"`, `"dim"`), more so as `recency` falls (`"age_amount"`); visible
-  pixels pass through.
+  pixels pass through. `"memory_light"` blends the remembered picture from the
+  lit one (0, default) to the albedo (1): where the only light is carried or
+  out of reach, the lit one is black and there would be nothing to remember. The
+  albedo is G-buffer 0, so binding it costs nothing.
 - `desaturate`: plain grayscale by `"amount"`, for use with a region.
 
 Fog of war shows the *live* scene in remembered areas. Things the player must

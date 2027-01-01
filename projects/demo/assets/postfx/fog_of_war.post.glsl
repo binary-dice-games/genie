@@ -1,16 +1,20 @@
 // MIT License (c) 2026 Binary Dice Games
 // Built-in effect "fog_of_war", pass "main" (spec/52_visibility DESIGN 3.8).
+// The remembered look of a place: as it is lit now, or its art without light.
+vec3 remembered(vec2 uv, vec3 lit) { return mix(lit, genie_albedo(uv).rgb, memory_light); }
+
 void main() {
   vec4 c = texture(source, v_uv);
   float visible = genie_visible(v_uv);
   float explored = genie_explored(v_uv);
   if (visible > 0.999) { pp_finish(c); return; }
-  vec3 memory = c.rgb;
+  vec3 memory = remembered(v_uv, c.rgb);
   if (blur > 0.0) {
     for (int i = 0; i < 12; ++i) {
       float a = float(i) * 2.39996;
       float r = sqrt((float(i) + 0.5) / 12.0) * blur;
-      memory += texture(source, v_uv + vec2(cos(a), sin(a)) * r * pp_source_size.zw).rgb;
+      vec2 uv = v_uv + vec2(cos(a), sin(a)) * r * pp_source_size.zw;
+      memory += remembered(uv, texture(source, uv).rgb);
     }
     memory /= 13.0;
   }

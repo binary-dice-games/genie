@@ -66,6 +66,17 @@
       "description": "Further dimming of areas not seen for long.",
       "min": 0,
       "max": 1
+    },
+    {
+      "name": "memory_light",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "display_name": "Memory Light",
+      "description": "0 shows remembered areas as they are lit now, 1 as if evenly lit, so that dark places stay readable.",
+      "min": 0,
+      "max": 1
     }
   ],
   "passes": [
@@ -73,6 +84,7 @@
       "name": "main",
       "inputs": [
         "source",
+        "albedo",
         "sight"
       ]
     }

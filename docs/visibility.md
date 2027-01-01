@@ -97,7 +97,9 @@ Every effect slot has a **Region**: `All`, `Visible`, `Hidden`, `Remembered`
 `postfx/fog_of_war.postfx` does all three states at once: unexplored areas are
 filled with a colour, remembered areas grayed, blurred and dimmed, visible
 areas untouched. It shows the *live* scene in remembered areas, so give
-enemies `hide_when_unseen`.
+enemies `hide_when_unseen`. Where the light comes from torches or the player,
+remembered places go dark with it: **Memory Light** (`memory_light`) 1 draws them from
+the unlit art instead.
 
 The camera's **Sight Mask** picks the viewer channels that feed the picture;
 at most 4 viewers, nearest the camera first. Custom effects read the `sight`
