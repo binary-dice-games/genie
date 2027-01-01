@@ -30,7 +30,7 @@ struct atlas_coverage {
 
   uint64_t total_px() const;
   uint64_t unused_px() const;
-  /// @brief Texture bytes of every page, RGBA8 without mipmaps.
+  /// @brief Texture bytes of every page, RGBA8, not counting the mipmaps (a third more).
   uint64_t bytes() const;
   /// @brief The share of bytes() that unused pixels take.
   uint64_t unused_bytes() const;

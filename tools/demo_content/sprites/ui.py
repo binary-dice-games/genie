@@ -187,4 +187,4 @@ def build():
     save(cursor(0), "cursor")
     save(logo(), "logo")
     skin(save)
-    write_atlas_meta(ATLAS, page_size=1024, borders=BORDERS)
+    write_atlas_meta(ATLAS, page_size=1024, borders=BORDERS, mipmaps=0)

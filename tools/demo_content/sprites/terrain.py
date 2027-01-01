@@ -260,4 +260,4 @@ def build() -> None:
             tile(material, frame=f).save(out, frame_name(f"tile-{material}", "flow", f + 1), outline=False)
             tile(material, frame=f, size=128).save(out, frame_name(f"pool-{material}", "flow", f + 1),
                                                    outline=False)
-    write_atlas_meta(ATLAS)
+    write_atlas_meta(ATLAS, mipmaps=3)

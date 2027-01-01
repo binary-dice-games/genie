@@ -15,8 +15,10 @@
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/texture_filter_field.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -209,6 +211,12 @@ class particle_emitter_component : public component {
   /// @brief The atlas path (the part of `"image"` before `#`).
   std::string atlas_path() const;
 
+  /// @brief Cached `"texture_filter"`: how the particle images are sampled; none
+  ///        (`"Inherit"`): as the layer says (spec/73_texture_filtering).
+  std::optional<genie::texture_filter> filter() const {
+    return texture_filter_of(*this, texture_filter_field_);
+  }
+
   /// @brief Cached `get_as<bool>("playing"_key, true)`.
   bool playing() const { return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true); }
   /// @brief Cached `get_as<float>("spawn_rate"_key, 10.0f)`.
@@ -295,6 +303,7 @@ class particle_emitter_component : public component {
   mutable bison::field_cache collide_with_geometry_field_;
   mutable bison::field_cache collision_bounce_field_;
   mutable bison::field_cache emissive_field_;
+  mutable bison::field_cache texture_filter_field_;
 };
 
 /**

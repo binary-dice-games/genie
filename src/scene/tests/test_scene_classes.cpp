@@ -6,7 +6,9 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
+#include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
@@ -967,6 +969,26 @@ TEST_F(SceneClassesTest, ParentLookupSeesRelinksAndUnlinks) {
   child->setUserdata(nullptr);
   EXPECT_EQ(child->linked_parent(), nullptr);
   EXPECT_FLOAT_EQ(child->world_transform().tx, 1.0f);
+}
+
+TEST_F(SceneClassesTest, TextureFilterIsAFieldOfLayersAndOfWhatDrawsImages) {
+  const auto check = [](auto& component) {
+    EXPECT_FALSE(component.filter());
+    component["texture_filter"_key] = "PixelArt"_key;
+    EXPECT_EQ(component.filter(), genie::texture_filter::PixelArt);
+    component["texture_filter"_key] = "Linear"_key;
+    EXPECT_EQ(component.filter(), genie::texture_filter::Linear);
+    component["texture_filter"_key] = "Inherit"_key;
+    EXPECT_FALSE(component.filter());
+  };
+  check(*dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key));
+  check(*dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key));
+  check(*dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key));
+
+  auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  EXPECT_FALSE(layer->filter());
+  (*layer)["texture_filter"_key] = "Nearest"_key;
+  EXPECT_EQ(layer->filter(), genie::texture_filter::Nearest);
 }
 
 // ── layer / scene ─────────────────────────────────────────────────────────────

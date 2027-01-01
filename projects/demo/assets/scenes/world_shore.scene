@@ -1157,7 +1157,8 @@
       "fields": {
         "name": "HUD",
         "order": 2,
-        "screen_space": true
+        "screen_space": true,
+        "texture_filter": "Nearest"
       },
       "key": "HUD",
       "objects": [

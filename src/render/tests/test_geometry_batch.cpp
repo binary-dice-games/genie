@@ -220,6 +220,84 @@ TEST(PackedVertexTest, KeepsWhatTheShadersRead) {
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
 
+// ── Filtering (spec/73_texture_filtering) ───────────────────────────────────
+
+TEST(PackedVertexTest, KeepsWhetherItIsPixelArt) {
+  for (const bool pixel_art : {false, true}) {
+    vertex_material in, out;
+    in.pixel_art = pixel_art;
+    unpack_vertex(pack_vertex({}, in), &out);
+    EXPECT_EQ(out.pixel_art, pixel_art);
+    EXPECT_EQ(out.style, 0u);
+  }
+  vertex_material glyph, out;
+  glyph.text = true;
+  glyph.style = 1;
+  unpack_vertex(pack_vertex({}, glyph), &out);
+  EXPECT_FALSE(out.pixel_art); // the same bits
+}
+
+TEST_F(FrameBuilderTest, QuadsGetTheSamplerOfTheSetFilterOrOfTheirTexture) {
+  test::mock_deferred_renderer renderer;
+  renderer.set_texture_filter(texture(10), texture_filter::Nearest, 2);
+  frame.begin(pipeline(1), texture(9), kTextureSlots, &renderer);
+  const gpu_sampler_state nearest{texture_filter::Nearest}, linear{texture_filter::Linear},
+      mipmapped{texture_filter::Linear, texture_wrap::Clamp, 2};
+  const auto sampler = [&](size_t quad) {
+    return frame.main.samplers_of(frame.main.runs[0])[material_of(quad).albedo_slot];
+  };
+  text_style style;
+  add({texture(10)});
+  add({texture(20)});
+  frame.set_filter(texture_filter::PixelArt);
+  add({texture(10)});
+  add({texture(30), {}, nullptr, &style}); // text has its own rules
+  frame.set_filter(texture_filter::Linear);
+  add({texture(10)});
+  frame.set_filter(std::nullopt);
+  add({texture(10)});
+  ASSERT_EQ(frame.main.runs.size(), 1u); // a second sampler takes a slot, not a draw call
+  EXPECT_EQ(frame.main.runs[0].texture_count, 4u);
+  EXPECT_EQ(sampler(0), nearest);
+  EXPECT_EQ(sampler(1), linear);
+  EXPECT_EQ(sampler(2), mipmapped); // with the mipmaps the atlas asks for
+  EXPECT_EQ(sampler(3), linear);
+  EXPECT_EQ(sampler(4), mipmapped);
+  EXPECT_EQ(sampler(5), nearest);
+  for (size_t quad = 0; quad < 6; ++quad)
+    EXPECT_EQ(material_of(quad).pixel_art, quad == 2) << quad;
+
+  frame.set_filter(texture_filter::Nearest);
+  frame.begin(pipeline(1), texture(9));
+  add({texture(20)});
+  EXPECT_EQ(sampler(0), linear); // begin() forgets it
+}
+
+TEST_F(FrameBuilderTest, AFullTableCountsASecondSamplerAsATexture) {
+  frame.begin(pipeline(1), texture(9), 2);
+  add({texture(10)});
+  add({texture(11)});
+  frame.set_filter(texture_filter::Nearest);
+  add({texture(10)});
+  EXPECT_EQ(frame.main.runs.size(), 2u);
+}
+
+TEST_F(FrameBuilderTest, ASpriteShadersRunHasOneSampler) {
+  const ImTextureID own[] = {texture(10), texture(11)};
+  const sprite_program glow{pipeline(2), own, {}};
+  const quad_material shaded{texture(10), texture(11), &glow};
+  frame.set_filter(texture_filter::PixelArt);
+  add(shaded);
+  add(shaded);
+  frame.set_filter(texture_filter::Nearest);
+  add(shaded);
+  ASSERT_EQ(frame.main.runs.size(), 2u);
+  EXPECT_TRUE(material_of(0).pixel_art);
+  EXPECT_FALSE(material_of(2).pixel_art);
+  EXPECT_EQ(frame.main.samplers_of(frame.main.runs[0])[0].filter, texture_filter::Linear);
+  EXPECT_EQ(frame.main.samplers_of(frame.main.runs[1])[1].filter, texture_filter::Nearest);
+}
+
 TEST_F(FrameBuilderTest, ARunIsOneDrawOfOneUpload) {
   test::mock_deferred_renderer gpu;
   frame.begin(gpu.create_gpu_pipeline(geometry_pipeline_desc()), texture(9));

@@ -288,6 +288,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLDELETESAMPLERSPROC DeleteSamplers = nullptr;
     PFNGLBINDSAMPLERPROC BindSampler = nullptr;
     PFNGLSAMPLERPARAMETERIPROC SamplerParameteri = nullptr;
+    PFNGLGENERATEMIPMAPPROC GenerateMipmap = nullptr;
   };
 
   void load_gl_functions();
@@ -296,7 +297,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   void forget_gl_state();
   void use_program(GLuint program);
   void bind_vertex_array(GLuint vao);
-  void bind_textures(const compiled_pipeline& compiled, std::span<const ImTextureID> textures);
+  void bind_textures(const compiled_pipeline& compiled, std::span<const ImTextureID> textures,
+      const quad_batch* batch = nullptr);
   /// @brief Sets blend state and the uniform block for a draw with @p compiled.
   void apply_draw_state(const compiled_pipeline& compiled, const void* uniform_data, size_t uniform_bytes);
   /// @brief Describes stream @p stream of @p desc, read from @p buffer at @p offset.
@@ -304,6 +306,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
 
   target_group_state& target_group_for(const gpu_pass_desc& desc);
   void destroy_target_group(target_group_state& group);
+  /// @brief Fills the mipmaps of @p tex (a path texture) from its full-size image.
+  void make_mipmaps(GLuint tex, uint32_t width, uint32_t height);
   void upload_pixels_to_texture(GLuint tex, uint32_t width, uint32_t height, const void* pixels);
   GLuint create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels);
   /// @brief An RGBA16F render-target texture (no initial contents).
@@ -340,7 +344,9 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   std::unordered_multimap<uint64_t, compiled_pipeline> pipeline_cache_;
   bound_state bound_;
   std::array<GLuint, kMaxUnits> bound_samplers_{};
-  GLuint sampler_objects_[4]{}; ///< Index: nearest + 2 * repeat.
+  static constexpr int kMipmapSamplers = 4; ///< The first of one per mipmap limit, from 1.
+  static constexpr int kSamplerObjects = kMipmapSamplers + kMaxMipLevels;
+  GLuint sampler_objects_[kSamplerObjects]{}; ///< Index: nearest + 2 * repeat, or from kMipmapSamplers on.
 
   // Geometry of draw_quads(): a ring of streamed buffers, one VAO, and the
   // indices of every quad.

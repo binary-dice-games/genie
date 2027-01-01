@@ -10,6 +10,7 @@
   "page_size": 2048,
   "filter": "nearest",
   "padding": 2,
+  "mipmaps": 3,
   "slices": [
     {
       "image": "house",

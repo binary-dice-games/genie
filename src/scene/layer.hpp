@@ -11,6 +11,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sprite_item.hpp"
+#include "src/scene/texture_filter_field.hpp"
 #include "src/spatial/quad_tree.hpp"
 
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -79,6 +81,10 @@ struct mesh_cell_ref {
  *  - `"screen_space"` (`bool`, default `false`) -- the layer ignores the
  *    camera position (keeps its zoom) and `"camera_distance"`: a sky backdrop
  *    or HUD (DESIGN section 3.4).
+ *  - `"texture_filter"` (`key_t`, default `"Inherit"`) -- how its images are
+ *    sampled: `"Nearest"`, `"Linear"` or `"PixelArt"`; `"Inherit"` takes the
+ *    project's `render.texture_filter`. A component's own setting wins
+ *    (spec/73_texture_filtering/DESIGN.md).
  *  - `"perspective"` (`bool`, default `true`) -- whether the active camera's
  *    ground perspective (spec/49_fake_perspective) tilts this layer. Off: the
  *    layer is drawn orthographically, e.g. a HUD or a backdrop. Screen-space
@@ -141,6 +147,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        perspective applies to this layer (`layer_view()`).
   bool perspective_enabled() const {
     return cached_field_or<bool>(*this, perspective_field_, bison::key_t{"perspective"}, true);
+  }
+  /// @brief Cached `"texture_filter"`: how the images of the layer's objects
+  ///        are sampled unless their components say; none (`"Inherit"`): as the project.
+  std::optional<genie::texture_filter> filter() const {
+    return texture_filter_of(*this, texture_filter_field_);
   }
   /// @brief Cached `"screen_space"` (default `false`).
   bool screen_space() const {
@@ -500,6 +511,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   mutable bison::field_cache camera_distance_field_;
   mutable bison::field_cache screen_space_field_;
   mutable bison::field_cache perspective_field_;
+  mutable bison::field_cache texture_filter_field_;
   mutable bison::field_cache sort_mode_field_;
   mutable bison::field_cache sort_axis_field_;
 

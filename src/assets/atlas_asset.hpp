@@ -309,9 +309,15 @@ class atlas_asset : public asset {
   }
 
   /// @brief How this atlas's pages are sampled: the manifest's `"filter"`
-  ///        (`"nearest"` for pixel art, `"linear"` otherwise and by default).
+  ///        (`"linear"` by default), where the project, the layer and the
+  ///        component leave it to the atlas.
   texture_filter filter() const {
     return content_->filter;
+  }
+
+  /// @brief Mipmaps of the pages in which the images stay apart, 0-6.
+  int32_t mip_levels() const {
+    return content_->mip_levels;
   }
 
   /// @brief Number of pages @p channel has (0 if no source image in this
@@ -346,6 +352,7 @@ class atlas_asset : public asset {
     uint64_t generation = 0;
     vec2 page_size{0, 0};
     texture_filter filter = texture_filter::Linear;
+    int32_t mip_levels = 0;
     int32_t albedo_pages = 0;
     int32_t normal_pages = 0;
     std::vector<atlas_image_entry> images;

@@ -4,6 +4,7 @@
 
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/math/texture_filter.hpp"
 #include "src/toolchains/atlas_naming.hpp"
 
 #include <stb_image.h>
@@ -146,15 +147,51 @@ std::string logical_image_key(const std::string& base_name, const std::string& a
   return base_name + "\x1f" + anim_name + "\x1f" + std::to_string(frame);
 }
 
+constexpr int32_t round_up(int32_t value, int32_t step) {
+  return (value + step - 1) / step * step;
+}
+
+/// @brief Gives the transparent pixels within @p reach of a visible one the
+///        average colour of the visible pixels next to them, so filtering and
+///        mipmaps blend edges without a dark outline. Alpha stays.
+void bleed_colors(std::vector<uint8_t>& rgba, int w, int h, int reach) {
+  std::vector<int> ring(static_cast<size_t>(w) * static_cast<size_t>(h)); // steps from a visible pixel; -1: none yet
+  for (size_t i = 0; i < ring.size(); ++i)
+    ring[i] = rgba[i * 4 + 3] ? 0 : -1;
+  bool grew = true;
+  for (int step = 1; step <= reach && grew; ++step) {
+    grew = false;
+    for (int i = 0; i < w * h; ++i) {
+      if (ring[static_cast<size_t>(i)] >= 0)
+        continue;
+      const int x = i % w, y = i / w;
+      int sum[3] = {}, count = 0;
+      for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, h - 1); ++ny)
+        for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+          const auto n = static_cast<size_t>(ny * w + nx);
+          if (ring[n] < 0 || ring[n] == step) // only from the ring before
+            continue;
+          for (size_t c = 0; c < 3; ++c)
+            sum[c] += rgba[n * 4 + c];
+          ++count;
+        }
+      if (count == 0)
+        continue;
+      for (size_t c = 0; c < 3; ++c)
+        rgba[static_cast<size_t>(i) * 4 + c] = static_cast<uint8_t>((sum[c] + count / 2) / count);
+      ring[static_cast<size_t>(i)] = step;
+      grew = true;
+    }
+  }
+}
+
 /// @brief Padded RGBA blit: copies @p w x @p h pixels from @p src into
-///        @p page at (@p px, @p py), then extends a @p pad-pixel border by
-///        clamping to the nearest source pixel (not leaving it at whatever
-///        the page's own default fill was) -- this is what keeps adjacent
-///        atlas images from bleeding into each other under the renderer's
-///        linear-filtering sampler (`sdl3_gpu_renderer`'s `default_sampler_`)
-///        at a packed image's own edges.
-void blit_padded(
-    std::vector<uint8_t>& page, int page_w, int page_h, int px, int py, int w, int h, const unsigned char* src, int pad) {
+///        @p page at (@p px, @p py), then extends a @p pad-pixel border, and
+///        on to the next multiple of @p align, by clamping to the nearest
+///        source pixel: what keeps neighbouring images out of each other under
+///        linear filtering and in the mipmaps.
+void blit_padded(std::vector<uint8_t>& page, int page_w, int page_h, int px, int py, int w, int h,
+    const unsigned char* src, int pad, int align) {
   auto set_px = [&](int x, int y, const unsigned char* rgba) {
     if (x < 0 || y < 0 || x >= page_w || y >= page_h)
       return;
@@ -169,8 +206,9 @@ void blit_padded(
     sy = std::clamp(sy, 0, h - 1);
     return src + (static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4;
   };
-  for (int y = -pad; y < h + pad; ++y) {
-    for (int x = -pad; x < w + pad; ++x)
+  const int cell_w = round_up(w + 2 * pad, align), cell_h = round_up(h + 2 * pad, align);
+  for (int y = -pad; y < cell_h - pad; ++y) {
+    for (int x = -pad; x < cell_w - pad; ++x)
       set_px(px + x, py + y, get_src(x, y));
   }
 }
@@ -808,7 +846,15 @@ struct page_layout {
 
 /// @brief Packs the padded @p rects (`id` is the image index) into as many
 ///        `width x height` pages as needed; empty if a rect fits no page.
-std::optional<page_layout> pack_pages(std::vector<stbrp_rect> remaining, int width, int height, int pad) {
+/// @param align  The rects' sides are multiples of it and so are their
+///        corners: the texels of the mipmaps belong to one image each.
+std::optional<page_layout> pack_pages(std::vector<stbrp_rect> remaining, int width, int height, int pad, int align) {
+  for (stbrp_rect& r : remaining) {
+    r.w /= align;
+    r.h /= align;
+  }
+  width /= align;
+  height /= align;
   page_layout out;
   out.page_of.assign(remaining.size(), -1);
   out.x_of.assign(remaining.size(), 0);
@@ -816,6 +862,8 @@ std::optional<page_layout> pack_pages(std::vector<stbrp_rect> remaining, int wid
   for (const auto& r : remaining)
     if (r.w > width || r.h > height)
       return std::nullopt;
+  if (width <= 0 || height <= 0)
+    return std::nullopt;
   while (!remaining.empty()) {
     std::vector<stbrp_node> nodes(static_cast<size_t>(width));
     stbrp_context ctx{};
@@ -826,8 +874,8 @@ std::optional<page_layout> pack_pages(std::vector<stbrp_rect> remaining, int wid
     for (const auto& r : remaining) {
       if (r.was_packed) {
         out.page_of[static_cast<size_t>(r.id)] = out.num_pages;
-        out.x_of[static_cast<size_t>(r.id)] = r.x + pad;
-        out.y_of[static_cast<size_t>(r.id)] = r.y + pad;
+        out.x_of[static_cast<size_t>(r.id)] = r.x * align + pad;
+        out.y_of[static_cast<size_t>(r.id)] = r.y * align + pad;
       } else {
         next_remaining.push_back(r);
       }
@@ -928,18 +976,28 @@ bool texture_atlas_toolchain::process(
   // "padding": edge pixels extruded around every packed image so neither
   // linear filtering nor sub-texel UV error samples a neighbour. Default 1,
   // the border every atlas had before the option existed.
-  const int32_t kPad = input.meta ? input.meta->get_as<int32_t>("padding"_key, 1) : 1;
-  if (kPad < 0 || kPad > 64) {
+  const int32_t padding = input.meta ? input.meta->get_as<int32_t>("padding"_key, 1) : 1;
+  if (padding < 0 || padding > 64) {
     error = "texture_atlas toolchain: \"padding\" must be in [0, 64]";
     return false;
   }
-  // "filter": recorded in the manifest for the renderer's sampler choice.
-  const std::string filter = input.meta ? input.meta->get_as<std::string>("filter"_key, std::string{"linear"}) : "linear";
-  if (filter != "linear" && filter != "nearest") {
-    error = "texture_atlas toolchain: \"filter\" must be \"linear\" or \"nearest\", got \"" + filter + "\"";
+  // "mipmaps": how many the renderer uses. A texel of mipmap n covers 2^n
+  // pixels and must not reach a neighbour, so they raise the padding.
+  const int32_t mip_levels = input.meta ? input.meta->get_as<int32_t>("mipmaps"_key, 0) : 0;
+  if (mip_levels < 0 || mip_levels > kMaxMipLevels) {
+    error = "texture_atlas toolchain: \"mipmaps\" must be in [0, 6]";
     return false;
   }
-  const bool nearest = filter == "nearest";
+  const int32_t kAlign = 1 << mip_levels;
+  const int32_t kPad = mip_levels > 0 ? round_up(padding, kAlign) : padding;
+  // "filter": recorded in the manifest for the renderer's sampler choice.
+  const std::string filter = input.meta ? input.meta->get_as<std::string>("filter"_key, std::string{"linear"}) : "linear";
+  if (filter != "linear" && filter != "nearest" && filter != "pixel_art") {
+    error = "texture_atlas toolchain: \"filter\" must be \"linear\", \"nearest\" or \"pixel_art\", got \"" + filter +
+        "\"";
+    return false;
+  }
+  const bool nearest = filter != "linear"; // resample by whole texels
 
   atlas_naming naming;
   try {
@@ -1044,8 +1102,8 @@ bool texture_atlas_toolchain::process(
   std::vector<stbrp_rect> rects(images.size());
   for (size_t i = 0; i < images.size(); ++i) {
     rects[i].id = static_cast<int>(i);
-    rects[i].w = images[i].width + 2 * kPad;
-    rects[i].h = images[i].height + 2 * kPad;
+    rects[i].w = round_up(images[i].width + 2 * kPad, kAlign);
+    rects[i].h = round_up(images[i].height + 2 * kPad, kAlign);
   }
   std::sort(rects.begin(), rects.end(), [](const stbrp_rect& a, const stbrp_rect& b) {
     return std::max(a.w, a.h) > std::max(b.w, b.h);
@@ -1053,7 +1111,7 @@ bool texture_atlas_toolchain::process(
 
   // Pack at the largest size first, then take the smallest page, by area,
   // that needs no more pages.
-  std::optional<page_layout> layout = pack_pages(rects, max_w, max_h, kPad);
+  std::optional<page_layout> layout = pack_pages(rects, max_w, max_h, kPad, kAlign);
   if (!layout) {
     error = "texture_atlas toolchain: an image is too large to fit in a " + std::to_string(max_w) + "x" +
         std::to_string(max_h) + " page";
@@ -1066,7 +1124,7 @@ bool texture_atlas_toolchain::process(
   for (const auto& [w, h] : smaller_pages(max_w, max_h)) {
     if (static_cast<int64_t>(w) * h * layout->num_pages < packed_area)
       continue;
-    if (auto smaller = pack_pages(rects, w, h, kPad); smaller && smaller->num_pages <= layout->num_pages) {
+    if (auto smaller = pack_pages(rects, w, h, kPad, kAlign); smaller && smaller->num_pages <= layout->num_pages) {
       page_w = w;
       page_h = h;
       layout = std::move(smaller);
@@ -1083,6 +1141,7 @@ bool texture_atlas_toolchain::process(
   manifest.page_width = page_w;
   manifest.page_height = page_h;
   manifest.filter = filter;
+  manifest.mip_levels = mip_levels;
   manifest.albedo_pages = num_pages;
   manifest.normal_pages = use_normal ? num_pages : 0;
   manifest.images = image_records(images, page_of, x_of, y_of);
@@ -1128,7 +1187,9 @@ bool texture_atlas_toolchain::process(
       std::vector<uint8_t> pixels;
       if (!load_channel_pixels(img, c, nearest, pixels, error))
         return false;
-      blit_padded(*target, page_w, page_h, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad);
+      if (c == static_cast<int>(atlas_channel::Albedo))
+        bleed_colors(pixels, img.width, img.height, 2 * kAlign);
+      blit_padded(*target, page_w, page_h, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad, kAlign);
     }
   }
 

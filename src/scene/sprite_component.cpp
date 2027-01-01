@@ -588,6 +588,7 @@ void register_sprite_component() {
           attr<Category>("Shadows"),
           attr<Order>(25)});
   // Surface (spec/42_sprite_surface/DESIGN.md section 3.1).
+  add_texture_filter_field(*proto, "Surface", 3);
   proto->addField(
       "image"_rkey,
       field{

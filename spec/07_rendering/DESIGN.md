@@ -255,11 +255,11 @@ on, a pixel with nothing drawn or a fully emissive one skips the lights.
 no loop, no light lookups). A view of a menu or a plainly lit scene pays for
 none of what it does not use.
 
-**Texture filtering.** `deferred_capable_renderer::set_texture_filter(tex,
-Nearest)` marks a texture for point sampling; `resolve_atlas_page_texture()`
-registers every page of an atlas whose manifest says `"filter": "nearest"`.
-`sdl3_gpu_renderer` binds a second, nearest `SDL_GPUSampler` for such
-textures, `sdl3_gl_renderer` a nearest sampler object.
+**Texture filtering.** A component, its layer, the project or the atlas chooses
+nearest, linear or antialiased pixel-art sampling: a sampler per texture of a
+draw, and a bit of the vertex for pixel art. Textures loaded from files have
+mipmaps. See
+`spec/73_texture_filtering/DESIGN.md`.
 
 **Rebaked pages.** Both the atlas asset and the renderer cache page textures,
 the renderer by path. A reload clears the asset's handles, and

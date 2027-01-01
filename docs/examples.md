@@ -265,7 +265,8 @@ numbers in errors.
 - **Varyings**: `v_uv` (addresses the atlas page, not the image),
   `v_emissive`, `v_color`, `v_facing`, `v_normal_sign`, `v_normal_turn`.
 - **Helpers**: `genie_sprite_albedo(uv)` (tint times image),
-  `genie_sprite_normal(uv)`, `genie_luma`, `genie_hash`, `genie_noise`.
+  `genie_sprite_normal(uv)` (both follow the sprite's
+  [texture filter](texture_filtering.md)), `genie_luma`, `genie_hash`, `genie_noise`.
 - **Parameters**, by name. `usage: "Custom"` is set on each sprite in the
   Inspector; any other (`Time`, `CameraPosition`, `ViewportSize`,
   `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`,

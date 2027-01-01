@@ -222,6 +222,7 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
   (*root)[key_t{"page_width"}] = data.page_width;
   (*root)[key_t{"page_height"}] = data.page_height;
   (*root)[key_t{"filter"}] = data.filter;
+  (*root)[key_t{"mip_levels"}] = data.mip_levels;
   (*root)[key_t{"albedo_pages"}] = data.albedo_pages;
   (*root)[key_t{"normal_pages"}] = data.normal_pages;
   (*root)[key_t{"images"}] = make_list(data.images, [](const atlas_image_record& img) {
@@ -287,6 +288,7 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
     data.page_width = get<int32_t>(root, "page_width");
     data.page_height = get<int32_t>(root, "page_height");
     data.filter = get<std::string>(root, "filter");
+    data.mip_levels = get_or<int32_t>(root, "mip_levels", 0);
     data.albedo_pages = get<int32_t>(root, "albedo_pages");
     data.normal_pages = get<int32_t>(root, "normal_pages");
     read_list(root, "images", [&](const dynamic& n) {
@@ -411,6 +413,7 @@ atlas_data atlas_from_json(const std::string& text) {
   if (data.page_width <= 0 || data.page_height <= 0)
     throw std::runtime_error("\"page_size\", or \"page_width\" and \"page_height\", must be positive integers");
   data.filter = str_of(doc, "filter", "linear");
+  data.mip_levels = int_of(doc, "mip_levels", 0);
   if (auto c = doc.find("channels"); c != doc.end() && c->is_object()) {
     data.albedo_pages = int_of(*c, "albedo", 0);
     data.normal_pages = int_of(*c, "normal", 0);

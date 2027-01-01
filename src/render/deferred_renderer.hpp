@@ -10,6 +10,7 @@
 
 #include "src/input/input_injector.hpp"
 #include "src/math/rect.hpp"
+#include "src/math/texture_filter.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/render/png_encode.hpp"
 #include "src/render/video_settings.hpp"
@@ -66,10 +67,6 @@ class renderer_unavailable : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-/// @brief How a texture is sampled: bilinear (`Linear`, the default) or
-///        point-sampled (`Nearest`, for pixel art).
-enum class texture_filter : uint8_t { Linear, Nearest };
-
 /// @brief How texture coordinates outside [0, 1] are resolved.
 enum class texture_wrap : uint8_t { Clamp, Repeat };
 
@@ -85,6 +82,9 @@ enum class gpu_target_format : uint8_t { RGBA8, RGBA16F };
 struct gpu_sampler_state {
   texture_filter filter = texture_filter::Linear;
   texture_wrap wrap = texture_wrap::Clamp;
+  /// Mipmaps read below the full-size image, at most `kMaxMipLevels`. Only
+  /// clamped `Linear` samplers have them.
+  uint8_t mip_levels = 0;
   bool operator==(const gpu_sampler_state&) const = default;
 };
 
@@ -186,7 +186,28 @@ struct quad_batch {
   /// Every sampler the pipeline declares, in order.
   std::span<const ImTextureID> textures;
   std::span<const uint8_t> uniforms; ///< The fragment uniform block, if any.
+  /// The samplers of the first textures, instead of the ones registered for
+  /// them. Shaders do `PixelArt` with a linear one.
+  std::span<const gpu_sampler_state> samplers = {};
 };
+
+/// @brief The mipmaps a @p width x @p height path texture gets.
+constexpr int mip_levels_of(uint32_t width, uint32_t height) {
+  int levels = 0;
+  for (uint32_t side = width > height ? width : height; side > 1 && levels < kMaxMipLevels; side /= 2)
+    ++levels;
+  return levels;
+}
+
+/// @brief Bytes of a @p width x @p height RGBA8 path texture and its mipmaps.
+constexpr uint64_t path_texture_bytes(uint32_t width, uint32_t height) {
+  uint64_t bytes = 0;
+  for (int level = 0; level <= mip_levels_of(width, height); ++level) {
+    const uint64_t w = width >> level, h = height >> level;
+    bytes += (w ? w : 1) * (h ? h : 1) * 4u;
+  }
+  return bytes;
+}
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
 ///        bind: @p color_count simultaneous color attachments, all
@@ -520,26 +541,45 @@ class deferred_capable_renderer {
   // ── Texture filtering ──────────────────────────────────────────────────
 
   /**
-   * @brief Sets how @p tex is sampled wherever this renderer draws it:
-   *        `draw_gpu()`'s bound samplers and the forward path's ImGui draw
-   *        (which brackets such quads with ImGui's
-   *        `DrawCallback_SetSamplerNearest`/`Linear` callbacks). Textures
-   *        default to `texture_filter::Linear`. Pixel-art atlases
-   *        (`"filter": "nearest"` in their `.meta`,
-   *        spec/13_asset_toolchains/DESIGN.md) register `Nearest` here once
-   *        their page texture is resolved. Render thread only.
+   * @brief Sets how @p tex is sampled where neither the project, the layer
+   *        nor the component says (spec/73_texture_filtering/DESIGN.md), and the
+   *        mipmaps it may use anywhere. Atlas pages register their `.meta`'s
+   *        `"filter"` and `"mipmaps"` once resolved; other textures are
+   *        `Linear` without mipmaps. Passes that only read coverage (shadow
+   *        stamps, masks) take the texels themselves unless this is `Linear`.
+   *        Render thread only.
    */
-  void set_texture_filter(ImTextureID tex, texture_filter filter) {
-    if (filter == texture_filter::Nearest)
-      nearest_textures_.insert(tex);
+  void set_texture_filter(ImTextureID tex, texture_filter filter, uint8_t mip_levels = 0) {
+    if (filter == texture_filter::Linear && mip_levels == 0)
+      sampling_.erase(tex);
     else
-      nearest_textures_.erase(tex);
+      sampling_[tex] = {filter, texture_wrap::Clamp, mip_levels};
+  }
+
+  /// @brief What `set_texture_filter()` registered for @p tex.
+  gpu_sampler_state sampling_of(ImTextureID tex) const {
+    const auto it = sampling_.find(tex);
+    return it != sampling_.end() ? it->second : gpu_sampler_state{};
+  }
+
+  /**
+   * @brief The sampler backends bind for @p tex at binding @p index: the
+   *        pipeline's (`gpu_shader_desc::samplers`), else @p batch's
+   *        (`quad_batch::samplers`), else as registered.
+   */
+  gpu_sampler_state sampler_state_for(const std::vector<gpu_sampler_state>& overrides, size_t index,
+      ImTextureID tex, const quad_batch* batch) const {
+    if (index < overrides.size())
+      return overrides[index];
+    if (batch && index < batch->samplers.size())
+      return batch->samplers[index];
+    return {filter_of(tex) == texture_filter::Linear ? texture_filter::Linear : texture_filter::Nearest};
   }
 
   /// @brief The filter registered for @p tex via `set_texture_filter()`
   ///        (`Linear` if none). Render thread only.
   texture_filter filter_of(ImTextureID tex) const {
-    return nearest_textures_.count(tex) ? texture_filter::Nearest : texture_filter::Linear;
+    return sampling_of(tex).filter;
   }
 
   // ── Application control (spec/26_genie_app_and_demos section 3.2) ───────
@@ -687,7 +727,7 @@ class deferred_capable_renderer {
   std::optional<std::pair<uint64_t, view_region>> scene_region_;
   std::optional<std::pair<uint64_t, view_region>> game_region_;
   bool force_rgba8_ = false;
-  std::unordered_set<ImTextureID> nearest_textures_;
+  std::unordered_map<ImTextureID, gpu_sampler_state> sampling_;
   struct texture_use {
     std::string src;
     uint64_t frame = 0; ///< `frames_presented()` at the last use.
