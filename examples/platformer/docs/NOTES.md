@@ -124,7 +124,8 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 ## Step 10: sound
 
 - **Did:** `tools/make_audio.py` makes 17 sounds and three loops; `sound.py` plays them on the game's events.
-- **Check:** they play without an error in the log. **Nobody has listened to them yet.**
+- **Check:** the user listened on a phone: the effects cracked and got stuck (gaps 29 to 31). Since then the sound of the
+  browser game is recorded and measured: `tests/wasm/audio_test.cjs`.
 
 ## After the gaps 9 to 19 were closed
 
@@ -224,6 +225,9 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 26 | A script that looks for ground, walls and edges in a level with depth rows | A cast met every depth row unless it named one with `level`, though the caster's body only touches its own | The user's doubt about the double jump; the old version scanned: 391 places in level 1 and 402 in level 2 where only scenery behind counted as ground | Approved, done: a cast with `ignore` stays in that object's row; `all_levels=True` for every one |
 | 27 | Far scenery that is pale and solid | A *Color* multiplies: it darkens, or makes see-through. Nothing mixes a layer with a color | The first parallax layers of this game; the user's remark | The user's idea, done: *Haze* of a layer, a color with a strength |
 | 28 | A pause that stops the game at once | Physics simulates at most 1/12 second a frame and keeps the rest for later frames, without a limit. After slow frames the game runs too fast until it has caught up, also while it is paused: the hero ran on for up to 1.7 tiles behind the pause panel | `tests/play.py touch` on a busy computer; `physics_manager::step_scene()`, whose comment promises to drop the rest | Approved, done: what is over the limit is dropped |
+| 29 | Sound in the browser | The sound was mixed on the thread that draws: each frame over 46 ms made a hole in it, heard as cracking | 21 holes in 8 seconds with a busy page; `tests/wasm/audio_test.cjs` | Done: a thread mixes, the browser's audio thread plays |
+| 30 | One source for several sounds | `play()` after assigning another sound repeated the old one while that still played | `test_audio_manager.cpp` | Done: it switches |
+| 31 | Effects that overlap | A source plays one sound, so a coin cut off the jump; menu sounds could overlap, but scripts could not use that | `sound.py` | Done: `genie.audio.play_sound()` |
 
 ## After shapes and particle areas (spec/73, spec/74)
 

@@ -786,10 +786,6 @@
               }
             },
             {
-              "class": "AudioSourceComponent",
-              "fields": {}
-            },
-            {
               "class": "PoseComponent",
               "fields": {}
             },

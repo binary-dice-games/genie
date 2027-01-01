@@ -162,7 +162,7 @@ that its Sprite shows its own image. Stopping with *Playing* would keep the fram
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building and playing found (9 to 28) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building and playing found (9 to 31) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |
@@ -199,7 +199,7 @@ How each was found is in [NOTES](NOTES.md).
 | 7 | Level 2, Factory | The same | | Done |
 | 8 | HUD, pause, results | All reachable with mouse, keys, gamepad | | Done; gamepad not tried |
 | 9 | Main menu, level selection, settings, saving; levels 3 to 9 as copies | Nine levels start, results are kept | | Done |
-| 10 | Sound and music | Every event is heard | | Done, not listened to |
+| 10 | Sound and music | Every event is heard | | Done |
 | 11 | Polish, packaged build | The GDD's checklist | | Package built; the rest open |
 
 ## 10. Testing
