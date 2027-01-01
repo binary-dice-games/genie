@@ -442,6 +442,23 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   endforeach()
 endif()
 
+# The arcade example: four devices join, and each moves its own hero.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  add_custom_target(genie_arcade_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/arcade/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/arcade/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
+      VERBATIM)
+  add_dependencies(genie_arcade_assets genie_asset_processor)
+  foreach(game join)
+    add_test(NAME example_arcade_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/arcade ${game})
+    set_tests_properties(example_arcade_${game} PROPERTIES TIMEOUT 120 RESOURCE_LOCK genie_window
+                         SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)

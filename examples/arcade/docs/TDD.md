@@ -25,7 +25,7 @@ What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). The
 - **Perspective 0.15**: walls show their inner sides and platforms look raised. The price: pixels are not
   all the same size. 0 keeps them even.
 - Camera *HDR* on, *Tonemapper* `ACES`: without it, four lights side by side turn the floor white (measured).
-- `"physics": {"units_per_meter": 16, "layers": ["Hero", "Monster", "Building", "Shot"]}`, scene *Gravity* 400 for falling off edges.
+- `"physics": {"units_per_meter": 16, "layers": ["Hero", "Monster", "Building", "HeroShot", "MonsterShot"]}`, scene *Gravity* 400 for falling off edges.
 - `"input_maps": ["input/arcade.inputmap"]`, `"folders": ["../shared"]`, one startup package.
 
 | Light, sight and fog | Setting |
@@ -48,7 +48,7 @@ and 4 glowing shots or monsters; a validator script checks the torches of each l
 
 | Art, whole files | Turned into assets by | Gives |
 |---|---|---|
-| `5Tiled_files/Character1..3.png`, `Enemy1..4.png` (8 x 15 frames each) | Importer `sheet`, one `.meta` for each, `frame` 32 x 32, `pivot` 16, 24, the 15 rows named `knight/idle-down`, `knight/idle-side` ... | Atlas and animated prefab. `"directions"` with `mirror` added in the `.meta` makes *right* from *left* (measured) |
+| `5Tiled_files/Character1..3.png`, `Enemy1..4.png` (8 x 15 frames each) | Importer `sheet`, one `.meta` for each, `frame` 32 x 32, `pivot` 16, 24, the 15 rows named `knight/idle-down`, `-up`, `-side`, then *hurt, walk, death, attack* | Atlas and animated prefab. `"directions"` with `mirror` added in the `.meta` makes *right* from *left* (measured) |
 | `Tileset.png` (19 x 11 tiles) | The atlas's `"slices"`, 16 x 16, and a `stamps` entry in the tileset | Tiles `kit@<column>,<row>`, for floors and for every face of a block (measured) |
 | `BigDoor_*`, `Door_*`, `Chest*`, `Fire1`, `Lever*`, `Spikes` strips | Importer `sheet`, one `.meta` for each frame size | Animations |
 | Objects that the kit has as single pictures (barrels, key, coins ...), arrow, fireball | Importer `sheet`, one frame each | Images with readable names |
@@ -135,7 +135,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 are closed** in the engine, 6 to 11 wait.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 are closed** in the engine, 6 to 11 wait, 12 is new and needs your decision.
 
 **Closed**
 
@@ -157,6 +157,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 9 | Relief on walls from flat art | The kit has no normal maps, and no tool makes any | An option of importers and atlases that makes them from brightness | nothing; better light |
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
+| 12 | A clean log when a fresh copy is opened | The first opening bakes before it has run the imports: an error for every imported atlas, `missing source file knight`. The import then runs and all is well | Run imports that never ran before the first bake, or say nothing until they have | nothing; the log of a new user |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -182,7 +183,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 ## 9. Build order
 
 0. ~~Close gaps 1 to 5 in the engine.~~ Done.
-1. **Project and input:** settings, layers, input map, a room with four boxes that four devices move.
+1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. **Art:** imports of the kit, our sheets, a page with everything beside each other. *You look at it.*
 3. **The dark room:** light, sight, memory, torches, a platform. *You try it on your machine.*
 4. **Fight:** throwing, one monster, one building, health.

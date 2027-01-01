@@ -1,0 +1,133 @@
+{
+  "fields": {
+    "cell_size": 16.0,
+    "description": "Who plays: each device joins with its own Throw button and gets a hero.",
+    "notes": "Step 1 of docs/TDD.md section 9: joining and walking only. Choosing a hero comes with step 9.",
+    "tags": "screen"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World"
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "26.7 x 15 cells."
+              }
+            },
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.094, 0.078, 0.145, 1.0],
+                "orthographic_size": 120.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Camera"
+          },
+          "id": "#b6548c37",
+          "key": "#b5611dff"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Even light: nobody has to search for their hero here."
+              }
+            },
+            {
+              "class": "LightComponent",
+              "fields": {
+                "light_type": "Ambient"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "sibling_order": 1
+          },
+          "id": "#2cf1d5ad",
+          "key": "#1d1710c3"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Joining, by the script choose.py."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Choose",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/choose.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Choose",
+            "sibling_order": 2
+          },
+          "id": "#543d95b1",
+          "key": "#350da1cd"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "UI",
+        "order": 1
+      },
+      "key": "UI",
+      "objects": []
+    }
+  ]
+}

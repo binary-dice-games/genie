@@ -76,6 +76,28 @@ tiles; pictures are from `sdl3_gl` with software rendering.
   - A light without a *Floor Pivot* of its own stands 40 units below its object: in an empty test scene the bright spot seemed misplaced.
   - Four players need no second action map: they share `Player`, and each press is told once, with the player's number.
 
+## Step 1: project, input, four heroes
+
+- **Goal:** four people move four heroes, each with their own device.
+- **Did:** `genie --new_project=examples/arcade`; in `genie.project` the input map, 16 units a meter and the collision layers.
+  `input/arcade.json` has one map, *Player*; its keyboard bindings have the scheme `left` or `right`, *Pause* has none.
+  - *Art:* `Character1.png` to `Character3.png`, whole, in `art/craftpix/`; a `.meta` for each with the importer `sheet`,
+    *frame* 32 x 32, *pivot* 16, 24 and a name for each of the 15 rows.
+  - *Scene* `heroes`: a Camera with *Orthographic Size* 120, an *Ambient* light, an empty object with the script `choose.py`.
+  - *Prefab* `hero`: Animated Sprite `textures/knight.atlas#knight`, Sprite, Rigidbody (`Dynamic`, `Circle`, radius 5, *Fixed
+    Rotation*, friction 0, *Gravity Scale* 0), the script `hero.py`.
+- **Why:** `choose.py` calls `allow_joining('Player/Throw', 4)` and makes a hero for each `player_joined`. `hero.py` asks for
+  `action_value2d('Move', self.player)`: one script for all.
+- **Check:** ![](images/02_four_heroes.png) Two gamepads and both halves of the keyboard.
+- **Learned:**
+  - An Animated Sprite only chooses the picture. Without a **Sprite** beside it nothing is drawn, and nothing is said.
+  - The kit's rows are *down, up, side*, not *down, side, up*. The knight walking up looked sideways; the kit's named strips gave the answer.
+  - Heroes pushed each other. The test found it: hero 3 walked and hero 2 moved. *Collides With* of the hero lists everything but
+    *Hero*. Shots need two layers, *HeroShot* and *MonsterShot*, as each hits only the other side.
+  - Two keys at once give (1, 1), so the script shortens the direction to length 1.
+  - Opening a fresh copy logs an error for each atlas that was never imported (gap 12).
+- **Try:** a fifth gamepad: nobody joins. Another number in `allow_joining`.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -93,6 +115,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 9 | Normal maps from flat art | No tool | Read | later |
 | 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | later |
 | 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | later |
+| 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

@@ -1,0 +1,44 @@
+{
+  "action_maps": [
+    {
+      "name": "Player",
+      "actions": [
+        {"name": "Move", "kind": "axis2d", "deadzone": 0.25, "channels": ["player_move"],
+         "bindings": [
+           {"device": "keyboard", "control": "a", "axis_role": "negative_x", "scheme": "left"},
+           {"device": "keyboard", "control": "d", "axis_role": "positive_x", "scheme": "left"},
+           {"device": "keyboard", "control": "w", "axis_role": "negative_y", "scheme": "left"},
+           {"device": "keyboard", "control": "s", "axis_role": "positive_y", "scheme": "left"},
+           {"device": "keyboard", "control": "left", "axis_role": "negative_x", "scheme": "right"},
+           {"device": "keyboard", "control": "right", "axis_role": "positive_x", "scheme": "right"},
+           {"device": "keyboard", "control": "up", "axis_role": "negative_y", "scheme": "right"},
+           {"device": "keyboard", "control": "down", "axis_role": "positive_y", "scheme": "right"},
+           {"device": "gamepad", "control": "left_stick_x", "axis_role": "x"},
+           {"device": "gamepad", "control": "left_stick_y", "axis_role": "y"},
+           {"device": "gamepad", "control": "dpad_left", "axis_role": "negative_x"},
+           {"device": "gamepad", "control": "dpad_right", "axis_role": "positive_x"},
+           {"device": "gamepad", "control": "dpad_up", "axis_role": "negative_y"},
+           {"device": "gamepad", "control": "dpad_down", "axis_role": "positive_y"}
+         ]},
+        {"name": "Throw", "kind": "button", "channels": ["player_throw"],
+         "bindings": [
+           {"device": "keyboard", "control": "space", "scheme": "left"},
+           {"device": "keyboard", "control": "right_ctrl", "scheme": "right"},
+           {"device": "gamepad", "control": "button_south"},
+           {"device": "gamepad", "control": "right_trigger"}
+         ]},
+        {"name": "Potion", "kind": "button", "channels": ["player_potion"],
+         "bindings": [
+           {"device": "keyboard", "control": "e", "scheme": "left"},
+           {"device": "keyboard", "control": "right_shift", "scheme": "right"},
+           {"device": "gamepad", "control": "button_east"}
+         ]},
+        {"name": "Pause", "kind": "button", "channels": ["pause"],
+         "bindings": [
+           {"device": "keyboard", "control": "escape"},
+           {"device": "gamepad", "control": "button_start"}
+         ]}
+      ]
+    }
+  ]
+}

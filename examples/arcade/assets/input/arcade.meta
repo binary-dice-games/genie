@@ -1,0 +1,9 @@
+{
+  "toolchain": "input_map",
+  "sources": [
+    {
+      "role": "input_map",
+      "path": "arcade.json"
+    }
+  ]
+}
