@@ -237,6 +237,43 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - Without a living hero there is no light: when the last one is down the stairs, the level turns into a memory by itself.
 - **Try:** `EDGE` in `party_camera.py` at -100, and walk apart. A door without its Occluder. `BACK` in `run.py` at 1.
 
+## Step 6: all monsters
+
+- **Goal:** four kinds of monsters in six strains, a building for each kind, and 80 monsters at once.
+- **Did:**
+  - *Scripts:* `data.py` has the tables `MONSTERS`, `STRAINS` and `BUILDINGS`. `monster.py` and `building.py` have the parameters *Kind* and
+    *Strain* and take size, color, health and speed from there. No new prefab for a new monster.
+  - *Prefab* `ember`, by hand: Create > Light; *Light Type* `Point`, *Color* orange (1, 0.42, 0.13), *Intensity* 0.9, *Range* 56, *Inner Range*
+    12, *Occlusion* on. Drag it to `prefabs`. The scripts make it a child of what burns.
+  - *Prefab* `spell`: drag `fireball` into the scene, *Unpack Prefab*, Rigidbody *Collision Layer* `MonsterShot`, *Collides With*
+    `Default,Hero,Building`; in the Script slot *Hits* `hero`, *Speed* 8. Drag it to `prefabs`.
+  - *Prefab* `king`: the same with `monster`; *Kind* and *Strain* `king`, and a child `Crown` with the Sprite `textures/things.atlas#crown` at
+    Z 22 and *Scale* 0.7: it grows with him.
+  - *Prefab* `hero`: Rigidbody *Density* 1000.
+  - *Scenes* `strains` and `horde` from `art/levels/`. A line `12,5 giant` below a plan gives who stands in that cell a strain.
+    In `horde` the Script of `Level` has *Nobody Is Hurt* on, and the buildings have *Every* 1 and *Limit* 20.
+- **Why:** variety from numbers. One prefab, one script, one shader: 20 monsters that look different, and the King.
+- **Check:** every row a kind, every column a strain: ![](images/12_strains.png)
+  Eighty at once around two heroes: ![](images/13_horde.png)
+  `tests/play.py` `strains` and `horde`.
+- **Measured** in `horde` with 80 monsters and two heroes, here without a graphics card: all scripts 2.4 ms a step, physics 0.3 ms,
+  no path had to wait. At 60 steps a second a step may take 16.7 ms. Flow fields (gap 11) are not needed. Drawing took most of
+  the time, 15 frames a second; that says nothing about a real graphics card.
+- **Learned:**
+  - **Buildings need their door free.** At first 13 goblins were born on the same spot and stood in each other forever. Also, the
+    children of a building that looks far must look as far, or they fall asleep at its door.
+  - **A crowd carries the heroes away.** At *Density* 1 it took them to the other end of the level, at 30 five cells in half a minute,
+    at 1000 only 0.2.
+  - **A passing test can be wrong.** Before, we made standing heroes `Kinematic`. The test "is not pushed away" passed, but these heroes
+    walked through walls and out of the map (gap 23). Only the measurement, with a hero at x = -50, showed it. The test now also
+    walks a hero against a wall.
+  - Script parameters set over MCP while the game runs do not reach a script that has started: they are read when it is made.
+  - Ways of one cell are closed for monsters; see section 6 of the TDD.
+  - A building tinted by turning its hue has another color than its monsters, as brown is not green. Buildings use *Color*, like
+    the gray rat.
+  - Two strings beside each other are not joined in our Python: `'a' 'b'` is a syntax error.
+- **Try:** another row in `STRAINS`; `MOST` at 200; *Density* of the hero at 1.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -253,7 +290,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 8 | Hue on sprites | Multiplies only | Trial | later |
 | 9 | Normal maps from flat art | No tool | Read | later |
 | 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | later |
-| 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | later |
+| 11 | Shared paths for crowds | Planned later in `spec/59` | Read; measured in step 6 | not needed for 80 monsters |
 | 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | closed in the engine |
 | 13 | Text that starts at its object | Ignores the *Pivot* of a Text: always centered | Labels of the page `art` were half a width too far left; then read in `src/render/text_quads.cpp` | closed in the engine |
 | 14 | A figure with a torch behind it that can still be told | A light behind a standing sprite gave it nothing | The archer in `images/04_art_in_the_dark.png` was black. We first blamed the platform; you saw that we look at his unlit side | closed in the engine: dimly lit, 15 % |
@@ -263,7 +300,9 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | closed in the engine |
 | 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | closed in the engine |
 | 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | closed in the engine: a level starts once everything it needs is loaded |
-| 21 | A test, or an agent, that asks if an object is shown | MCP's `get_object` leaves out *Visible* (and all fields that the Inspector shows in its header row) | `tests/play.py ... below` asked if the hero on the stairs is hidden and got no answer; the picture shows he is | open; the test asks for his tag instead |
+| 21 | A test, or an agent, that asks if an object is shown | MCP's `get_object` leaves out *Visible* (and all fields that the Inspector shows in its header row) | `tests/play.py ... below` asked if the hero on the stairs is hidden and got no answer; the picture shows he is | closed in the engine: `visible` and `visible_in_tree` |
+| 22 | A script that is stopped only for its own fault | The scripts of a frame share 50 ms. Who runs when they are used up is stopped for good, even if it took little itself | `horde` while another test suite ran: a rat stopped in the middle of a line, `watchdog timeout`, next to `frame script budget (50 ms) exhausted`. Then read `entry::entry()` in `src/scripting/script_vm.cpp` | open |
+| 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | open; the game uses *Density* instead |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

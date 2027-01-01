@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "A building: monsters come out of it until it is destroyed.",
+  "description": "A building: monsters of one kind and strain come out of it until it is destroyed.",
   "tags": [
     "script"
   ],

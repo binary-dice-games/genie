@@ -70,6 +70,7 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
 | `art.scene`, `dark_room.scene`, `fight.scene` | For us: all art on one page; light and sight to walk through; two huts to fight | World, UI |
 | `party.scene`, `below.scene` | For us: keys, four kinds of doors, and stairs from one to the other | World, UI |
+| `strains.scene`, `horde.scene` | For us: every monster in every strain, asleep; 80 monsters at once, where nobody is hurt | World, UI |
 
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
 - **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
@@ -77,7 +78,8 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
   The validator checks it.
 - **UI:** screen space, *After Post-Processing* (or the fog dims it), *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
 - Levels are painted over MCP by `tools/paint_level.py` from a plan in text (`art/levels/`, one character a
-  cell, with characters for platforms and ramps); afterwards they are edited by hand like any map.
+  cell, with characters for platforms and ramps); afterwards they are edited by hand like any map. Lines below the plan
+  such as `12,5 giant` give the monster or building in that cell its strain.
 
 ## 5. Objects and prefabs
 
@@ -85,11 +87,13 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 
 | Prefab | Components besides Pose and Animated Sprite | Script | Tags |
 |---|---|---|---|
-| `hero` | Rigidbody `Dynamic`, Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero`; `fallen` or `below` once it is out |
+| `hero` | Rigidbody `Dynamic`, *Density* 1000 (or a crowd pushes it away), Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero`; `fallen` or `below` once it is out |
 | `monster` | Rigidbody `Dynamic`, Floor Agent, Sight Target with *Hide When Unseen*; sprite shader `strain` | `Monster` | `monster`, `target` |
-| `king` | as `monster`, scale 3 | `Monster` | `monster` |
-| `building` | Rigidbody `Kinematic`, Nav Blocking, Occluder, 2 x 2 cells; the shrine also a Light | `Building` | `building`, `target` |
+| `king` | as `monster`, size 3, and a child `Crown` | `Monster` | `monster`, `target` |
+| `building` | Rigidbody `Kinematic`, Nav Blocking, Occluder, 2 x 2 cells | `Building` | `building`, `target` |
 | `shot`, `fireball` | Rigidbody `Dynamic`, Floor Agent; the fireball also a Light | `Shot` | |
+| `spell` | as `fireball`, on the layer of the monsters' shots | `Shot`, *Hits* `hero` | |
+| `ember` | A small orange Light. Scripts hang it on fire monsters and on the shrine | | |
 | `key`, and one for each other pickup | Trigger, Sight Target | `Pickup` | |
 | `door`, `door_wide`, `door_side`, `door_wide_side`, `gate` | Rigidbody `Kinematic`, Nav Blocking, Occluder (not the gate) | `Door` | `door` |
 | `lever`, `chest`, `barrel`, `spikes`, `torch`, `stairs` | Trigger or Rigidbody `Static`; torch and stairs a Light | one each | |
@@ -108,20 +112,22 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 |---|---|---|---|
 | `run.py` | no behaviour | The run: who plays, with what controls, health, score, power-ups; level reached; in `genie.storage` the ten best. Its values outlive a scene | |
 | `data.py` | no behaviour | Tables of GDD section 5: heroes, monsters, strains, buildings, pickups | |
-| `level.py` | `Level` | Clock, keys, points, who is down or through; the limit of 80 monsters; level done, game over. The only one that changes them | publishes |
+| `level.py` | `Level` | Clock, keys, points, who is down or through; level done, game over. The only one that changes them | publishes |
 | `hero.py` | `Hero` | Walking, throwing, health, potion | `Level` |
 | `monster.py` | `Monster` | Sleep, chase, hit, shoot, die | `Level` |
-| `building.py` | `Building` | Spawning up to its limit, damage, collapse | `Level` |
+| `building.py` | `Building` | Spawning up to its limit and the 80 of a level, damage, collapse | `Level` |
 | `shot.py`, `pickup.py`, `door.py`, `stairs.py`, `torch.py`, `traps.py` | one each | What their names say | `Level` |
 | `party_camera.py` | `PartyCamera` | Follows the middle of the heroes; its `hold()` stops a hero who would leave the picture | |
 | `hud.py`, `menu.py`, `choose.py` | `Hud`, `GameMenu`, `Choose` | Screens | listen |
 
 Events on `genie.events`: `score_changed`, `hero_hurt`, `hero_down`, `hero_below`, `picked_up`, `keys_changed`,
-`door_opened`, `message`, `time_changed`, `torches_out`, `building_destroyed`, `level_done`. The HUD only listens.
+`door_opened`, `message`, `time_changed`, `torches_out`, `building_destroyed`,
+`monster_down` (both with points and the player who did it), `shake`, `level_done`. The HUD only listens.
 
 **How a monster finds its way:** it thinks every 0.3 s, each at another moment, and walks in between. Nearest hero on the same
 floor with a clear line: straight on. Otherwise a path from `genie.nav.request_path`, which also knows ramps and drops. Farther than 20 cells from all
-heroes it sleeps.
+heroes it sleeps. Paths are made for a body of radius 5, and measured to work for giants (10) and the King (15) through ways
+two cells wide. A way of one cell is closed: paths use squares of half a cell, and the margin takes one on each side.
 
 ## 7. Input, collision, UI, audio, saving
 
@@ -162,6 +168,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 18 | The same with a body's width from walls | *Nav Agent Radius* also closed the ramp cells beside the wall they lead onto | The wall at the top of a ramp no longer closes it |
 | 19 | Paths prepared at the start of a level | The part of `bake_async` that reads the map counted against the 20 ms of a script call | The time a bake takes [does not count](../../../docs/scripting.md) |
 | 20 | Paths prepared at the start of a level, every time | `on_start` ran while the tileset was still loading: the bake saw no tiles, and in half of the starts no monster found a way | Scripts, physics and all else [start once the level is loaded](../../../docs/loading.md#when-a-scene-starts) |
+| 21 | A test that asks if an object is shown | MCP's `get_object` left out *Visible* | It [tells it](../../../docs/mcp.md), also when an object above is hidden |
 
 **Open, for later**
 
@@ -172,9 +179,10 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 8 | Colored strains of a monster | A sprite's *Color* multiplies: green goblins turn to mud | *Hue* and *Saturation* on sprites. Without it: our shader, which works | nothing |
 | 9 | Relief on walls from flat art | The kit has no normal maps, and no tool makes any | An option of importers and atlases that makes them from brightness | nothing; better light |
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
-| 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
+| 11 | 80 monsters after 4 heroes | One path for each monster. Measured with 80 monsters and two heroes: all scripts 2.4 ms a step, physics 0.3 ms, no path had to wait | Flow fields are not needed for 80 (`spec/59` has them as later) | nothing |
+| 22 | A script that is stopped only for its own fault | All scripts share 50 ms a frame. Who runs when they are used up is stopped *for good*, however little it took itself: one slow moment of the machine, and a monster stands still forever | Skip the rest of that frame, as is done with the scripts after it, and stop a script only for its own 20 ms | nothing on a fast machine; a monster now and then on a slow one |
+| 23 | A body that changes between `Dynamic` and `Kinematic` while playing | *Body Type* of a living body can be set, but nothing happens, and nothing tells (`spec/11` has it as a known limit) | Apply it to the living body, or warn | nothing: heroes are heavy instead |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
-| 21 | A test that asks if an object is shown | MCP's `get_object` leaves out *Visible* | Tell it, as `get_sketch_layer` does for its layer | nothing; better tests |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -207,7 +215,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
    *You judge how it feels.*
 5. ~~**The party:** camera, joining, keys, doors, taking the stairs, gravestones and coming back.~~ Done: the scenes
    `party` and `below`. *You try it with several players.*
-6. **All monsters, strains, buildings;** 80 at once, measured.
+6. ~~**All monsters, strains, buildings;** 80 at once, measured.~~ Done: the scenes `strains` and `horde`.
 7. **Pickups, chests, traps, levers.**
 8. **Levels 1 to 3**, HUD, clock, score, result. *First playable version, for your review.*
 9. Menus, hero selection, scores, saving.

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "A monster: sleeps, walks to the nearest hero, hits, falls.",
+  "description": "A monster: sleeps, walks to the nearest hero, hits or shoots, falls. Its strain gives size, color and strength.",
   "tags": [
     "script"
   ],

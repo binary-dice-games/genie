@@ -99,6 +99,7 @@
           "body_type": "Dynamic",
           "collides_with": "Default,Monster,Building,MonsterShot",
           "collision_layer": "Hero",
+          "density": 1000.0,
           "fixed_rotation": true,
           "friction": 0.0,
           "gravity_scale": 0.0,

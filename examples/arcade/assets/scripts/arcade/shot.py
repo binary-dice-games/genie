@@ -8,6 +8,7 @@ CELL = 16
 
 class Shot(Behaviour):
     speed: float = Param(15.0, hint='Cells a second')
+    hits: str = Param('target', hint='The tag of what it hurts; it stops at everything else')
     time: float = Param(2.0, hint='Seconds until it is gone, should it meet nothing')
 
     def on_create(self):
@@ -15,8 +16,9 @@ class Shot(Behaviour):
         self.age = 0.0
         self.turning = ''           # a weapon drawn in four positions, shown one after the other
 
-    def fly(self, x, y, weapon, strength):
-        """Said by who throws it: the direction, of length 1, and what it is."""
+    def fly(self, x, y, weapon, strength, player):
+        """Said by who throws it: the direction, of length 1, what it is, and the player, 0 for a monster."""
+        self.player = player
         self.way = (x * self.speed * CELL, y * self.speed * CELL)
         self.strength = strength
         self.picture = self.object.find_child('Picture')
@@ -41,6 +43,6 @@ class Shot(Behaviour):
     def on_collide(self, other):
         if self.way:
             self.way = None         # only the first thing it meets
-            if other.has_tag('target'):
-                genie.send(other, 'hit', self.strength)
+            if other.has_tag(self.hits):
+                genie.send(other, 'hit', self.strength, self.player)
             genie.scene.destroy(self.object)

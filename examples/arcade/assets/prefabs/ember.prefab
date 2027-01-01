@@ -1,0 +1,36 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The small light of what burns: monsters of the strain fire, and the shrine. Made as a child of it."
+        }
+      },
+      {
+        "class": "LightComponent",
+        "fields": {
+          "color": [1.0, 0.42, 0.13],
+          "floor_pivot": [0.0, 12.0],
+          "inner_range": 12.0,
+          "intensity": 0.9,
+          "occlusion": true,
+          "occlusion_softness": 2.0,
+          "range": 56.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      }
+    ],
+    "fields": {
+      "name": "Ember"
+    },
+    "node": "#cb28ebb6"
+  }
+}

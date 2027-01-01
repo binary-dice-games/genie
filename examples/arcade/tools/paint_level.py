@@ -16,6 +16,9 @@ paint once, then go on in the editor.
     - =  locked door in a wall from west to east, one cell or two     Y  key
     | $  locked door in a wall from north to south, one cell or two
 
+    Below the plan, a line `12,5 giant` gives the monster or building in that cell a strain, counted from
+    0 in the upper left. `K` with the strain king is the King.
+
 NEXT has the scene that the stairs of a level lead to.
 """
 import json
@@ -29,6 +32,7 @@ URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
 DOORS = {'-': 'door', '=': 'door_wide', '|': 'door_side', '$': 'door_wide_side'}
+HORDE = ['horde']                   # levels to see many monsters: nobody is hurt, and the buildings are busy
 NEXT = {'party': 'scenes/below.scene'}
 BUILDINGS = {'1': 'burrow', '2': 'hut', '3': 'barracks', '4': 'shrine'}
 
@@ -48,8 +52,18 @@ def call(tool, **arguments):
 
 class Plan:
     def __init__(self, name):
+        self.name = name
         with open(os.path.join(HERE, '..', 'art', 'levels', name + '.txt')) as f:
-            self.rows = f.read().split()
+            lines = f.read().splitlines()
+        self.rows = [line for line in lines if line and ',' not in line]
+        self.strains = {}
+        for line in lines:
+            if ',' in line:
+                cell, strain = line.split()
+                self.strains[tuple(int(n) for n in cell.split(','))] = strain
+        for x, y in self.strains:
+            if self.at(x, y) not in 'rgksRGKS1234':
+                sys.exit('no monster or building at %d,%d' % (x, y))
         self.width, self.height = len(self.rows[0]), len(self.rows)
         uneven = [i + 1 for i, row in enumerate(self.rows) if len(row) != self.width]
         if uneven:
@@ -78,7 +92,8 @@ def paint_map(plan, tilemap):
         if cells:
             call('paint_blocks', object=tilemap, shape=shape, color=0, cells=cells, collision='solid', **more)
 
-    floor = plan.cells('.oPTt@<>Y' + ''.join(DOORS) + ''.join(MONSTERS).upper() + ''.join(MONSTERS) + ''.join(BUILDINGS))
+    monsters = ''.join(MONSTERS)
+    floor = plan.cells('.oPTt@<>Y' + ''.join(DOORS) + monsters.upper() + monsters + ''.join(BUILDINGS))
     for tile, cells in (('kit@2,2', floor), ('kit@3,2', some(floor, 7)), ('kit@2,3', some(floor, 11, (5, 3))),
                         ('kit@3,3', some(floor, 23, (3, 7)))):
         call('paint_tiles', object=tilemap, tile=tile, cells=cells)
@@ -154,13 +169,23 @@ def furnish(plan):
     for kind, name in MONSTERS.items():
         for sign, wakes in ((kind, 8), (kind.upper(), 0)):
             for x, y in plan.cells(sign):
-                monster = place('monster', name.capitalize(), (x + 0.5) * CELL, (y + 0.75) * CELL)
-                adjust(monster, 'ScriptComponent', {'slots.0.params.kind': name, 'slots.0.params.wakes': wakes})
+                strain = plan.strains.get((x, y), 'common')
+                king = strain == 'king'
+                monster = place('king' if king else 'monster', 'King' if king else name.capitalize(),
+                                (x + 0.5) * CELL, (y + 0.75) * CELL)
+                adjust(monster, 'ScriptComponent', {'slots.0.params.wakes': wakes})
+                if king:
+                    continue
+                adjust(monster, 'ScriptComponent', {'slots.0.params.kind': name, 'slots.0.params.strain': strain})
                 adjust(monster, 'AnimatedSpriteComponent', {'image': 'textures/%s.atlas#%s' % (name, name)})
     for kind, name in BUILDINGS.items():
         for x, y in plan.cells(kind):
             building = place('building', name.capitalize(), (x + 1) * CELL, (y + 1) * CELL)
-            adjust(building, 'ScriptComponent', {'slots.0.params.kind': name})
+            adjust(building, 'ScriptComponent', {'slots.0.params.kind': name,
+                                                 'slots.0.params.strain': plan.strains.get((x, y), 'common')})
+            if plan.name in HORDE:
+                adjust(building, 'ScriptComponent', {'slots.0.params.limit': 20, 'slots.0.params.every': 1.0,
+                                                     'slots.0.params.far': 60.0})
             adjust(building, 'SpriteComponent', {'image': 'textures/buildings.atlas#' + name})
     for x, y in plan.cells('Y'):
         place('key', 'Key', (x + 0.5) * CELL, (y + 0.75) * CELL)
@@ -208,7 +233,8 @@ def main():
     make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
          info='Nearly nothing: the light comes from torches and heroes.')
     make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')
-    make('Level', *start, script('level.py', 'Level', **({'next': NEXT[name]} if name in NEXT else {})),
+    make('Level', *start, script('level.py', 'Level', **({'next': NEXT[name]} if name in NEXT else {}),
+                                  **({'unhurt': True} if name in HORDE else {})),
          info='Prepares the paths of the monsters, has the keys of the party, and knows when the level is over.')
     furnish(plan)
     call('create_layer', name='UI', fields={'screen_space': True, 'after_post_processing': True})

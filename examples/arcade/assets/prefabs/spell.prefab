@@ -1,0 +1,126 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 0.0, 8.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#fireball"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Picture"
+        },
+        "key": "#b96e6c85",
+        "node": "#3534f2a5"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "LightComponent",
+            "fields": {
+              "color": [1.0, 0.42, 0.13],
+              "floor_pivot": [0.0, 10.0],
+              "inner_range": 20.0,
+              "occlusion": true,
+              "occlusion_softness": 2.0,
+              "range": 64.0
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -10.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Glow",
+          "sibling_order": 1
+        },
+        "key": "#9b128e67",
+        "node": "#19a8f89e"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A shaman's fireball: slower than a hero's, so that one can step aside."
+        }
+      },
+      {
+        "class": "FloorAgentComponent",
+        "fields": {}
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default,Hero,Building",
+          "collision_layer": "MonsterShot",
+          "density": 0.01,
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "radius": 2.0,
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Shot",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "hits": "hero",
+                            "speed": 8.0,
+                            "time": 2.0
+                          }
+                        }
+                      },
+                      "script": "scripts/arcade/shot.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Spell",
+      "sibling_order": 1
+    },
+    "node": "#c084aec4"
+  }
+}

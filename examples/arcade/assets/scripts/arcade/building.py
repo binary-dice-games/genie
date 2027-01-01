@@ -9,8 +9,10 @@ CELL = 16
 
 class Building(Behaviour):
     kind: str = Param('hut', hint='One of data.BUILDINGS')
-    every: float = Param(3.0, hint='Seconds between two monsters')
-    limit: int = Param(4, hint='So many of its monsters live at once; 2 more for each player after the first')
+    strain: str = Param('common', options=['young', 'common', 'cave', 'fire', 'giant'],
+                        hint='Of the monsters it makes')
+    every: float = Param(0.0, hint='Seconds until the next monsters; 0: as in data.BUILDINGS')
+    limit: int = Param(0, hint='Of its monsters, 2 more for each further player; 0: as in data.BUILDINGS')
     far: float = Param(20.0, 'Rests At', hint='Cells to the nearest hero')
 
     def on_create(self):
@@ -20,11 +22,15 @@ class Building(Behaviour):
 
     def on_start(self):
         self.numbers = data.BUILDINGS[self.kind]
-        self.health = self.numbers['health']
+        self.whole = self.health = data.STRAINS[self.strain]['building']
+        data.dye(self.object.get_component('SpriteComponent'), self.strain, True)
+        self.light = None
+        if self.numbers.get('light'):
+            self.light = genie.scene.instantiate('prefabs/ember.prefab', parent=self.object)
         self.show()
 
     def show(self):
-        part = self.health / self.numbers['health']
+        part = self.health / self.whole
         if part > 0.67:
             stage = ''
         elif part > 0.34:
@@ -42,7 +48,7 @@ class Building(Behaviour):
             return
         self.wait -= dt
         if self.wait <= 0:
-            self.wait = self.every
+            self.wait = self.every or self.numbers['every']
             self.send_out()
 
     def send_out(self):
@@ -51,14 +57,28 @@ class Building(Behaviour):
         near = [h for h in heroes if math.sqrt((h.pose.position.x - here.x) ** 2 + (h.pose.position.y - here.y) ** 2)
                 < self.far * CELL]
         self.born = [monster for monster in self.born if monster and monster.has_tag('target')]
-        if not near or len(self.born) >= self.limit + 2 * (len(heroes) - 1):
+        if not near or not self.door_is_free():
             return
-        monster = genie.scene.instantiate('prefabs/monster.prefab', name=self.numbers['makes'], layer='World')
-        monster.pose.set_position(here.x, here.y + CELL + 6, here.z)        # in front of the door
-        genie.send(monster, 'become', self.numbers['makes'], True)
-        self.born.append(monster)
+        room = min((self.limit or self.numbers['limit']) + 2 * (len(heroes) - 1) - len(self.born),
+                   data.MOST - len(genie.scene.find_by_tag('monster')))
+        body = 5 * data.STRAINS[self.strain]['size']
+        pack = self.numbers['pack']
+        for i in range(min(pack, room)):
+            monster = genie.scene.instantiate('prefabs/monster.prefab', name=self.numbers['makes'], layer='World')
+            aside = (i - (pack - 1) / 2) * 2 * body
+            monster.pose.set_position(here.x + aside, here.y + CELL + 1 + body, here.z)     # in front of the door
+            genie.send(monster, 'become', self.numbers['makes'], self.strain, True, self.far)
+            self.born.append(monster)
 
-    def hit(self, strength):
+    def door_is_free(self):
+        here = self.object.pose.position
+        for monster in self.born:
+            there = monster.pose.position
+            if abs(there.x - here.x) < CELL and abs(there.y - here.y) < 2 * CELL:
+                return False
+        return True
+
+    def hit(self, strength, player):
         """A weapon hits it."""
         if self.health <= 0:
             return
@@ -71,4 +91,7 @@ class Building(Behaviour):
             self.object.rigidbody.collides_with = 'None'
             self.object.get_component('NavBlockingComponent').blocking = False
             self.object.get_component('OccluderComponent').enabled = False
-            genie.publish('building_destroyed', kind=self.kind)
+            if self.light:
+                genie.scene.destroy(self.light)
+            genie.publish('building_destroyed', points=self.numbers['points'], player=player)
+            genie.publish('shake', x=self.object.pose.position.x, y=self.object.pose.position.y)

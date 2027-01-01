@@ -76,7 +76,10 @@ about 26 x 15 cells.
 ### Monsters and their buildings
 
 - A building sends out a monster every 3 seconds while a hero is within 20 cells of it, and
-  while **fewer than its limit** of its own monsters are alive (4 to 8, and 2 more for each player after the first).
+  while **fewer than its limit** of its own monsters are alive: 4, and 2 more for each player after the first.
+  A burrow sends three rats every 6 seconds, up to 6. Nothing comes out while its door is blocked.
+- There are never more than 80 monsters in a level: then the buildings wait.
+- **Heroes hold their ground.** A crowd cannot push a hero away, but a hero who walks pushes through it.
 - Buildings are destroyed by throwing at them. They show the damage in three stages and then
   collapse; the monsters already outside live on.
 - Each building makes one kind of monster.
@@ -224,6 +227,8 @@ Taken by touching; the others see who took it.
 | 9 | The King's Floor | 56 x 56 | 5:00 | the King carries the key to the last stairs | 9 |
 
 - Every new thing is shown alone and safely first, then with enemies.
+- **Ways are two cells wide or more.** Giants and the King fit through two cells. Through a single one no monster finds
+  its way: a hole for heroes and weapons only.
 - **Look:** levels 1 to 3 blue-gray stone and warm torches, 4 to 6 greenish stone, 7 to 9 violet stone and cold
   blue torches. The same tiles, tinted.
 - **More players, more enemies:** each player after the first raises the limit of every building by 2.

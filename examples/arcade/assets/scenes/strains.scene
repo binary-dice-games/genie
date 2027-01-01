@@ -1,0 +1,4084 @@
+{
+  "fields": {
+    "cell_size": 16.0,
+    "description": "The level of art/levels/strains.txt.",
+    "gravity": 400.0,
+    "nav_agent_radius": 5.0,
+    "nav_grid_cell_size": 8.0,
+    "notes": "First painted by tools/paint_level.py; painting again replaces it.",
+    "tags": "level"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World",
+        "sort_mode": "YSort"
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Floors, walls, columns, platforms and ramps, all of it blocks with painted faces."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "ambient_occlusion": true,
+                "chunks": {
+                  "$list": [
+                    {"$ints": "0*21 2178131*5 2178760 2178131*6 7596078 2178131*2 0 2178760 2178131 7596078 2178131*8 2178760 2178131*3 0 2178131*6 2178760 2178131*8 0 2178131 2178760 2178131*3 7596078 2178131*6 2178760 2178131*2 0 2178131*7 2178760 2178131*7 0 2178131*2 2178760 2178131*5 7596078 2178131*4 2178760 2178131 0 7596701*8 2178760 7596701*6 0 2178131*3 2178760 2178131*7 7596078 2178131*2 2178760 0 2178131 7596078 2178131*7 2178760 2178131*5 0 2178131*4 2178760 2178131*9 7596078 0 2178131*4 7596078 2178131*5 2178760 2178131*4 0 2178131*5 2178760 2178131*9 0 2178760 2178131*6 7596078 2178131*3 2178760 2178131*3 0 7596701*6 2178760 7596701*8 0 2178131 2178760 2178131*8 7596078 2178131 2178760 2178131*2"},
+                    {"$ints": "1 0*19 2178131 2178760 2178131*10 2178760 2178131*10 2178760 2178131*2 7596078 2178131*5 7596078 2178131 2178760 2178131*10 2178760 2178131*10 2178760 2178131*4 7596078 2178131*5 7596078 2178131*10 2178760 2178131*10 2178760 2178131*6 7596701*4 2178760 7596701 7596078 7596701*8 2178760 2178131*10 2178760 2178131*10 2178760 2178131*3 7596078 2178131*6 2178760 2178131*10 2178760 2178131*10 2178760 2178131*5 7596078 2178131*4 2178760 7596078 2178131*9 2178760 2178131*10 2178760 2178131*7 7596078 7596701*2 2178760 7596701*2 7596078 7596701*7 2178760 7596701*2 2178131*8 2178760 2178131*7"},
+                    {"$ints": "2 0*19 2178131 0*15 2178131 0*15 2178131 0*15 2178131 0*15 2178131 0*15 7596078 0*15 7596701 0*15 2178131 0*15 2178760 0*15 2178131 0*15 2178131 0*15 2178131 0*15 2178131 0*15 7596701 0*15 2178131 0*15"},
+                    {"$ints": "0 1 0*3 7596078 2178131*6 2178760 2178131*7 0 2178131*2 2178760 2178131*10 7596078 2178131 0*224"},
+                    {"$ints": "1*2 0*2 2178131*3 2178760 2178131*4 7596078 2178131*5 2178760 2178131*10 2178760 2178131*6 0*224"},
+                    {"$ints": "2 1 0*2 2178131 0*15 2178131 0*239"},
+                    {"$ints": "0*2 9 0 8208*17 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15"},
+                    {"$ints": "1 0 9 0 8208*16 0*240"},
+                    {"$ints": "2 0 9 0 8208*2 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*14"},
+                    {"$ints": "0 1 9 0 8208 0*15 8208 0*15 8208*16 0*208"},
+                    {"$ints": "2 1 9 0*2 8208 0*15 8208 0*14 8208*2 0*222"},
+                    {"$ints": "1*2 9 0*33 8208*16 0*208"},
+                    {"$ints": "0*2 1 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15"},
+                    {"$ints": "1 0 1 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*240"},
+                    {"$ints": "2 0 1 0 2698351*2 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*14"},
+                    {"$ints": "0 1*2 0 2698351 0*15 2698351 0*15 6111278 2698351*8 6111278 3128367 2698351*5 0*208"},
+                    {"$ints": "2 1*2 0*2 2698351 0*15 2698351 0*14 2698351*2 0*222"},
+                    {"$ints": "1*3 0*33 2698351*2 6111278 2698351*4 3128367 2698351*3 6111278 2698351*4 0*208"},
+                    {"$ints": "0*2 2 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15"},
+                    {"$ints": "1 0 2 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*240"},
+                    {"$ints": "2 0 2 0 2698351*2 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*14"},
+                    {"$ints": "0 1 2 0 2698351 0*15 2698351 0*15 6111278 2698351*8 6111278 3128367 2698351*5 0*208"},
+                    {"$ints": "2 1 2 0*2 2698351 0*15 2698351 0*14 2698351*2 0*222"},
+                    {"$ints": "1*2 2 0*33 2698351*2 6111278 2698351*4 3128367 2698351*3 6111278 2698351*4 0*208"},
+                    {"$ints": "0*2 3 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15"},
+                    {"$ints": "1 0 3 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*240"},
+                    {"$ints": "2 0 3 0 2698351*2 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*14"},
+                    {"$ints": "0 1 3 0 2698351 0*15 2698351 0*15 6111278 2698351*8 6111278 3128367 2698351*5 0*208"},
+                    {"$ints": "2 1 3 0*2 2698351 0*15 2698351 0*14 2698351*2 0*222"},
+                    {"$ints": "1*2 3 0*33 2698351*2 6111278 2698351*4 3128367 2698351*3 6111278 2698351*4 0*208"},
+                    {"$ints": "0*2 4 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15"},
+                    {"$ints": "1 0 4 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*240"},
+                    {"$ints": "2 0 4 0 2698351*2 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 3128367 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*15 2698351 0*14"},
+                    {"$ints": "0 1 4 0 2698351 0*15 2698351 0*15 6111278 2698351*8 6111278 3128367 2698351*5 0*208"},
+                    {"$ints": "2 1 4 0*2 2698351 0*15 2698351 0*14 2698351*2 0*222"},
+                    {"$ints": "1*2 4 0*33 2698351*2 6111278 2698351*4 3128367 2698351*3 6111278 2698351*4 0*208"},
+                    {"$ints": "0*3 1 5617506 5295548*6 5617506 5295548*6 5617506 5295548*2 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*15"},
+                    {"$ints": "1 0*2 1 5295548*5 5617506 5295548*6 5617506 5295548*3 0*240"},
+                    {"$ints": "2 0*2 1 5295548*2 0*15 5617506 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*14"},
+                    {"$ints": "0 1 0 1 5295548 0*15 5295548 0*15 5295548*6 5617506 5295548*6 5617506 5295548*2 0*208"},
+                    {"$ints": "2 1 0 1 0 5295548 0*15 5295548 0*14 5295548*2 0*222"},
+                    {"$ints": "1*2 0 1 0*32 5295548*4 5617506 5295548*6 5617506 5295548*4 0*208"}
+                  ]
+                },
+                "tileset": "tilesets/dungeon.tileset"
+              }
+            },
+            {
+              "class": "VisionMapComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Map"
+          },
+          "id": "#637fcc3c",
+          "key": "#88082fa7"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Follows the heroes. Its effect hides what they have not seen."
+              }
+            },
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.0, 0.0, 0.0, 1.0],
+                "hdr": true,
+                "level_cull": "All",
+                "orthographic_size": 120.0,
+                "perspective": 0.15,
+                "post_effects": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "effect": "postfx/fog_of_war.postfx",
+                            "enabled": true,
+                            "weight": 1.0
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "tonemapper": 2
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [424.0, 152.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "PartyCamera",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "level": [34.0, 19.0]
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/party_camera.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Camera",
+            "sibling_order": 1
+          },
+          "id": "#e543f356",
+          "key": "#b2205586"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Nearly nothing: the light comes from torches and heroes."
+              }
+            },
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [0.55, 0.6, 0.9],
+                "intensity": 0.06,
+                "light_type": "Ambient"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [424.0, 152.0, 0.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "sibling_order": 2
+          },
+          "id": "#a4e66e4b",
+          "key": "#256bc2b8"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Heroes appear around here, as players join."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [424.0, 152.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Choose",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "places": 24
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/choose.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Start",
+            "sibling_order": 3
+          },
+          "id": "#58a53597",
+          "key": "#e320bd6b"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Prepares the paths of the monsters, has the keys of the party, and knows when the level is over."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [424.0, 152.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Level",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/level.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Level",
+            "sibling_order": 4
+          },
+          "id": "#184a4505",
+          "key": "#68c7ab12"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#1fea9d14",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#7b82200d",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 36.0],
+                    "inner_range": 40.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 110.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -32.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#f17ba057",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [72.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "0bf0ea9b0aea6477"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch1",
+            "sibling_order": 5
+          },
+          "id": "#9a13566a",
+          "key": "Torch1"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#f31f322e",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#7e893dd1",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 36.0],
+                    "inner_range": 40.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 110.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -32.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#ca42c650",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [200.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "0bf0ea9b0aea6477"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch2",
+            "sibling_order": 6
+          },
+          "id": "#a57305a4",
+          "key": "Torch2"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#1e5a83dd",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#9f2627a1",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 36.0],
+                    "inner_range": 40.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 110.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -32.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#215583c1",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [328.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "0bf0ea9b0aea6477"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch3",
+            "sibling_order": 7
+          },
+          "id": "#959a43da",
+          "key": "Torch3"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#af52d58a",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#a4a603c9",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 36.0],
+                    "inner_range": 40.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 110.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -32.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#4e187794",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [472.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "0bf0ea9b0aea6477"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch4",
+            "sibling_order": 8
+          },
+          "id": "#754b8566",
+          "key": "Torch4"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/rat.atlas#rat"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [56.0, 60.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "strain": "young",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rat",
+            "sibling_order": 9,
+            "tags": "monster,target"
+          },
+          "id": "#3e33224b",
+          "key": "Rat"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/rat.atlas#rat"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [104.0, 60.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "strain": "common",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rat",
+            "sibling_order": 10,
+            "tags": "monster,target"
+          },
+          "id": "#16d1fe7e",
+          "key": "#9c09507e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/rat.atlas#rat"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [136.0, 60.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "strain": "cave",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rat",
+            "sibling_order": 11,
+            "tags": "monster,target"
+          },
+          "id": "#37303702",
+          "key": "#c40bce0d"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/rat.atlas#rat"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [184.0, 60.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "strain": "fire",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rat",
+            "sibling_order": 12,
+            "tags": "monster,target"
+          },
+          "id": "#1d8488ee",
+          "key": "#980e90e0"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/rat.atlas#rat"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [232.0, 60.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "strain": "giant",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rat",
+            "sibling_order": 13,
+            "tags": "monster,target"
+          },
+          "id": "#e2021d5b",
+          "key": "#c0110e6f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/goblin.atlas#goblin"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [56.0, 124.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "strain": "young",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goblin",
+            "sibling_order": 14,
+            "tags": "monster,target"
+          },
+          "id": "#378fa0de",
+          "key": "Goblin"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/goblin.atlas#goblin"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [104.0, 124.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "strain": "common",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goblin",
+            "sibling_order": 15,
+            "tags": "monster,target"
+          },
+          "id": "#507ace5a",
+          "key": "#e218dcc4"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/goblin.atlas#goblin"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [136.0, 124.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "strain": "cave",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goblin",
+            "sibling_order": 16,
+            "tags": "monster,target"
+          },
+          "id": "#dc2bfe20",
+          "key": "#e211577f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/goblin.atlas#goblin"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [184.0, 124.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "strain": "fire",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goblin",
+            "sibling_order": 17,
+            "tags": "monster,target"
+          },
+          "id": "#2f3f29cc",
+          "key": "#8613cec2"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/goblin.atlas#goblin"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [232.0, 124.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "strain": "giant",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Goblin",
+            "sibling_order": 18,
+            "tags": "monster,target"
+          },
+          "id": "#36fb14ae",
+          "key": "#e60c171d"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 12.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#crown",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Crown"
+              },
+              "id": "#142564e0",
+              "key": "#2db4777d",
+              "node": "#7af21d07"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The King: an orc three times as large, with a crown."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [280.0, 156.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n",
+                "prefab": "prefabs/king.prefab",
+                "synced_nodes": "#7af21d07",
+                "synced_revision": "9f9aa64f20356410"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "king",
+                                  "strain": "king",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "King",
+            "sibling_order": 19,
+            "tags": "monster,target"
+          },
+          "id": "#b14142d5",
+          "key": "King"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [56.0, 188.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "strain": "young",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Orc",
+            "sibling_order": 20,
+            "tags": "monster,target"
+          },
+          "id": "#b385808a",
+          "key": "Orc"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [104.0, 188.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "strain": "common",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Orc",
+            "sibling_order": 21,
+            "tags": "monster,target"
+          },
+          "id": "#46f8a6e9",
+          "key": "#b013053f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [136.0, 188.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "strain": "cave",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Orc",
+            "sibling_order": 22,
+            "tags": "monster,target"
+          },
+          "id": "#9827ce4b",
+          "key": "#b01a8a84"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [184.0, 188.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "strain": "fire",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Orc",
+            "sibling_order": 23,
+            "tags": "monster,target"
+          },
+          "id": "#d4cf692e",
+          "key": "#cc17ae81"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/orc.atlas#orc"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [232.0, 188.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "strain": "giant",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Orc",
+            "sibling_order": 24,
+            "tags": "monster,target"
+          },
+          "id": "#8d2718d8",
+          "key": "#cc0bac0e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/shaman.atlas#shaman"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [56.0, 252.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "strain": "young",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shaman",
+            "sibling_order": 25,
+            "tags": "monster,target"
+          },
+          "id": "#722c0dfa",
+          "key": "Shaman"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/shaman.atlas#shaman"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [104.0, 252.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "strain": "common",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shaman",
+            "sibling_order": 26,
+            "tags": "monster,target"
+          },
+          "id": "#2579232c",
+          "key": "#b8645c01"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/shaman.atlas#shaman"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [136.0, 252.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "strain": "cave",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shaman",
+            "sibling_order": 27,
+            "tags": "monster,target"
+          },
+          "id": "#d8c2cc06",
+          "key": "#c0622a02"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/shaman.atlas#shaman"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [184.0, 252.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "strain": "fire",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shaman",
+            "sibling_order": 28,
+            "tags": "monster,target"
+          },
+          "id": "#64c31e2b",
+          "key": "#9c5fb2bf"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 10.0,
+                "image": "textures/shaman.atlas#shaman"
+              }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [232.0, 252.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
+                "prefab": "prefabs/monster.prefab",
+                "synced_revision": "cc7b93fa22779a81"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
+                "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "radius": 5.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "strain": "giant",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SightTargetComponent",
+              "fields": {
+                "hide_when_unseen": true,
+                "visible_threshold": 0.6
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shaman",
+            "sibling_order": 29,
+            "tags": "monster,target"
+          },
+          "id": "#a08950ae",
+          "key": "#b45cd070"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [352.0, 48.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "burrow",
+                                  "strain": "common"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#burrow",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Burrow",
+            "sibling_order": 30,
+            "tags": "building,target"
+          },
+          "id": "#b2ede81e",
+          "key": "Burrow"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [448.0, 48.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "hut",
+                                  "strain": "cave"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#hut",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hut",
+            "sibling_order": 31,
+            "tags": "building,target"
+          },
+          "id": "#95a72171",
+          "key": "Hut"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [352.0, 224.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "barracks",
+                                  "strain": "fire"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#barracks",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Barracks",
+            "sibling_order": 32,
+            "tags": "building,target"
+          },
+          "id": "#67f75a70",
+          "key": "Barracks"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [448.0, 224.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shrine",
+                                  "strain": "giant"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#shrine",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Shrine",
+            "sibling_order": 33,
+            "tags": "building,target"
+          },
+          "id": "#5c9447ef",
+          "key": "Shrine"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "after_post_processing": true,
+        "name": "UI",
+        "order": 1,
+        "screen_space": true
+      },
+      "key": "UI",
+      "objects": [
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.894, 0.231, 0.267, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [158.0, 22.0],
+                    "offset_min": [8.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player1"
+              },
+              "id": "#ff8c660d",
+              "key": "#a35193a8",
+              "node": "#703bd218"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.0, 0.6, 0.859, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [314.0, 22.0],
+                    "offset_min": [164.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player2",
+                "sibling_order": 1
+              },
+              "id": "#81bda562",
+              "key": "#86c141a4",
+              "node": "#d2589aea"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.996, 0.906, 0.38, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [470.0, 22.0],
+                    "offset_min": [320.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player3",
+                "sibling_order": 2
+              },
+              "id": "#b2af0d03",
+              "key": "#0d552f24",
+              "node": "#049af841"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.388, 0.78, 0.302, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [626.0, 22.0],
+                    "offset_min": [476.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player4",
+                "sibling_order": 3
+              },
+              "id": "#19a77c52",
+              "key": "#173d7908",
+              "node": "#a3dbbcbf"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.996, 0.906, 0.38, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "text": "0",
+                    "width": 30.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [1.0, 0.0],
+                    "anchor_min": [1.0, 0.0],
+                    "offset_max": [-8.0, 44.0],
+                    "offset_min": [-38.0, 28.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Keys",
+                "sibling_order": 4
+              },
+              "id": "#3a0d12a5",
+              "key": "#72472bc9",
+              "node": "#22bb1c2a"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "image": "textures/ui.atlas#icon-key"
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [1.0, 0.0],
+                    "anchor_min": [1.0, 0.0],
+                    "offset_max": [-42.0, 46.0],
+                    "offset_min": [-62.0, 26.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "KeyIcon",
+                "sibling_order": 5
+              },
+              "id": "#63378c64",
+              "key": "#669ccd80",
+              "node": "#632e14ee"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "align": "Center",
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 32.0,
+                    "height": 32.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 400.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "offset_max": [200.0, -28.0],
+                    "offset_min": [-200.0, -60.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Message",
+                "sibling_order": 6
+              },
+              "id": "#7fc7b483",
+              "key": "#3d39de68",
+              "node": "#90394f44"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "What is drawn over a level: for now the health of each player."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/level_ui.prefab",
+                "synced_nodes": "#049af841 #22bb1c2a #632e14ee #703bd218 #90394f44 #a3dbbcbf #d2589aea",
+                "synced_revision": "f29c9ef17f1c1103"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Hud",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/hud.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "UiCanvasComponent",
+              "fields": {
+                "reference_resolution": [640.0, 360.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "LevelUi"
+          },
+          "id": "#06206078",
+          "key": "LevelUi"
+        }
+      ]
+    }
+  ]
+}

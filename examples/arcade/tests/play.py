@@ -459,8 +459,8 @@ def below(game):
     push(game, 1, 1, 0, 500)
     health = game.health(1)
     time.sleep(0.5)
-    first = game.call('get_object', object=game.find('Hero1'))['fields']
-    check(first['tags'] == 'below', 'the first is down the stairs')
+    first = game.call('get_object', object=game.find('Hero1'))
+    check(first['fields']['tags'] == 'below' and not first['visible'], 'the first is down the stairs, out of sight')
     check(not game.field('Message', 'TextComponent', 'text'), 'and waits there for the other')
     game.look('below_2_waiting', 0, 0, 40, 22)
     game.walk(3, (31.5, 18))
@@ -475,14 +475,77 @@ def below(game):
     check(there == [health, 50, last], 'all are there, the fallen one with 50 health %s' % there)
 
 
-SCENES = {'party': 'party', 'below': 'party', 'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
+def strains(game):
+    joins(game, 1, pad(1, 'button_south'))
+
+    def looks(name):
+        """Size, color, turned hue, and whether it glows, from the smallest to the largest."""
+        found = []
+        for o in game.living(name):
+            sprite = o['components']['SpriteComponent']
+            found.append((o['components']['PoseComponent']['scale'][0], [round(c, 2) for c in sprite['color'][:3]],
+                          round(sprite['shader_params']['hue'][0], 2),
+                          any(c['name'] == 'Ember' for c in o['children'])))
+        return sorted(found)
+
+    goblins = looks('Goblin')
+    check([g[0] for g in goblins] == [0.75, 1, 1.25, 1.25, 2], 'five strains of goblins, by size')
+    check(len({g[2] for g in goblins}) == 4, 'and by color')
+    check([g[3] for g in goblins].count(True) == 1, 'one of them glows')
+    check(len({tuple(r[1]) for r in looks('Rat')}) == 5, 'the gray rats are tinted')
+    king = game.living('King')[0]
+    check(king['components']['PoseComponent']['scale'][0] == 3 and king['children'], 'the King is three times as large')
+
+    before = {o['id']: o['components']['PoseComponent']['position'] for o in game.living('Shaman')}
+    time.sleep(2)
+    after = {o['id']: o['components']['PoseComponent']['position'] for o in game.living('Shaman')}
+    check(before == after, 'who sleeps deeply does not wake by looking at him')
+
+
+def horde(game):
+    joins(game, 1, pad(1, 'button_south'))
+    joins(game, 2, pad(2, 'button_south'))
+    game.call('get_performance_stats')          # it counts from now on
+    start = game.place(1)
+
+    def count():
+        return len(game.call('find_objects', component='SightTargetComponent', limit=300)['objects'])
+    most, end = 0, time.time() + 60
+    while most < 80 and time.time() < end:
+        most = max(most, count())
+        time.sleep(0.2)
+    for _ in range(25):
+        most = max(most, count())
+        time.sleep(0.2)
+    check(most == 80, 'four buildings fill the level up to 80 monsters, and no more (%d)' % most)
+    check(math.dist(game.place(1), start) < 0.5, 'who stands is not pushed away by a crowd')
+    here = [o['components']['PoseComponent']['position'] for o in game.living('Orc')][0]
+    check(math.dist((here[0] / 16, here[1] / 16), start) < 5, 'a giant finds his way from his room')
+    game.until(lambda: game.all('Spell'), 'a shaman to shoot', 15)
+    away = [o['components']['PoseComponent']['position'] for o in game.living('shaman')]
+    away = min(min(math.dist((p[0] / 16, p[1] / 16), game.place(n)) for n in (1, 2)) for p in away)
+    check(away > 3, 'shamans shoot from afar (%.1f cells)' % away)
+    game.look('horde', 0, 0, 60, 42)
+    stats = game.call('get_performance_stats')
+    print('    ' + json.dumps(stats)[:int(os.environ.get('ARCADE_STATS', 0))])
+    for _ in range(8):
+        game.send(pad(1, 'left_stick_x', value=-1, hold=True), pad(2, 'left_stick_x', value=-1, hold=True),
+                  {'type': 'wait', 'ms': 700}, keep=True)
+    places = [game.place(n) for n in (1, 2)]
+    check(places[0][0] < start[0] - 2, 'a hero can push his way out of the crowd (%.1f, %.1f)' % places[0])
+    check(all(1 <= x <= 59 and 1 <= y <= 41 for x, y in places), 'and walls still stop him')
+
+
+SCENES = {'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party', 'join': 'heroes',
+          'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
 def main():
     app, project, what = sys.argv[1:4]
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
-        {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below}[what](game)
+        {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
+         'strains': strains, 'horde': horde}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

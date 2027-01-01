@@ -8,7 +8,10 @@ class Level(Behaviour):
     next: str = Param('scenes/party.scene', 'Next Level', hint='The scene its stairs lead to')
     pause: float = Param(2.0, hint='Seconds between its end and the next level')
 
+    unhurt: bool = Param(False, 'Nobody Is Hurt', hint='On: heroes lose no health, to try a level')
+
     def on_create(self):
+        run.unhurt = self.unhurt
         self.keys = 0
         self.unlocked = []          # the doors that took one
         self.below = 0              # so many heroes took the stairs

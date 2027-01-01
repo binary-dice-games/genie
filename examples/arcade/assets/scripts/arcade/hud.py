@@ -17,7 +17,8 @@ class Hud(Behaviour):
 
     def on_health(self, event):
         hero = event['params']
-        self.write('Player' + str(hero['player']), str(hero['player']) + ' ' + hero['kind'].upper() + ' ' + str(hero['health']))
+        player = str(hero['player'])
+        self.write('Player' + player, player + ' ' + hero['kind'].upper() + ' ' + str(hero['health']))
 
     def write(self, name, text):
         self.object.find_child(name).text.text = text

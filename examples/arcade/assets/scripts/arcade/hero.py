@@ -101,18 +101,19 @@ class Hero(Behaviour):
         prefab = 'prefabs/fireball.prefab' if weapon == 'fireball' else 'prefabs/shot.prefab'
         shot = genie.scene.instantiate(prefab, name='Shot' + str(self.player), layer='World')
         shot.pose.set_position(here.x + x * 6, here.y + y * 6, here.z)
-        genie.send(shot, 'fly', x, y, weapon, self.numbers['strength'])
+        genie.send(shot, 'fly', x, y, weapon, self.numbers['strength'], self.player)
         self.flying.append(shot)
         self.wait = self.pause
         self.show('attack', loop=False)
 
     # ── Health ───────────────────────────────────────────────────────────────
 
-    def hit(self, strength):
+    def hit(self, strength, player):
         """Something hits it, with a strength its armor makes smaller."""
         if self.health <= 0 or self.safe > 0 or self.below:
             return
-        self.health = max(0, self.health - max(1, strength - self.numbers['armor']))
+        if not run.unhurt:
+            self.health = max(0, self.health - max(1, strength - self.numbers['armor']))
         self.safe = self.safe_time
         self.tell()
         if self.health == 0:

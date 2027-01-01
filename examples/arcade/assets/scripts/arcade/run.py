@@ -3,6 +3,7 @@
 FIRST = 'scenes/party.scene'        # where a new run begins
 BACK = 50                           # health of a fallen hero in the next level
 
+unhurt = False                      # set by a level that is only for trying
 players = {}                        # number: {'kind': ..., 'health': ...}
 
 

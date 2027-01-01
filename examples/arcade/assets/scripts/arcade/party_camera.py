@@ -1,4 +1,5 @@
 """The camera: on the middle of all heroes, never outside the level. Nobody walks out of its picture."""
+import math
 import genie
 from genie import Behaviour, Param, vec2
 
@@ -25,13 +26,24 @@ class PartyCamera(Behaviour):
     level: vec2 = Param(vec2(44.0, 23.0), hint='Size of the level in cells')
     view: vec2 = Param(vec2(426.7, 240.0), hint='What a 16:9 picture shows, in units')
 
+    def on_create(self):
+        self.at = None              # its place without the shaking
+        self.shaking = 0.0          # seconds
+        self.subscribe('shake', self.on_shake)
+
+    def on_shake(self, event):
+        here, far = self.object.pose.position, self.view
+        if abs(event['params']['x'] - here.x) < far.x / 2 and abs(event['params']['y'] - here.y) < far.y / 2:
+            self.shaking = 0.2
+
     def middle(self):
         """Where the camera belongs, or None while nobody plays."""
         heroes = genie.scene.find_by_tag('hero')
         if not heroes:
             return None
         xs = [hero.pose.position.x for hero in heroes]
-        ys = [hero.pose.position.y - hero.pose.position.z for hero in heroes]   # a raised floor is higher in the picture
+        # A raised floor is higher in the picture.
+        ys = [hero.pose.position.y - hero.pose.position.z for hero in heroes]
         wide, high = genie.camera.view_size or (self.view.x, self.view.y)
         return (self.inside((min(xs) + max(xs)) / 2, wide, self.level.x * CELL),
                 self.inside((min(ys) + max(ys)) / 2, high, self.level.y * CELL))
@@ -44,6 +56,9 @@ class PartyCamera(Behaviour):
     def on_late_tick(self, dt):
         to = self.middle()
         if to:
-            p = self.object.pose.position
+            p = self.at or self.object.pose.position
             part = min(1.0, self.speed * dt)
-            self.object.pose.position = vec2(p.x + (to[0] - p.x) * part, p.y + (to[1] - p.y) * part)
+            self.at = vec2(p.x + (to[0] - p.x) * part, p.y + (to[1] - p.y) * part)
+            self.shaking = max(0.0, self.shaking - dt)
+            shake = math.sin(self.shaking * 60) * self.shaking * 5      # one unit at most
+            self.object.pose.position = vec2(self.at.x, self.at.y + shake)
