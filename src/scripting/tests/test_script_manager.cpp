@@ -2133,6 +2133,58 @@ class Maker(Behaviour):
   EXPECT_TRUE(named("first ticked")) << "on_tick follows in the next frame";
 }
 
+// It has a body in the frame that made it, before its scripts start.
+TEST_F(ScriptManagerTest, AnObjectThatAppearsUnderABodyIsToldAfterItsStart) {
+  write("prefabs/pickup.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Pickup"},
+      "components": [{"class": "TriggerComponent", "fields": {"width": 10.0, "height": 10.0}},
+          {"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/pickup.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/pickup.py", R"(
+import genie
+from genie import Behaviour
+class Pickup(Behaviour):
+    def on_create(self):
+        self.did = ''
+    def on_start(self):
+        self.did += 'start '
+    def become(self):
+        self.did += 'become '
+    def on_enter(self, other):
+        self.did += 'enter ' + other.name + ' '
+        self.object.name = self.did
+    def on_tick(self, dt):
+        self.did += 'tick '
+)");
+  write("scripts/maker.py", R"(
+import genie
+from genie import Behaviour
+class Maker(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+        self.entered = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks == 2:
+            genie.send(genie.scene.instantiate('prefabs/pickup.prefab'), 'become')
+    def on_enter(self, other):
+        self.entered += 1
+)");
+  assets_->load("scripts/pickup.py", "ScriptAsset"_key); // as the start of a scene loads it
+  auto hero = add_object("Hero", 0, 0, {"scripts/maker.py"});
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*rb)["body_type"_key] = "Kinematic"_key;
+  hero->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  frames(5, /*with_physics=*/true);
+  ASSERT_EQ(slot_state(*hero), "ok") << slot_error(*hero);
+  EXPECT_EQ(var<int32_t>(*hero, "entered"), 1);
+  std::string told;
+  (*layer_->findField<dynamic_ptr>("objects"_key))->forEach([&](bdg::bison::key_t, const bdg::bison::field& f) {
+    if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "") != "Hero")
+      told = f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "");
+  });
+  EXPECT_EQ(told, "start become enter Hero ") << "once, in this order, before the first on_tick";
+}
+
 // An event of the input comes before the scripts' tick, e.g. player_joined.
 TEST_F(ScriptManagerTest, AnObjectMadeByAnEventGetsItsMessagesBeforeItsFirstTick) {
   write("prefabs/hero.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Hero"},

@@ -664,6 +664,12 @@ makes before the tick (`player_joined`, a collision) gets its messages in that
 tick, before its first `on_tick`. What an `on_start` makes starts too, at most
 four levels deep: a script that makes itself again must not hang the frame.
 
+An object made before the physics step has a body in that step, but no started
+scripts yet. Engine events to it (section 8.6) are kept, in their order, and
+delivered after its `on_start` and its messages. Without this, a pickup that
+appears under a hero would never learn of it: a trigger tells an overlap once.
+The same holds while an object's script asset is still loading.
+
 When a slot is disabled: `on_disable()`. When it is re-enabled:
 `on_enable()`. When the object, slot or scene goes away: `on_disable()`
 (if enabled), then `on_destroy()`. The manager then stops the instance's

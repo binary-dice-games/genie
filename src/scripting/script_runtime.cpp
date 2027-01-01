@@ -376,6 +376,12 @@ struct script_runtime::impl
     int32_t sender = 0; ///< remote call: the calling peer
   };
 
+  /// An engine event for an object whose scripts have not started yet.
+  struct early_event {
+    const event_route* route;
+    event what;
+  };
+
   /// One NetVar of an object (spec/39_networking section 12.3).
   struct netvar_desc {
     std::string kind;
@@ -404,8 +410,8 @@ struct script_runtime::impl
   std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
       by_object;
   /// Objects whose scripts are still to be created: made by a script since
-  /// the last reconcile, or a script asset is loading. Messages to them wait
-  /// for on_start() instead of getting lost.
+  /// the last reconcile, or a script asset is loading. Messages and engine
+  /// events to them wait for on_start() instead of getting lost.
   std::unordered_set<std::uint32_t> awaiting_scripts;
   bool spawned = false; ///< a script made objects whose scripts have not started
   std::unordered_map<std::uint32_t, object_entry> objects;
@@ -425,6 +431,7 @@ struct script_runtime::impl
   std::int64_t next_handle = 1;
 
   std::vector<pending_message> messages;
+  std::vector<early_event> early_events; ///< In the order they came.
   std::set<std::uint32_t> pending_destroy;
   /// Objects a save restore attached: on_restore after their on_start
   /// (spec/43_persistence section 6.3).
@@ -2018,6 +2025,7 @@ struct script_runtime::impl
       destroy_instance(*inst, call_callbacks, nullptr);
     by_object.clear();
     awaiting_scripts.clear();
+    early_events.clear();
     for (auto& [path, mod] : modules)
       for (auto& [name, cls] : mod->classes)
         cls->stuck = 0; // a new play session tries again
@@ -2179,6 +2187,24 @@ struct script_runtime::impl
       start_spawned();
     }
     messages.insert(messages.begin(), std::make_move_iterator(later.begin()), std::make_move_iterator(later.end()));
+    deliver_early_events();
+  }
+
+  /// @brief What happened to objects before their scripts started, such as the
+  ///        touch of a body that stood where they appeared. Comes after the
+  ///        messages: whoever made an object sent them before it was simulated.
+  void deliver_early_events() {
+    auto held = std::move(early_events);
+    early_events.clear();
+    for (const early_event& e : held)
+      on_engine_event(*e.route, e.what); // keeps it again while a script asset loads
+  }
+
+  /// @brief Whether events to object @p id wait for its scripts, or for its
+  ///        earlier events.
+  bool holds_events(std::uint32_t id) const {
+    return awaiting_scripts.count(id) ||
+        std::any_of(early_events.begin(), early_events.end(), [&](const early_event& e) { return e.what.source_id.id == id; });
   }
 
   bool call_has_method(instance_rec& inst, const std::string& name) {
@@ -2283,6 +2309,11 @@ struct script_runtime::impl
     std::lock_guard lock(mutex);
     if (!vm)
       return;
+    if (holds_events(e.source_id.id)) {
+      if (early_events.size() < 4096)
+        early_events.push_back({&route, e});
+      return;
+    }
     auto it = by_object.find(e.source_id.id);
     if (it == by_object.end())
       return;
