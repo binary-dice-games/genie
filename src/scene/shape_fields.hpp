@@ -40,6 +40,7 @@ struct shape_field_options {
   int32_t order = 0;
   std::string category = "Shape";
   std::string description; ///< Of "shape".
+  std::uint32_t color = 0xFFFFFF; ///< Of the gizmo, 0xRRGGBB.
 };
 
 /// @brief Class attribute of every component with shape fields: how the
@@ -96,6 +97,9 @@ class shaped_component : public component {
   /// @brief What `shape_transform()` leaves out: the height above the floor,
   ///        or the depth row of an upright shape.
   virtual float shape_across() const;
+  /// @brief Whether the shape is a way the object moves along: its open
+  ///        outline starts at the object, where the gizmo has no handle.
+  virtual bool shape_starts_at_object() const { return false; }
   /// @brief Whether the shape stands upright (`plane_upright()`).
   bool shape_upright() const;
 

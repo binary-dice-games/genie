@@ -32,6 +32,7 @@ namespace bdg::genie {
 
 class context;
 class component;
+class shaped_component;
 class object;
 class animated_sprite_component;
 class tilemap_component;
@@ -163,6 +164,15 @@ class inspector_window : public wish::form {
   ///        animations (spec/37_animation_system).
   void build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
       bison::key_t component_class, component& comp, bison::dynamic_ptr& section_children, int32_t& idx);
+
+  /// @brief The shape group of a component with shape fields
+  ///        (spec/74_shapes/DESIGN.md section 5.2): hides the rows its kind
+  ///        does not read, shows points as their count with a reset button,
+  ///        and adds "Copy Shape" and "Paste Shape" to the header's menu.
+  void build_shape_rows(context& gs, const std::string& base_path, bison::key_t component_class,
+      const shaped_component& comp, bison::dynamic_ptr& menu_items);
+  /// @brief Runs a button of `build_shape_rows()`.
+  void on_shape_button(context& gs, bison::key_t widget_id);
 
   /// @brief A "caption | dropdown" row laid out like the property rows.
   ///        @return The Combo widget.
@@ -621,6 +631,9 @@ class inspector_window : public wish::form {
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
+  enum class shape_action { copy, paste, reset_points };
+  /// Shape buttons and menu items: (component class, what it does).
+  std::unordered_map<bison::key_t, std::pair<bison::key_t, shape_action>, bison::key_t, bison::key_t> shape_buttons_;
   /// Package rows: unlink button id -> package name.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> package_unlink_buttons_;
   /// Package drop slot id -> linked entry index (-1: "Add Package").

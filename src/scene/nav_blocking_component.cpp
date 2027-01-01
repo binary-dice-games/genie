@@ -16,7 +16,8 @@ void register_nav_blocking_component() {
       {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
           .area = true,
           .category = "Obstacle",
-          .description = "The cells whose centre is inside are blocked."});
+          .description = "The cells whose centre is inside are blocked.",
+          .color = 0xF06464});
   proto->addField(
       "blocking"_rkey,
       field{

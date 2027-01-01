@@ -327,8 +327,12 @@ const std::vector<std::vector<vec2>>& shape2d::convex_pieces() const {
 shape_params converted_shape(const shape_params& from, shape_kind to) {
   shape_params out = from;
   out.kind = to;
-  if (to == from.kind || to == shape_kind::none || from.kind == shape_kind::none || from.kind == shape_kind::point)
+  if (to == from.kind || to == shape_kind::none || from.kind == shape_kind::none)
     return out;
+  if (from.kind == shape_kind::point) { // no size to keep: one that can be seen
+    constexpr float kSize = 64.0f;
+    return converted_shape({.kind = shape_kind::box, .offset = from.offset, .width = kSize, .height = kSize}, to);
+  }
   const auto from_points = [](shape_kind k) {
     return k == shape_kind::line || k == shape_kind::polygon || k == shape_kind::spline;
   };

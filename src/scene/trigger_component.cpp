@@ -16,7 +16,8 @@ void register_trigger_component() {
       {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
           .area = true,
           .category = "Trigger",
-          .description = "The sensor's area."});
+          .description = "The sensor's area.",
+          .color = 0x3CE6E6});
   proto->addField(
       "collision_layer"_rkey,
       field{

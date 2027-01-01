@@ -79,7 +79,6 @@ constexpr float kScaleSnapStep = 0.1f;
 constexpr ImU32 kGizmoAxisZColor = IM_COL32(70, 130, 250, 255);
 constexpr ImU32 kGizmoFreeColor = IM_COL32(235, 215, 70, 255);
 constexpr ImU32 kGizmoRotateColor = IM_COL32(90, 170, 240, 255);
-constexpr ImU32 kGizmoActiveColor = IM_COL32(255, 255, 255, 255);
 
 gizmo_drag_state& gizmo_state_for(const wish::ui_element& node) {
   auto state = std::dynamic_pointer_cast<gizmo_drag_state>(node.getUserdata());

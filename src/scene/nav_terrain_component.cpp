@@ -16,7 +16,8 @@ void register_nav_terrain_component() {
       {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
           .area = true,
           .category = "Terrain",
-          .description = "The cells whose centre is inside have the cost."});
+          .description = "The cells whose centre is inside have the cost.",
+          .color = 0xE6B428});
   proto->addField(
       "cost_multiplier"_rkey,
       field{

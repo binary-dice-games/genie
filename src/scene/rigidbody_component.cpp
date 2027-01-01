@@ -64,7 +64,8 @@ void register_rigidbody_component() {
           .category = "Body",
           .description = "\"Sprite\" uses the collider drawn on the shown atlas image (Inspector, atlas image "
                          "selected), placed on the SpriteComponent quad; Box with Width/Height when the image has "
-                         "none."});
+                         "none.",
+          .color = 0x50E66E});
   proto->addField(
       "density"_rkey,
       field{
@@ -240,6 +241,8 @@ void register_rigidbody_component() {
           attr<Description>("Request a one-shot linear impulse, applied on the next physics tick. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Rigidbody Component"));
+  // No icon: bodies are mostly sprites. Hiding "Colliders" hides their gizmo.
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Colliders", "", false));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("rigidbody"), 40));
   (*proto)[dynamic::CLASS].addAttribute(

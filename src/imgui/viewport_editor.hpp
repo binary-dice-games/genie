@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/imgui/shape_gizmo.hpp"
 #include "src/imgui/viewport_common.hpp"
 #include "src/animation/property_animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
@@ -105,6 +106,9 @@ inline constexpr ImU32 kGizmoAxisXColor = IM_COL32(220, 60, 60, 255);
 
 inline constexpr ImU32 kGizmoAxisYColor = IM_COL32(70, 200, 90, 255);
 
+/// @brief A handle that is being dragged.
+inline constexpr ImU32 kGizmoActiveColor = IM_COL32(255, 255, 255, 255);
+
 /// @brief Which drag (a specific gizmo handle, or a camera pan/zoom) is in
 ///        progress, if any.
 enum class gizmo_handle {
@@ -125,6 +129,7 @@ enum class gizmo_handle {
   rect_edit, ///< Rect tool: a UI element's edge, corner or body.
   light_edit, ///< Light gizmo: a radius, angle, aim or elevation handle.
   cull_volume_edit, ///< Cull volume gizmo: a face of the box.
+  shape_edit, ///< Shape gizmo: a handle of a component's shape.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -229,6 +234,12 @@ class gizmo_drag_state : public bison::userdata {
   cull_box box_start{};
   vec3 box_start_size{};
   vec3 box_start_offset{};
+  // Shape gizmo drag: the component, the handle and the shape when it began,
+  // and from the pointer to the handle on screen.
+  key_t shape_class{};
+  shape_handle shape_grab{};
+  shape_params shape_start{};
+  vec2 shape_mouse_offset{};
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -433,6 +444,32 @@ bool try_begin_cull_volume_drag(gizmo_drag_state& state, context& gs, const view
 void update_cull_volume_drag(gizmo_drag_state& state, context& gs);
 /// @brief Ends the drag: `"size"` and `"offset"` become one undo step.
 void commit_cull_volume_drag(gizmo_drag_state& state, context& gs);
+
+/// @brief Draws the shapes of the selected object's components: all of their
+///        outlines, and handles on the active one
+///        (`editor_manager::active_shape()`).
+/// @param gizmo  Where the transform gizmo's pivot is on screen, if it shows:
+///        it covers the handle of a centre there.
+void draw_shape_gizmos(
+    ImDrawList* dl, context& gs, const gizmo_drag_state& state, const view_2d& base, std::optional<vec2> gizmo);
+
+/// @brief Starts dragging the handle under @p mouse, if any; with Alt on a
+///        point, removes it. Returns whether the click was used.
+bool try_begin_shape_drag(
+    gizmo_drag_state& state, context& gs, const view_2d& base, std::optional<vec2> gizmo, ImVec2 mouse);
+
+/// @brief Gives the handles to another shape of the selected object whose
+///        outline is under @p mouse. Returns whether there was one.
+bool try_activate_shape(context& gs, const view_2d& base, ImVec2 mouse);
+
+/// @brief Applies the drag to the component live (no undo yet); Escape puts
+///        the shape back and ends the drag.
+void update_shape_drag(gizmo_drag_state& state, context& gs, const view_2d& base);
+/// @brief Ends the drag as one undo step.
+void commit_shape_drag(gizmo_drag_state& state, context& gs);
+
+/// @brief The scene's cell size, for snapping.
+float grid_cell_of(object& obj);
 
 /// @brief The view the light gizmo of @p obj is drawn and dragged in: the
 ///        floor, or from the side the view plane. There a Point light's stands

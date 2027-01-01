@@ -17,6 +17,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/editor/shape_commands.hpp"
 #include "src/editor/sketch_commands.hpp"
 #include "src/editor/sketch_tool.hpp"
 #include "src/events/event.hpp"
@@ -35,6 +36,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/vision_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/sketch/sketch_geometry.hpp"
@@ -1658,6 +1660,188 @@ TEST_F(ViewGizmoTest, TheNearRadiusOfAViewerLiesOnTheGround) {
   expect_box(drawn(kRange), 60, 60, 140, 140);
   show(kIsometric, genie::transform_tool::none);
   expect_box(drawn(kRange), 60, 80, 140, 120);
+}
+
+// ── Shapes (spec/74_shapes/DESIGN.md section 5.1) ────────────────────────────
+
+class ShapeGizmoViewTest : public ViewGizmoTest {
+ protected:
+  static constexpr ImU32 kTriggerColor = IM_COL32(0x3C, 0xE6, 0xE6, 255);
+  static constexpr ImU32 kBodyColor = IM_COL32(0x50, 0xE6, 0x6E, 255);
+
+  genie::trigger_component& add_trigger(const genie::shape_params& shape) {
+    auto trigger = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+    object_a().set_component("TriggerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(trigger)});
+    genie::write_shape(*trigger, shape);
+    ctx_->editor_manager->enter_edit_mode(*ctx_);
+    return *trigger;
+  }
+  static const genie::shape_params& shape_of(const genie::shaped_component& c) { return c.shape().params(); }
+  void alt(bool down) { ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, down); }
+
+  static void expect_shape(const genie::shaped_component& c, genie::vec2 offset, float width, float height) {
+    EXPECT_NEAR(shape_of(c).offset.x, offset.x, 0.05f);
+    EXPECT_NEAR(shape_of(c).offset.y, offset.y, 0.05f);
+    EXPECT_NEAR(shape_of(c).width, width, 0.05f);
+    EXPECT_NEAR(shape_of(c).height, height, 0.05f);
+  }
+};
+
+/// A component as a project extension writes it: fields by one call, no
+/// editor code.
+class test_zone_component : public genie::shaped_component {
+ public:
+  explicit test_zone_component(dynamic&& base) : shaped_component(std::move(base)) {}
+};
+
+const genie::shape_params kTriggerBox{.kind = genie::shape_kind::box, .width = 120.0f, .height = 80.0f};
+
+TEST_F(ShapeGizmoViewTest, AnExtensionsComponentHasTheGizmoByRegistrationAlone) {
+  auto proto = dynamic_ptr{"TestZoneComponent"_rkey, {}};
+  genie::register_shape_fields(*proto,
+      {.kinds = {genie::shape_kind::circle}, .default_shape = "Circle", .radius = 40.0f, .color = 0x123456});
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<test_zone_component>("genie"_key, "TestZoneComponent"_key));
+  object_a().set_component("TestZoneComponent"_key, dynamic::create_instance("genie"_key, "TestZoneComponent"_key));
+  ctx_->editor_manager->enter_edit_mode(*ctx_);
+  show(kTop, genie::transform_tool::none);
+  expect_box(drawn(IM_COL32(0x12, 0x34, 0x56, 255)), 54, 54, 146, 146, 8.0f);
+  drag(140.0f, 100.0f, 155.0f, 100.0f);
+  const auto& zone = *static_cast<test_zone_component*>(object_a().find_component("TestZoneComponent"_key));
+  EXPECT_NEAR(shape_of(zone).radius, 55.0f, 0.1f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(shape_of(zone).radius, 40.0f);
+}
+
+TEST_F(ShapeGizmoViewTest, DraggingASideIsOneUndoStep) {
+  auto& trigger = add_trigger(kTriggerBox);
+  show(kTop, genie::transform_tool::none);
+  expect_box(drawn(kTriggerColor), 34, 54, 166, 146, 3.0f);
+  drag(160.0f, 100.0f, 180.0f, 90.0f);
+  expect_shape(trigger, {10.0f, 0.0f}, 140.0f, 80.0f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  expect_shape(trigger, {}, 120.0f, 80.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  // A click changes nothing, also where it would snap.
+  ctx_->editor_manager->set_snap_to_grid(true);
+  drag(162.0f, 101.0f, 162.0f, 101.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  // Half cells of 20, in the scene's plane: the side goes to x = 70.
+  drag(160.0f, 100.0f, 173.0f, 100.0f);
+  expect_shape(trigger, {5.0f, 0.0f}, 130.0f, 80.0f);
+}
+
+TEST_F(ShapeGizmoViewTest, AltKeepsTheCentreAndEscapeTheShape) {
+  auto& trigger = add_trigger(kTriggerBox);
+  show(kTop, genie::transform_tool::none);
+  alt(true);
+  drag(160.0f, 140.0f, 170.0f, 145.0f);
+  alt(false);
+  expect_shape(trigger, {}, 140.0f, 90.0f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+
+  frame(local_to_screen(160.0f, 100.0f));
+  frame(local_to_screen(160.0f, 100.0f), true);
+  frame(local_to_screen(190.0f, 100.0f), true);
+  expect_shape(trigger, {15.0f, 0.0f}, 150.0f, 80.0f);
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+  frame(local_to_screen(190.0f, 100.0f), true);
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+  frame(local_to_screen(195.0f, 100.0f), true);
+  frame(local_to_screen(195.0f, 100.0f));
+  expect_shape(trigger, {}, 120.0f, 80.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(ShapeGizmoViewTest, AHandleFollowsThePointerOnATurnedMirroredObject) {
+  auto& trigger = add_trigger({.kind = genie::shape_kind::box, .width = 60.0f, .height = 20.0f});
+  pose()->set_rotation(static_cast<float>(M_PI) * 0.5f);
+  pose()->set_scale(-2.0f, 1.0f);
+  for (const int32_t view : {kTop, kIsometric}) {
+    SCOPED_TRACE(view);
+    genie::write_shape(trigger, {.kind = genie::shape_kind::box, .width = 60.0f, .height = 20.0f});
+    show(view, genie::transform_tool::none);
+    // The +x side is at (0, -60) on the ground.
+    const float x = view == kTop ? 100.0f : 100.0f + 60.0f * 0.7071f;
+    const float y = view == kTop ? 40.0f : 100.0f - 30.0f * 0.7071f;
+    const float dx = view == kTop ? 0.0f : 14.142f, dy = view == kTop ? -20.0f : -7.071f; // 20 units of ground
+    drag(x, y, x + dx, y + dy);
+    EXPECT_NEAR(shape_of(trigger).width, 70.0f, 0.5f);
+    EXPECT_NEAR(shape_of(trigger).offset.x, 5.0f, 0.3f);
+    EXPECT_NEAR(shape_of(trigger).height, 20.0f, 0.01f);
+  }
+}
+
+TEST_F(ShapeGizmoViewTest, AShapeStandsInAVerticalScene) {
+  (*ctx_->scene_manager->find("GizmoScene"_key))["physics_plane"_key] = "Vertical"_key;
+  auto& trigger = add_trigger(kTriggerBox);
+  show(kSideNorth, genie::transform_tool::none);
+  expect_box(drawn(kTriggerColor), 34, 54, 166, 146, 3.0f);
+  drag(100.0f, 60.0f, 100.0f, 50.0f);
+  expect_shape(trigger, {0.0f, -5.0f}, 120.0f, 90.0f);
+}
+
+TEST_F(ShapeGizmoViewTest, PointsAreAddedAndRemoved) {
+  auto& trigger = add_trigger({.kind = genie::shape_kind::polygon,
+      .points = {{-60.0f, -40.0f}, {60.0f, -40.0f}, {60.0f, 40.0f}, {-60.0f, 40.0f}}});
+  show(kTop, genie::transform_tool::none);
+  drag(100.0f, 60.0f, 100.0f, 80.0f); // the middle of the upper side
+  ASSERT_EQ(shape_of(trigger).points.size(), 5u);
+  EXPECT_NEAR(shape_of(trigger).points[1].y, -20.0f, 0.05f);
+  EXPECT_EQ(ctx_->editor_manager->undo_description(), "Add shape point");
+  alt(true);
+  drag(160.0f, 140.0f, 160.0f, 140.0f);
+  alt(false);
+  ASSERT_EQ(shape_of(trigger).points.size(), 4u);
+  EXPECT_NEAR(shape_of(trigger).points[3].x, -60.0f, 0.05f);
+  // Crossed, it is drawn red.
+  EXPECT_FALSE(drawn(IM_COL32(255, 60, 60, 255)));
+  genie::write_shape(trigger, {.kind = genie::shape_kind::polygon,
+                                  .points = {{-60.0f, -40.0f}, {60.0f, 40.0f}, {60.0f, -40.0f}, {-60.0f, 40.0f}}});
+  EXPECT_TRUE(drawn(IM_COL32(255, 60, 60, 255)));
+}
+
+TEST_F(ShapeGizmoViewTest, OneOfSeveralShapesHasTheHandles) {
+  auto& trigger = add_trigger(kTriggerBox);
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  object_a().set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  genie::write_shape(*body, {.kind = genie::shape_kind::box, .width = 60.0f, .height = 60.0f});
+  ctx_->editor_manager->set_active_shape("TriggerComponent"_key);
+  show(kTop, genie::transform_tool::none);
+  drag(130.0f, 100.0f, 130.0f, 100.0f); // the body's outline, not in a handle's place
+  EXPECT_EQ(ctx_->editor_manager->active_shape(), "RigidbodyComponent"_key);
+  drag(130.0f, 100.0f, 140.0f, 100.0f);
+  EXPECT_NEAR(shape_of(*body).width, 70.0f, 0.05f);
+  expect_shape(trigger, {}, 120.0f, 80.0f);
+
+  // Hidden with its category: the other one is left.
+  ctx_->editor_manager->set_gizmo_category_visible("Colliders", false);
+  EXPECT_FALSE(drawn(kBodyColor));
+  drag(160.0f, 100.0f, 170.0f, 100.0f);
+  EXPECT_NEAR(shape_of(trigger).width, 130.0f, 0.05f);
+  // A body shaped by its sprite has nothing to drag.
+  ctx_->editor_manager->set_gizmo_category_visible("Colliders", true);
+  (*body)["shape"_key] = "Sprite"_key;
+  EXPECT_FALSE(drawn(kBodyColor));
+}
+
+TEST_F(ShapeGizmoViewTest, TheMoveGizmoWinsOverAHandleBelowIt) {
+  // The +x side lies on the tip of the move gizmo's x arm.
+  auto& trigger = add_trigger({.kind = genie::shape_kind::box, .width = 2.0f * kArmLen, .height = 80.0f});
+  show(kTop, genie::transform_tool::move);
+  drag(kPivotX + kArmLen, kPivotY, kPivotX + kArmLen + 20.0f, kPivotY);
+  EXPECT_NEAR(pose_position().x, 20.0f, 0.05f);
+  expect_shape(trigger, {}, 2.0f * kArmLen, 80.0f);
+}
+
+TEST_F(ShapeGizmoViewTest, NoneWhilePlayingOrOnALockedLayer) {
+  add_trigger(kTriggerBox);
+  show(kTop, genie::transform_tool::none);
+  EXPECT_TRUE(drawn(kTriggerColor));
+  ctx_->scene_manager->find("GizmoScene"_key)->for_each_layer_ordered([](bison::key_t, genie::layer& lyr) {
+    lyr["locked"_key] = true;
+  });
+  EXPECT_FALSE(drawn(kTriggerColor));
 }
 
 TEST_F(ViewGizmoTest, NavigationCellsShowEdgeOnFromTheSide) {

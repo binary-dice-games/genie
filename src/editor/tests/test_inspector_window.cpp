@@ -16,6 +16,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/editor/shape_commands.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
@@ -1848,6 +1849,114 @@ TEST_F(InspectorWindowTest, PivotSourceOfALoadedMeshCanBeChanged) {
   payload["text"_key] = std::string{"Mesh"};
   fire_on(combo, "changed"_key, std::move(payload));
   EXPECT_FALSE(static_cast<genie::sprite_component*>(mesh)->uses_image_pivot());
+}
+
+// ── Shapes (spec/74_shapes/DESIGN.md section 5.2) ────────────────────────────
+
+class InspectorShapeTest : public InspectorWindowTest {
+ protected:
+  genie::shaped_component& add(bison::key_t klass) {
+    if (!object_.object_id.id)
+      object_ = create_object("A");
+    ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(object_, klass));
+    ctx_->editor_manager->select(object_);
+    pump();
+    return *static_cast<genie::shaped_component*>(genie::resolve_object(*ctx_, object_)->find_component(klass));
+  }
+  /// The names of the shown rows of @p klass, in order.
+  std::vector<std::string> rows(bison::key_t klass) const {
+    std::vector<std::string> out;
+    dynamic_ptr fields{find_element("vbox.sections.c" + std::to_string(klass.id) + ".fields")};
+    const auto table = nth_child(fields, 0);
+    const size_t count = (*table->findField<dynamic_ptr>("children"_key))->size();
+    for (size_t i = 2; i < count; ++i) // after the two columns
+      if (const auto row = nth_child(table, i); row->get_as<bool>("visible"_key, true))
+        out.push_back(nth_child(row, 0)->get_as<std::string>("text"_key, ""));
+    return out;
+  }
+  bool shows(bison::key_t klass, const std::string& name) const {
+    const auto all = rows(klass);
+    return std::find(all.begin(), all.end(), name) != all.end();
+  }
+  void choose(bison::key_t klass, const std::string& kind) {
+    dynamic payload;
+    payload["value"_key] = int32_t{0};
+    payload["text"_key] = kind;
+    fire_on(find_component_field_widget(klass, "Shape"), "changed"_key, std::move(payload));
+    pump();
+  }
+  void menu(bison::key_t klass, const std::string& label) {
+    const std::string prefix = root_ + ".vbox.sections.c" + std::to_string(klass.id) + ".menu.";
+    for (auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(prefix, 0) == 0 && elem->get_as<std::string>("label"_key, "") == label) {
+        fire(path.substr(root_.size() + 1), "clicked"_key);
+        pump();
+        return;
+      }
+    ADD_FAILURE() << label;
+  }
+  genie::object_ref object_{};
+};
+
+TEST_F(InspectorShapeTest, OnlyTheRowsOfTheKindShow) {
+  const auto trigger = "TriggerComponent"_key;
+  add(trigger);
+  EXPECT_TRUE(shows(trigger, "Offset") && shows(trigger, "Width") && shows(trigger, "Height"));
+  EXPECT_FALSE(shows(trigger, "Radius") || shows(trigger, "Points"));
+  EXPECT_TRUE(shows(trigger, "Collision Layer"));
+  choose(trigger, "Circle");
+  EXPECT_TRUE(shows(trigger, "Offset") && shows(trigger, "Radius"));
+  EXPECT_FALSE(shows(trigger, "Width") || shows(trigger, "Height"));
+  choose(trigger, "Polygon");
+  EXPECT_TRUE(shows(trigger, "Points: 8")); // a circle's corners
+  EXPECT_FALSE(shows(trigger, "Points") || shows(trigger, "Offset") || shows(trigger, "Radius"));
+}
+
+TEST_F(InspectorShapeTest, AnotherKindKeepsTheSizeAndUndoBringsBackTheOld) {
+  const auto klass = "TriggerComponent"_key;
+  auto& trigger = add(klass);
+  genie::write_shape(trigger, {.kind = genie::shape_kind::box, .offset = {5.0f, 0.0f}, .width = 40.0f, .height = 20.0f});
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  choose(klass, "Polygon");
+  ASSERT_EQ(trigger.shape().params().points.size(), 4u);
+  EXPECT_EQ(trigger.shape().bounds().min.x, -15.0f);
+  EXPECT_EQ(trigger.shape().bounds().max.y, 10.0f);
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(trigger.shape().kind(), genie::shape_kind::box);
+  EXPECT_TRUE(trigger.shape().params().points.empty());
+  EXPECT_EQ(trigger.shape().params().width, 40.0f);
+}
+
+TEST_F(InspectorShapeTest, AShapeIsCopiedToAnotherComponent) {
+  auto& trigger = add("TriggerComponent"_key);
+  auto& terrain = add("NavTerrainComponent"_key);
+  auto& body = add("RigidbodyComponent"_key);
+  genie::write_shape(trigger,
+      {.kind = genie::shape_kind::polygon, .points = {{0.0f, 0.0f}, {80.0f, 0.0f}, {80.0f, 40.0f}, {20.0f, 60.0f}}});
+  menu("TriggerComponent"_key, "Copy Shape");
+  menu("NavTerrainComponent"_key, "Paste Shape");
+  EXPECT_EQ(terrain.shape().params().points, trigger.shape().params().points);
+  EXPECT_EQ(ctx_->editor_manager->active_shape(), "NavTerrainComponent"_key);
+  // A body takes no polygon: the box around it.
+  menu("RigidbodyComponent"_key, "Paste Shape");
+  EXPECT_EQ(body.shape().kind(), genie::shape_kind::box);
+  EXPECT_EQ(body.shape().params().width, 80.0f);
+  EXPECT_EQ(body.shape().params().offset, (genie::vec2{40.0f, 30.0f}));
+}
+
+TEST_F(InspectorShapeTest, PointsAreReset) {
+  const auto klass = "TriggerComponent"_key;
+  auto& trigger = add(klass);
+  genie::write_shape(
+      trigger, {.kind = genie::shape_kind::polygon, .points = {{0.0f, 0.0f}, {900.0f, 0.0f}, {80.0f, 400.0f}}});
+  ctx_->editor_manager->clear_selection();
+  pump();
+  ctx_->editor_manager->select(object_);
+  pump();
+  fire("vbox.sections.c" + std::to_string(klass.id) + ".shape_points.reset", "clicked"_key);
+  EXPECT_EQ(trigger.shape().params().points.size(), 4u);
+  EXPECT_EQ(trigger.shape().bounds().max.x, 32.0f);
 }
 
 TEST(AssignFieldValueTest, EnumFieldsKeepTheirAttributesAcrossEdits) {

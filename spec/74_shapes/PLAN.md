@@ -87,7 +87,9 @@ paste; an icon category for Rigidbody.
 - Each kind conversion and its undo; paste onto a component without that kind.
 - Look at screenshots of each kind in top, side and isometric views.
 
-**Status: planned.**
+**Status: done.** Also built: Escape cancels a drag; the grid snaps to half
+cells, a radius to quarter cells; an outline that crosses itself is red.
+Looked at every kind in top, side and isometric views in the real editor.
 
 ## Step 4: triggers
 

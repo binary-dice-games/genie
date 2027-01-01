@@ -244,7 +244,9 @@ play mode. There is no tool to choose and no window to open, as with lights.
 | `Point`, `Box`, `Circle` | One in the centre, where not hidden under the object's own: the offset. |
 | `Line`, `Polygon`, `Spline` | One per point. A smaller one in the middle of each section adds a point when dragged. Alt+click removes a point. Arrows show the direction of a path. |
 
-- Ctrl snaps, as for lights. One drag is one undo step.
+- Ctrl or the grid toggle snaps to half cells, a radius to quarter cells. One
+  drag is one undo step; Escape cancels it.
+- An outline that crosses itself is drawn red.
 - The object's move gizmo wins where handles overlap it.
 - **Several shapes on one object** (a collider, a trigger, an emitter): all
   outlines are drawn, each in its component's colour, and one of them has
@@ -252,7 +254,8 @@ play mode. There is no tool to choose and no window to open, as with lights.
   Inspector, makes that one active. Handles of all at once would lie on top of
   each other, since most shapes of an object have similar sizes.
 - Hiding a component's icons (the Scene bar's "Icons" menu) hides its shapes,
-  as it does for lights. Rigidbody gets a category for this.
+  as it does for lights. Rigidbody has the category "Colliders" for this,
+  without an icon of its own.
 - A component can add handles of its own, such as an emitter's spread
   (spec 73).
 
