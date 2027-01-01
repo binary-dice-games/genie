@@ -44,11 +44,19 @@ particle: put such an effect in a prefab and instantiate it, no script needed.
 
 ## Over a particle's life
 
-*Size Curve*, *Tint Curve* and *Frame Curve* change a particle as it ages.
+Three plots in the Inspector change a particle as it ages, from left to right:
+
+| Plot | Lines |
+|---|---|
+| Frame Curve | The frame of *Sprite Animation* it shows. |
+| Tint Curve | Red, green, blue and alpha, each multiplied with its tint. The bar below shows the colour they give. |
+| Size Curve | What its size is multiplied by: 1 keeps it, 2 doubles it. |
+
+A plot without keys changes nothing. Point at one to read its values.
 *Curve Time* says what their time means: `Seconds`, or `Life`, from 0 at birth
 to 1 at death. Use `Life` when *Life* is a range, so that every particle
-fades out completely. In the curve editor a double-click adds a key and
-Alt+click removes one.
+fades out completely. A double-click adds a key, Alt+click removes one
+and dragging one changes its value.
 
 ## Motion and look
 

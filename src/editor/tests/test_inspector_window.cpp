@@ -455,6 +455,31 @@ TEST_F(InspectorWindowTest, ParticleCurveFieldsGetStampedAsCurveEditorNotInputTe
   EXPECT_FLOAT_EQ(tint_curve_widget->get_as<float>("value_max"_key, 0.0f), 1.0f);
 }
 
+TEST_F(InspectorWindowTest, ParticleCurvesAreCaptionedRowsOfThePropertyTable) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::add_component_command>(ref, "ParticleEmitterComponent"_key));
+  auto* comp = genie::resolve_object(*ctx_, ref)->find_component("ParticleEmitterComponent"_key);
+  (*comp)["curve_time"_key] = "Life"_key;
+  ctx_->editor_manager->select(ref);
+  pump();
+  for (const char* name : {"Frame Curve", "Tint Curve", "Size Curve"}) {
+    const auto path = find_hand_built_field_path("ParticleEmitterComponent"_key, name);
+    const auto suffix = path.rfind(".caption");
+    const auto widget_path = suffix == std::string::npos ? path : path.substr(0, suffix);
+    const auto caption = find_element(widget_path + ".caption");
+    ASSERT_TRUE(caption) << name;
+    EXPECT_EQ(caption->get_as<std::string>("text"_key, ""), name);
+    EXPECT_FALSE(caption->get_as<std::string>("tooltip"_key, "").empty()) << name;
+    const auto row = find_element(widget_path + ".row.r0");
+    ASSERT_TRUE(row) << name;
+    const auto cells = row->get_as<dynamic_ptr>("children"_key, dynamic_ptr{nullptr});
+    EXPECT_EQ((*cells)[size_t{0}].as<dynamic_ptr>().get(), caption.get());
+    EXPECT_EQ((*cells)[size_t{1}].as<dynamic_ptr>().get(), find_element(widget_path).get());
+    EXPECT_TRUE(find_element(widget_path)->get_as<bool>("over_life"_key, false)) << "the axis says birth and death";
+  }
+}
+
 TEST_F(InspectorWindowTest, ParticleCurveFieldReflectsTheComponentsCurrentKeyframes) {
   auto ref = create_object("A");
   ctx_->editor_manager->execute(

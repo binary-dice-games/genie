@@ -24,6 +24,7 @@
 
 #include <imgui.h>
 
+#include <cfloat>
 #include <cmath>
 #include <vector>
 
@@ -128,15 +129,14 @@ class CurveEditorTest : public test::GenieSessionTest {
     ImGui::EndFrame();
   }
 
-  // (0,0,16) plot bounds: node 0 (time=0, value=0) sits at the plot's
-  // bottom-left corner -- render_curve_editor()'s value_to_y() maps
-  // value_min to the plot's bottom edge. Nudged 2px inward on each axis so
-  // the click point is strictly inside the Dummy item's rect (not exactly
-  // on its boundary, which IsItemHovered() can treat ambiguously) while
-  // staying well within the node's own hit radius (6px).
-  ImVec2 node0_screen() const {
-    return ImVec2(item_min_.x + 2.0f, item_min_.y + 120.0f - 2.0f);
+  // The place of a key in the plot: beside the value axis ("16" is its widest
+  // number), and as far inside the border as a node needs.
+  ImVec2 key_screen(float time, float value, float width = 240.0f) const {
+    const float gutter = 4.0f + ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0.0f, "16").x;
+    return ImVec2(item_min_.x + gutter + 5.0f + time / 5.0f * (width - gutter - 10.0f),
+        item_min_.y + 115.0f - value / 16.0f * 110.0f);
   }
+  ImVec2 node0_screen() const { return key_screen(0.0f, 0.0f); }
 
   float node0_frame_value() const {
     auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"CurveEditorScene"_key, object_id_});
@@ -169,12 +169,8 @@ TEST_F(CurveEditorTest, ClickDragKeyframeNodeUpdatesValueLiveAndCommitsOnRelease
   frame(dragged, /*left_down=*/true);
 
   // Live feedback: the widget's own "keyframes" field already reflects the
-  // drag, before any commit -- expected value from the same formula
-  // render_curve_editor() itself uses (value_min=0, value_max=16, height=120),
-  // applied to the actual pixel distance from the plot's bottom edge
-  // (item_min_.y + 120) to `dragged`, not just the 40px drag delta --
-  // node0_screen() itself starts 2px above that edge (see its own comment).
-  float expected = ((item_min_.y + 120.0f - dragged.y) / 120.0f) * 16.0f;
+  // drag, before any commit: 40 of the plot's 110 pixels.
+  const float expected = 40.0f / 110.0f * 16.0f;
   auto live_keyframes = widget_->get_as<std::vector<float>>("keyframes"_key, {});
   ASSERT_EQ(live_keyframes.size(), 4u);
   EXPECT_NEAR(live_keyframes[1], expected, 0.05f);
@@ -212,15 +208,51 @@ TEST_F(CurveEditorTest, ClickOutsideAnyNodeDoesNotStartADrag) {
   EXPECT_FLOAT_EQ(node0_frame_value(), 0.0f);
 }
 
+TEST_F(CurveEditorTest, ANegativeWidthFillsTheColumnAndTheAxisBelowTakesNoKeys) {
+  (*widget_)["width"_key] = -1.0f;
+  float room = 0.0f;
+  ImVec2 size;
+  const auto show = [&](ImVec2 mouse, bool down) {
+    ImGui::GetIO().MousePos = mouse;
+    ImGui::GetIO().MouseDown[ImGuiMouseButton_Left] = down;
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize(ImVec2(300.0f, 300.0f));
+    ImGui::Begin("Wide", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    room = ImGui::GetContentRegionAvail().x;
+    genie::render_curve_editor(renderer_, *widget_, *ctx_);
+    item_min_ = ImGui::GetItemRectMin();
+    size = ImGui::GetItemRectSize();
+    ImGui::End();
+    ImGui::EndFrame();
+  };
+  show(ImVec2(-1.0f, -1.0f), false);
+  EXPECT_FLOAT_EQ(size.x, room);
+  EXPECT_GT(size.y, 120.0f + ImGui::GetFontSize() * 0.9f) << "room for the time axis";
+  const auto double_click = [&](float below) {
+    const ImVec2 at = key_screen(2.5f, 8.0f, room);
+    for (const bool down : {false, false, true, false, true, false})
+      show(ImVec2(at.x, at.y + below), down);
+  };
+  double_click(66.0f); // on the time axis
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  ImGui::GetIO().DeltaTime = 1.0f;
+  show(ImVec2(-1.0f, -1.0f), false);
+  ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+  double_click(0.0f);
+  const auto keys = widget_->get_as<std::vector<float>>("keyframes"_key, {});
+  ASSERT_EQ(keys.size(), 6u);
+  EXPECT_NEAR(keys[4], 2.5f, 0.05f);
+}
+
 TEST_F(CurveEditorTest, DoubleClickAddsAKeyAndAltClickRemovesIt) {
   frame(ImVec2(-1.0f, -1.0f));
   const auto keys = [&] { return widget_->get_as<std::vector<float>>("keyframes"_key, {}); };
-  const ImVec2 at(item_min_.x + 144.0f, item_min_.y + 30.0f); // 3 s, 12
+  const ImVec2 at = key_screen(3.0f, 12.0f);
   for (const bool down : {false, false, true, false, true, false})
     frame(at, down);
   ASSERT_EQ(keys().size(), 6u);
-  EXPECT_NEAR(keys()[4], 3.0f, 0.01f);
-  EXPECT_NEAR(keys()[5], 12.0f, 0.01f);
+  EXPECT_NEAR(keys()[4], 3.0f, 0.03f); // a pixel
+  EXPECT_NEAR(keys()[5], 12.0f, 0.15f);
   ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, true);
   for (const bool down : {false, true, false})
     frame(at, down);
