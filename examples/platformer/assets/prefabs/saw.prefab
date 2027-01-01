@@ -21,6 +21,14 @@
         }
       },
       {
+        "class": "PathFollowerComponent",
+        "fields": {
+          "playing": false,
+          "points": [0.0, 0.0, 48.0, 0.0],
+          "speed": 40.0
+        }
+      },
+      {
         "class": "PoseComponent",
         "fields": {}
       },
