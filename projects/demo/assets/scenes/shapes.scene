@@ -1,0 +1,757 @@
+{
+  "fields": {
+    "description": "Shapes as component fields: a concave trigger, a mud polygon, a patrol and a flight along a spline.",
+    "tags": "kind:scene, topic:shapes"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Ground"
+      },
+      "key": "Ground",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Floor",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/nav_agents.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "height": 640.0,
+                "image": "textures/terrain.atlas#chunk-forest",
+                "size_mode": "Manual",
+                "width": 640.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground"
+          },
+          "id": "#753e89ce",
+          "key": "#f80820d2"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World",
+        "order": 1,
+        "sort_mode": "YSort"
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -162.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [1.0, 0.9, 0.55, 1.0],
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 20.0,
+                    "height": 20.0,
+                    "text": "Shapes",
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Title"
+              },
+              "id": "#79e7be0a",
+              "key": "#c34ebbaf"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 161.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.85, 0.9, 1.0, 1.0],
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 10.0,
+                    "height": 30.0,
+                    "text": "WASD: walk into the ward   Click: the slime goes there, round the mud   Tab: triggers   Esc: hub",
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Help",
+                "sibling_order": 1
+              },
+              "id": "#d87bf875",
+              "key": "#91fa7f6b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -130.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.6, 1.0, 1.0, 1.0],
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 10.0,
+                    "height": 30.0,
+                    "text": "Outside",
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Status",
+                "sibling_order": 2
+              },
+              "id": "#46c710a6",
+              "key": "#bd16807e"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "ScriptComponent",
+                  "fields": {
+                    "slots": {
+                      "$obj": {
+                        "fields": {
+                          "0": {
+                            "$obj": {
+                              "fields": {
+                                "class_name": "",
+                                "enabled": true,
+                                "params": {
+                                  "$obj": {
+                                    "fields": {
+                                      "next_scene": "scenes/triggers.scene"
+                                    }
+                                  }
+                                },
+                                "script": "scripts/demos/tile_tour.py"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "fields": {
+                "name": "TileTour",
+                "sibling_order": 3
+              },
+              "id": "#2929f6f4",
+              "key": "#32ff919c"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.05, 0.06, 0.08, 1.0],
+                "orthographic_size": 180.0,
+                "pixel_snap": true
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "sort_order": 1000
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/common/demo.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Main Camera"
+          },
+          "id": "#49d06e27",
+          "key": "#81171b3f"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [0.75, 0.78, 0.85],
+                "intensity": 0.75,
+                "light_type": "Ambient",
+                "range": 300.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "sibling_order": 1
+          },
+          "id": "#4ac23a8b",
+          "key": "#2ef720d3"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [1.0, 0.95, 0.85],
+                "elevation": 55.0,
+                "intensity": 0.6,
+                "light_type": "Directional",
+                "range": 300.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "rotation": -0.6
+              }
+            }
+          ],
+          "fields": {
+            "name": "Sun",
+            "sibling_order": 2
+          },
+          "id": "#9697322b",
+          "key": "#fcef7cce"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A trigger with a concave shape; the particles show its edge."
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "curve_time": "Life",
+                "emissive": 1.0,
+                "emit_from": "Edge",
+                "ground_orientation": "Flat",
+                "image": "textures/fx.atlas#orb",
+                "life": [0.8, 1.6],
+                "points": [-60.0, -60.0, -20.0, -60.0, -20.0, 10.0, 20.0, 10.0, 20.0, -60.0, 60.0, -60.0, 60.0, 50.0, -60.0, 50.0],
+                "shape": "Polygon",
+                "size": [5.0, 8.0],
+                "size_curve": [0.0, 0.0, 0.3, 1.0, 1.0, 0.0],
+                "spawn_rate": 90.0,
+                "tint_max": [0.7, 1.0, 1.0, 1.0],
+                "tint_min": [0.5, 0.7, 1.0, 1.0]
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-190.0, 0.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Ward",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/shapes.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "points": [-60.0, -60.0, -20.0, -60.0, -20.0, 10.0, 20.0, 10.0, 20.0, -60.0, 60.0, -60.0, 60.0, 50.0, -60.0, 50.0],
+                "shape": "Polygon"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ward",
+            "sibling_order": 3
+          },
+          "id": "#80a959ab",
+          "key": "#5baa05f1"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Mud: a path through it costs eight times as much, so the slime goes round it."
+              }
+            },
+            {
+              "class": "NavTerrainComponent",
+              "fields": {
+                "cost_multiplier": 8.0,
+                "points": [-70.0, -30.0, -20.0, -60.0, 50.0, -45.0, 75.0, 10.0, 30.0, 50.0, -30.0, 35.0, -80.0, 20.0],
+                "shape": "Polygon"
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "burst_count": [400.0, 400.0],
+                "curve_time": "Life",
+                "ground_orientation": "Flat",
+                "image": "textures/fx.atlas#dust",
+                "life": [2.0, 4.0],
+                "max_particles": 900,
+                "points": [-70.0, -30.0, -20.0, -60.0, 50.0, -45.0, 75.0, 10.0, 30.0, 50.0, -30.0, 35.0, -80.0, 20.0],
+                "shape": "Polygon",
+                "size": [8.0, 20.0],
+                "size_curve": [0.0, 0.2, 0.5, 1.0, 1.0, 0.6],
+                "spawn_rate": 240.0,
+                "tint_curve": [
+                  0.0, 0.55, 0.38, 0.25, 0.0, 0.2, 0.5, 0.34, 0.22, 0.9, 0.8, 0.45, 0.3, 0.2, 0.9, 1.0,
+                  0.45, 0.3, 0.2, 0.0
+                ]
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [90.0, 70.0, 0.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Mud",
+            "sibling_order": 4
+          },
+          "id": "#fd5089c9",
+          "key": "#ca11cb0a"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The player."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 9.0,
+                "image": "textures/characters.atlas#hero"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-190.0, 120.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "linear_damping": 8.0,
+                "radius": 9.0,
+                "shape": "#812746a9"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/common/mover.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "height": 64.0,
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hero",
+            "sibling_order": 5,
+            "tags": "player"
+          },
+          "id": "#8621cce4",
+          "key": "#5adf0a07"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Walks to and fro along a line."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "walk",
+                "frame_rate": 8.0,
+                "image": "textures/enemies.atlas#knight"
+              }
+            },
+            {
+              "class": "PathFollowerComponent",
+              "fields": {
+                "points": [0.0, 0.0, 290.0, 0.0],
+                "speed": 45.0,
+                "turn": "Face",
+                "wait": 1.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-70.0, -95.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Guard",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/shapes.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "height": 64.0,
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Guard",
+            "sibling_order": 6
+          },
+          "id": "#84d73e2c",
+          "key": "#428a7fab"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Flies round a smooth closed path."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 8.0,
+                "image": "textures/enemies.atlas#wisp"
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "curve_time": "Life",
+                "emissive": 1.0,
+                "image": "textures/fx.atlas#spark",
+                "initial_direction_spread_degrees": 360.0,
+                "initial_speed": [0.0, 10.0],
+                "life": [0.5, 1.0],
+                "offset": [0.0, -16.0],
+                "size": [4.0, 7.0],
+                "spawn_rate": 40.0,
+                "tint_curve": [0.0, 0.6, 0.9, 1.0, 0.9, 1.0, 0.3, 0.4, 1.0, 0.0]
+              }
+            },
+            {
+              "class": "PathFollowerComponent",
+              "fields": {
+                "closed": true,
+                "mode": "Loop",
+                "points": [0.0, 0.0, 70.0, -45.0, 160.0, -35.0, 250.0, -50.0, 270.0, 10.0, 190.0, 5.0, 120.0, -10.0, 60.0, 20.0],
+                "shape": "Spline",
+                "speed": 90.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [20.0, -20.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "height": 40.0,
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 40.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Wisp",
+            "sibling_order": 7
+          },
+          "id": "#8153c04d",
+          "key": "#6e566c48"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Goes where the floor is clicked."
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "move",
+                "frame_rate": 8.0,
+                "image": "textures/enemies.atlas#slime"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [210.0, 130.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Agent",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/nav_agents.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "height": 40.0,
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 40.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Slime",
+            "sibling_order": 8,
+            "tags": "agent"
+          },
+          "id": "#df205f75",
+          "key": "#f9d2bdb2"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Navigator",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/nav_agents.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Navigator",
+            "sibling_order": 9
+          },
+          "id": "#f1ef989d",
+          "key": "#a664c8c6"
+        }
+      ]
+    }
+  ]
+}

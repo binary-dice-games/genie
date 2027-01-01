@@ -20,6 +20,7 @@
 
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
+#include "src/math/shape2d.hpp"
 
 #include <algorithm>
 #include <array>
@@ -888,6 +889,16 @@ class editor_manager : public bison::dynamic {
   void set_cull_preview(bool on);
   bool cull_preview() const;
 
+  /// @brief Whether the particle effects of the selected objects run while
+  ///        editing (spec/73_particle_shapes section 5). On by default.
+  ///        Transient like `set_show_grid()`.
+  void set_particle_preview(bool on) { particle_preview_.store(on, std::memory_order_relaxed); }
+  bool particle_preview() const { return particle_preview_.load(std::memory_order_relaxed); }
+
+  /// @brief Holds the previewed particles still.
+  void set_particle_preview_paused(bool on) { particle_preview_paused_.store(on, std::memory_order_relaxed); }
+  bool particle_preview_paused() const { return particle_preview_paused_.load(std::memory_order_relaxed); }
+
   /// @brief Debug view "solo up to here": cameras run only their effect
   ///        slots `0..slot` (-1, the default, runs them all). Transient.
   void set_post_solo_slot(int32_t slot);
@@ -900,6 +911,15 @@ class editor_manager : public bison::dynamic {
 
   /// @return `true` unless @p category was hidden.
   bool gizmo_category_visible(const std::string& category) const;
+
+  /// @brief The component class whose shape has the handles when the selected
+  ///        object has several (spec/74_shapes section 5.1). Transient.
+  void set_active_shape(bison::key_t component_class) { active_shape_.store(component_class.id); }
+  bison::key_t active_shape() const { return bison::key_t{active_shape_.load()}; }
+
+  /// @brief The shape of "Copy Shape", if any. Transient.
+  void set_copied_shape(shape_params shape) { *copied_shape_.wlock() = std::move(shape); }
+  std::optional<shape_params> copied_shape() const { return *copied_shape_.rlock(); }
 
   /// @brief Toggle the transient "draw the baked navigation grid (walkable/
   ///        blocked/cost-tinted cells, plus the last queried test path) in
@@ -1071,6 +1091,8 @@ class editor_manager : public bison::dynamic {
   std::atomic<int32_t> active_view_{0};
   std::atomic<bool> post_preview_{false};
   std::atomic<bool> cull_preview_{false};
+  std::atomic<bool> particle_preview_{true};
+  std::atomic<bool> particle_preview_paused_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
   /// Explicitly initialized in the constructor, same reasoning as
@@ -1089,6 +1111,8 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<tile_preview> tile_preview_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
+  std::atomic<bison::hash_t> active_shape_{0};
+  bison::synchronized<std::optional<shape_params>> copied_shape_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit
   /// constructor initialization needed, unlike `tool_`/
   /// `show_grid_`/`show_nav_overlay_` above.

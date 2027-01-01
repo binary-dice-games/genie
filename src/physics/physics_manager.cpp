@@ -48,6 +48,7 @@
 #include <thread>
 #include <unordered_map>
 #include <set>
+#include <span>
 #include <unordered_set>
 #include <utility>
 
@@ -306,11 +307,21 @@ struct tracked_trigger {
   object* obj = nullptr; ///< As `tracked_body::obj`.
   const trigger_component* tr = nullptr;
   b2BodyId body{};
-  b2ShapeId shape{};
+  std::vector<b2ShapeId> shapes; ///< One per convex piece of its shape.
   layer_filter layers;
   vec2 last_position{};
   float last_rotation = 0.0f;
-  int mirror = 0; ///< As `tracked_body::mirror`.
+  vec2 scale{};                    ///< What `shapes` were built with.
+  std::uint32_t shape_revision = 0; ///< As `scale`.
+};
+
+/// @brief The sensor overlaps of one pair of objects.
+struct trigger_overlap {
+  key_t id_a, id_b;
+  /// Overlapping pairs of (sensor shape, visitor shape): several when a
+  /// trigger has pieces, both are triggers, or a body has a companion.
+  std::set<std::pair<std::uint64_t, std::uint64_t>> shapes;
+  bool inside = false; ///< "on_enter" was sent, "on_exit" not yet.
 };
 
 // A tilemap's static body (spec/30_tilemaps/DESIGN.md section 5.3): one
@@ -520,6 +531,10 @@ struct world_state {
   uint64_t clock_generation = 0; ///< last physics_manager::reset_clock() applied
   std::unordered_map<key_t, tracked_body, key_t, key_t> bodies;
   std::unordered_map<key_t, tracked_trigger, key_t, key_t> triggers;
+  /// By `unordered_pair_key()`.
+  std::unordered_map<std::uint64_t, trigger_overlap> overlaps;
+  /// The key in `overlaps` of each overlapping pair of shapes.
+  std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> overlap_of;
   // object ids seen (RigidbodyComponent and/or TriggerComponent) during this
   // step's sync_pre_step() walk, rebuilt every step -- lets
   // publish_sensor_events() resolve a sensor/visitor shape's object id back
@@ -537,16 +552,6 @@ struct world_state {
   /// may be null).
   asset_manager* assets = nullptr;
 };
-
-/// @brief @p obj's place in the simulated plane: its world transform, or in a
-///        vertical-plane scene (x, -height) with its world scale and rotation
-///        (spec/55_side_view/DESIGN.md section 3.4).
-transform2d plane_transform(const world_state& state, const object& obj) {
-  transform2d world = obj.world_transform();
-  if (state.vertical)
-    world.ty = -height_of(obj);
-  return world;
-}
 
 /// @brief The world @p obj is simulated in: its slice by the scene grid's
 ///        one rule, `scene::slice_of()` (spec/56_scene_grid/DESIGN.md 3.3) --
@@ -595,17 +600,19 @@ layer_filter make_filter(world_state& state, const object& obj, std::string laye
   return out;
 }
 
-/// @brief Applies changed layer fields to @p shape. @return Whether they had
+/// @brief Applies changed layer fields to @p shapes. @return Whether they had
 ///        changed.
 bool resync_filter(world_state& state, const object& obj, layer_filter& now, const std::string& layer,
-    const std::string& collides_with, b2ShapeId shape) {
+    const std::string& collides_with, std::span<const b2ShapeId> shapes) {
   if (now.layer == layer && now.collides_with == collides_with)
     return false;
   now = make_filter(state, obj, layer, collides_with);
-  b2Filter filter = b2Shape_GetFilter(shape);
-  filter.categoryBits = now.filter.category;
-  filter.maskBits = now.filter.mask;
-  b2Shape_SetFilter(shape, filter);
+  for (b2ShapeId shape : shapes) {
+    b2Filter filter = b2Shape_GetFilter(shape);
+    filter.categoryBits = now.filter.category;
+    filter.maskBits = now.filter.mask;
+    b2Shape_SetFilter(shape, filter);
+  }
   return true;
 }
 
@@ -630,7 +637,7 @@ b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, ke
   const body_collider collider = rigidbody_collider(obj, rb, state.assets);
   if (collider.pending)
     return b2_nullBodyId;
-  transform2d world = plane_transform(state, obj);
+  transform2d world = plane_transform(obj, state.vertical);
   const auto [rotation, scale] = split_transform(obj, world);
 
   b2BodyDef body_def = b2DefaultBodyDef();
@@ -720,7 +727,7 @@ void resync_shape(world_state& state, tracked_body& tb, object& obj, const rigid
     const body_collider collider = rigidbody_collider(obj, rb, state.assets);
     if (collider.pending)
       return; // reloading: tried again next step
-    const vec2 scale = split_transform(obj, plane_transform(state, obj)).scale;
+    const vec2 scale = split_transform(obj, plane_transform(obj, state.vertical)).scale;
     if (collider.circle) {
       const b2Circle circle = scaled_circle(collider, scale);
       b2Shape_SetCircle(tb.shape, &circle);
@@ -739,26 +746,14 @@ void resync_shape(world_state& state, tracked_body& tb, object& obj, const rigid
     tb.shape_facing = now;
 }
 
-// Creates a trigger's dedicated static sensor body (spec/11_physics/DESIGN.md's
-// "Trigger volumes" section) -- always b2_staticBody and always positioned from
-// the owning object's *current* world_transform(), the opposite of
-// create_body()'s Dynamic/Kinematic bodies (which Box2D's solver moves, later
-// synced back into pose_component by sync_post_step()). Scale is baked in at
-// creation time, same open item as create_body() (spec/11_physics/DESIGN.md's
-// "Known limitations" section, first entry).
-void create_trigger_body(world_state& state, object& obj, trigger_component& tr, key_t obj_id) {
-  transform2d world = plane_transform(state, obj);
-  const auto [rotation, scale] = split_transform(obj, world);
-  vec2 position{world.tx, world.ty};
-
-  b2BodyDef body_def = b2DefaultBodyDef();
-  body_def.type = b2_staticBody;
-  body_def.position = {position.x, position.y};
-  body_def.rotation = b2MakeRot(rotation);
-  body_def.userData = pack_id(obj_id);
-
-  const int32_t slice = slice_of(state, obj);
-  b2BodyId body = b2CreateBody(world_of(state, slice), &body_def);
+/// @brief Gives @p tt's body the shapes of @p tr at @p scale: a circle, or
+///        one polygon per convex piece. None for a shape without an area.
+void build_trigger_shapes(tracked_trigger& tt, const trigger_component& tr, key_t obj_id, vec2 scale) {
+  for (b2ShapeId shape : tt.shapes)
+    b2DestroyShape(shape, /*updateBodyMass=*/false);
+  tt.shapes.clear();
+  tt.scale = scale;
+  tt.shape_revision = tr.shape_revision();
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   // A sensor shape generates overlap events but never a collision response
@@ -769,27 +764,59 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
   shape_def.isSensor = true;
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
-
-  tracked_trigger tt;
-  tt.layers = make_filter(state, obj, tr.collision_layer(), tr.collides_with());
   shape_def.filter.categoryBits = tt.layers.filter.category;
   shape_def.filter.maskBits = tt.layers.filter.mask;
-  tt.slice = slice;
-  tt.body = body;
-  tt.last_position = position;
-  tt.last_rotation = rotation;
 
-  tt.mirror = mirror_of(obj);
-  const body_collider collider = trigger_collider(tr);
-  if (collider.circle) {
+  const shape2d& shape = tr.shape();
+  if (!shape.has_area() || scale.x == 0.0f || scale.y == 0.0f)
+    return;
+  if (shape.kind() == shape_kind::circle) {
+    body_collider collider;
+    collider.centre = shape.params().offset;
+    collider.radius = shape.params().radius;
     const b2Circle circle = scaled_circle(collider, scale);
-    tt.shape = b2CreateCircleShape(body, &shape_def, &circle);
-  } else {
-    const b2Polygon box = scaled_box(collider, scale);
-    tt.shape = b2CreatePolygonShape(body, &shape_def, &box);
+    tt.shapes.push_back(b2CreateCircleShape(tt.body, &shape_def, &circle));
+    return;
   }
+  for (const std::vector<vec2>& piece : shape.convex_pieces()) {
+    b2Vec2 points[B2_MAX_POLYGON_VERTICES];
+    const size_t count = std::min<size_t>(piece.size(), B2_MAX_POLYGON_VERTICES);
+    for (size_t i = 0; i < count; ++i)
+      points[i] = {piece[i].x * scale.x, piece[i].y * scale.y};
+    const b2Hull hull = b2ComputeHull(points, static_cast<int>(count));
+    if (hull.count < 3)
+      continue; // a sliver
+    const b2Polygon polygon = b2MakePolygon(&hull, 0.0f);
+    tt.shapes.push_back(b2CreatePolygonShape(tt.body, &shape_def, &polygon));
+  }
+  if (shape.crosses_itself())
+    log_warning(kLogPhysics,
+        "the outline of trigger #" + std::to_string(obj_id.id) + " crosses itself, so nothing can enter it");
+}
 
-  state.triggers.emplace(obj_id, tt);
+// Creates a trigger's dedicated static sensor body (spec/11_physics/DESIGN.md's
+// "Trigger volumes" section) -- always b2_staticBody and always positioned from
+// the owning object's *current* world_transform(), the opposite of
+// create_body()'s Dynamic/Kinematic bodies (which Box2D's solver moves, later
+// synced back into pose_component by sync_post_step()).
+void create_trigger_body(world_state& state, object& obj, trigger_component& tr, key_t obj_id) {
+  const transform2d world = plane_transform(obj, state.vertical);
+  const auto [rotation, scale] = split_transform(obj, world);
+
+  tracked_trigger tt;
+  tt.last_position = {world.tx, world.ty};
+  tt.last_rotation = rotation;
+  tt.slice = slice_of(state, obj);
+  tt.layers = make_filter(state, obj, tr.collision_layer(), tr.collides_with());
+
+  b2BodyDef body_def = b2DefaultBodyDef();
+  body_def.type = b2_staticBody;
+  body_def.position = {world.tx, world.ty};
+  body_def.rotation = b2MakeRot(rotation);
+  body_def.userData = pack_id(obj_id);
+  tt.body = b2CreateBody(world_of(state, tt.slice), &body_def);
+  build_trigger_shapes(tt, tr, obj_id, scale);
+  state.triggers.emplace(obj_id, std::move(tt));
 }
 
 // Re-syncs a trigger's static body to the owning object's *current*
@@ -800,24 +827,18 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
 // hasn't actually changed since the last sub-step -- unlike
 // resync_body()'s unconditional reapply (spec/11_physics/DESIGN.md's "Known
 // limitations" section's material-fields entry), most triggers in a typical
-// scene are stationary zones, not moving objects.
+// scene are stationary zones, not moving objects. The shapes are built again
+// when the trigger's shape or scale changed; publish_sensor_events() keeps
+// that from being an exit and an enter.
 void resync_trigger_body(world_state& state, tracked_trigger& tt, object& obj, const trigger_component& tr) {
-  resync_filter(state, obj, tt.layers, tr.collision_layer(), tr.collides_with(), tt.shape);
+  resync_filter(state, obj, tt.layers, tr.collision_layer(), tr.collides_with(), tt.shapes);
   constexpr float kEpsilon = 1e-5f;
-  transform2d world = plane_transform(state, obj);
-  vec2 position{world.tx, world.ty};
+  const transform2d world = plane_transform(obj, state.vertical);
+  const vec2 position{world.tx, world.ty};
   const auto [rotation, scale] = split_transform(obj, world);
-  if (const int mirror = mirror_of(obj); mirror != tt.mirror) {
-    const body_collider collider = trigger_collider(tr);
-    if (collider.circle) {
-      const b2Circle circle = scaled_circle(collider, scale);
-      b2Shape_SetCircle(tt.shape, &circle);
-    } else {
-      const b2Polygon box = scaled_box(collider, scale);
-      b2Shape_SetPolygon(tt.shape, &box);
-    }
-    tt.mirror = mirror;
-  }
+  if (&tr != tt.tr || tr.shape_revision() != tt.shape_revision || std::abs(scale.x - tt.scale.x) > kEpsilon ||
+      std::abs(scale.y - tt.scale.y) > kEpsilon)
+    build_trigger_shapes(tt, tr, obj.id(), scale);
   if (std::abs(position.x - tt.last_position.x) <= kEpsilon &&
       std::abs(position.y - tt.last_position.y) <= kEpsilon &&
       std::abs(rotation - tt.last_rotation) <= kEpsilon)
@@ -835,7 +856,7 @@ void resync_trigger_body(world_state& state, tracked_trigger& tt, object& obj, c
 // "`physics_manager`" section). Never called outside physics_manager's own
 // stepping -- Box2D is not internally thread-safe.
 void resync_body(world_state& state, tracked_body& tb, const object& obj, rigidbody_component& rb) {
-  if (resync_filter(state, obj, tb.layers, rb.collision_layer(), rb.collides_with(), tb.shape)) {
+  if (resync_filter(state, obj, tb.layers, rb.collision_layer(), rb.collides_with(), {&tb.shape, 1})) {
     // Built again, with the new filter, by sync_companions().
     if (b2Body_IsValid(tb.companion))
       b2DestroyBody(tb.companion);
@@ -973,7 +994,7 @@ void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidb
   }
   if (!remote)
     return;
-  transform2d world = plane_transform(state, obj);
+  transform2d world = plane_transform(obj, state.vertical);
   b2Body_SetTransform(tb.body, {world.tx, world.ty}, b2MakeRot(split_transform(obj, world).rotation));
   const vec2 velocity = static_cast<vec2>(vec2_field_view(rb["velocity"_key]));
   b2Body_SetLinearVelocity(tb.body, {velocity.x, velocity.y});
@@ -1472,7 +1493,7 @@ void sync_tile_sprites(scene& sc, world_state& state) {
     state.current_objects[obj_id] = &obj;
     tracked_tile_sprite& tracked = state.tile_sprites[obj_id];
 
-    const transform2d world = plane_transform(state, obj);
+    const transform2d world = plane_transform(obj, state.vertical);
     b2BodyId body = b2_nullBodyId;
     collision_filter filter; // its rigidbody's, when it has one
     if (auto it = state.bodies.find(obj_id); it != state.bodies.end()) {
@@ -1724,36 +1745,63 @@ void notify_trigger_overlap(world_state& state, event_manager* events, key_t met
 
 // Drains this step's sensor begin/end-touch events (spec/11_physics/DESIGN.md's
 // "Trigger volumes" section) and notifies both sides of each overlap.
-// Deduplicates by unordered object-id pair: two overlapping TriggerComponents
-// each run their own sensor query, so Box2D reports the *same* overlap twice in
-// one batch -- once as (sensor=A, visitor=B), once as (sensor=B, visitor=A) --
-// which would otherwise call on_enter/on_exit (and send the event pair) twice
-// per side instead of once. A trigger overlapping an ordinary (non-sensor)
-// rigidbody shape only ever produces the one event Box2D's sensor system
-// generates for it, so the dedup set is a no-op there. Always dispatches the
-// two channels itself, same reasoning as publish_contact_events().
+//
+// Counted per pair of objects, over the whole batch: Box2D reports every pair
+// of shapes, and two objects can have several -- a trigger has a shape per
+// convex piece (spec/74_shapes), two triggers each sense the other, and a
+// body on a ramp has a companion. So on_enter is sent when the first pair of
+// shapes touches and on_exit when the last one parts; passing from one piece
+// to the next, or building the pieces again, is neither. An object that is
+// gone gets no on_exit. Always dispatches the two channels itself, same
+// reasoning as publish_contact_events().
 void publish_sensor_events(world_state& state, event_manager* events) {
-  std::unordered_set<std::uint64_t> begin_seen;
-  std::unordered_set<std::uint64_t> end_seen;
-
+  // Ordered by first event, so that handlers run in a repeatable order.
+  std::vector<std::uint64_t> touched;
   for (const auto& [slice, sw] : state.slices) {
-    b2SensorEvents sensor_events = b2World_GetSensorEvents(sw.world);
-    for (int i = 0; i < sensor_events.beginCount; ++i) {
-      const b2SensorBeginTouchEvent& evt = sensor_events.beginEvents[i];
-      key_t id_a = resolve_shape_owner(evt.sensorShapeId);
-      key_t id_b = resolve_shape_owner(evt.visitorShapeId);
-      if (id_a.id == 0U || id_b.id == 0U || !begin_seen.insert(unordered_pair_key(id_a, id_b)).second)
+    const b2SensorEvents batch = b2World_GetSensorEvents(sw.world);
+    for (int i = 0; i < batch.endCount; ++i) {
+      // The shapes may be destroyed by now, so the pair is looked up by them.
+      const std::pair shapes{
+          b2StoreShapeId(batch.endEvents[i].sensorShapeId), b2StoreShapeId(batch.endEvents[i].visitorShapeId)};
+      if (auto it = state.overlap_of.find(shapes); it != state.overlap_of.end()) {
+        touched.push_back(it->second);
+        state.overlaps[it->second].shapes.erase(shapes);
+        state.overlap_of.erase(it);
+      }
+    }
+    for (int i = 0; i < batch.beginCount; ++i) {
+      const b2SensorBeginTouchEvent& evt = batch.beginEvents[i];
+      const key_t id_a = resolve_shape_owner(evt.sensorShapeId);
+      const key_t id_b = resolve_shape_owner(evt.visitorShapeId);
+      if (id_a.id == 0U || id_b.id == 0U)
         continue;
+      const std::uint64_t pair = unordered_pair_key(id_a, id_b);
+      const std::pair shapes{b2StoreShapeId(evt.sensorShapeId), b2StoreShapeId(evt.visitorShapeId)};
+      trigger_overlap& overlap = state.overlaps[pair];
+      overlap.id_a = id_a;
+      overlap.id_b = id_b;
+      overlap.shapes.insert(shapes);
+      state.overlap_of[shapes] = pair;
+      touched.push_back(pair);
+    }
+  }
+
+  const auto present = [&](key_t id) {
+    return state.triggers.count(id) || state.bodies.count(id) || state.tilemaps.count(id) ||
+        state.tile_sprites.count(id);
+  };
+  for (std::uint64_t pair : touched) {
+    auto it = state.overlaps.find(pair);
+    if (it == state.overlaps.end() || it->second.inside == !it->second.shapes.empty())
+      continue; // settled by an earlier entry, or back to what it was
+    const key_t id_a = it->second.id_a, id_b = it->second.id_b;
+    const bool entered = it->second.inside = !it->second.shapes.empty();
+    if (!entered)
+      state.overlaps.erase(it);
+    if (entered)
       notify_trigger_overlap(state, events, "on_enter"_key, "trigger_enter"_key, id_a, id_b);
-    }
-    for (int i = 0; i < sensor_events.endCount; ++i) {
-      const b2SensorEndTouchEvent& evt = sensor_events.endEvents[i];
-      key_t id_a = resolve_shape_owner(evt.sensorShapeId);
-      key_t id_b = resolve_shape_owner(evt.visitorShapeId);
-      if (id_a.id == 0U || id_b.id == 0U || !end_seen.insert(unordered_pair_key(id_a, id_b)).second)
-        continue;
+    else if (present(id_a) && present(id_b))
       notify_trigger_overlap(state, events, "on_exit"_key, "trigger_exit"_key, id_a, id_b);
-    }
   }
 
   if (events)
@@ -2034,30 +2082,26 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
 
 } // namespace
 
-body_collider trigger_collider(const trigger_component& tr) {
-  body_collider out;
-  out.centre = tr.offset();
-  if (tr.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
-    out.circle = true;
-    out.radius = tr.get_as<float>("radius"_key, 0.5f);
-  } else {
-    out.half = {0.5f * tr.get_as<float>("width"_key, 1.0f), 0.5f * tr.get_as<float>("height"_key, 1.0f)};
-  }
-  return out;
+shape2d body_collider::shape() const {
+  return shape2d({.kind = circle ? shape_kind::circle : shape_kind::box,
+      .offset = centre,
+      .width = 2.0f * half.x,
+      .height = 2.0f * half.y,
+      .radius = radius});
 }
 
 body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets) {
-  const key_t shape = rb.get_as<key_t>("shape"_key, "Box"_key);
-  const vec2 offset = rb.offset();
+  const shape2d& shape = rb.shape();
+  const vec2 offset = shape.params().offset;
   body_collider out;
   out.centre = offset;
-  if (shape.id == "Circle"_key.id) {
+  if (shape.kind() == shape_kind::circle) {
     out.circle = true;
-    out.radius = rb.get_as<float>("radius"_key, 0.5f);
+    out.radius = shape.params().radius;
     return out;
   }
-  out.half = {0.5f * rb.get_as<float>("width"_key, 1.0f), 0.5f * rb.get_as<float>("height"_key, 1.0f)};
-  if (shape.id != "Sprite"_key.id || !assets)
+  out.half = {0.5f * shape.params().width, 0.5f * shape.params().height};
+  if (shape.kind() != shape_kind::none || !assets)
     return out;
   auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
@@ -2255,6 +2299,8 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   const int max_steps = static_cast<int>(std::lround(std::ceil(kMaxSecondsPerTick * static_cast<float>(rate) - 1e-3f)));
   int steps = 0;
   while (state.accumulator >= time_step && steps < max_steps) {
+    if (before_step_)
+      before_step_(sc, time_step);
     run_one_step(state, events_.get(), sc, time_step, /*first_of_tick=*/steps == 0);
     state.accumulator -= time_step;
     ++steps;
@@ -2320,6 +2366,8 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   world_state& state = impl_->prepare(sc, &is_remote_, assets.get());
   sync_tilemaps(sc, state, assets.get());
+  if (before_step_)
+    before_step_(sc, dt_seconds);
   run_one_step(state, events_.get(), sc, dt_seconds, /*first_of_tick=*/true);
 }
 

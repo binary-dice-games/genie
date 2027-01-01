@@ -1288,6 +1288,13 @@
               }
             },
             {
+              "class": "PathFollowerComponent",
+              "fields": {
+                "points": [0.0, 0.0, 48.0, 0.0],
+                "speed": 40.0
+              }
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [516.0, 8.0, 68.0]
@@ -1296,8 +1303,9 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
+                "overrides": ". PathFollowerComponent playing\n",
                 "prefab": "prefabs/saw.prefab",
-                "synced_revision": "0378a670cf7e5f9e"
+                "synced_revision": "e0ebd260a3c244de"
               }
             },
             {
@@ -2623,13 +2631,22 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
+                "burst_count": [60.0, 70.0],
+                "curve_time": "Life",
+                "destroy_when_done": true,
+                "drag": 2.5,
+                "gravity": [0.0, 110.0],
                 "image": "textures/effects.atlas#dot",
                 "initial_direction_spread_degrees": 360.0,
-                "initial_speed": [20.0, 110.0],
-                "life": [0.6, 1.4],
+                "initial_speed": [60.0, 190.0],
+                "life": [0.8, 1.6],
+                "loop": false,
                 "max_particles": 70,
+                "rotation_degrees": [0.0, 360.0],
                 "size": [2.0, 4.0],
-                "spawn_rate": 140.0,
+                "spawn_rate": 0.0,
+                "spin_degrees": [-360.0, 360.0],
+                "tint_curve": [0.0, 1.0, 1.0, 1.0, 1.0, 0.7, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
                 "tint_min": [0.5, 0.3, 0.2, 1.0]
               }
             },
@@ -2643,34 +2660,7 @@
               "class": "PrefabInstanceComponent",
               "fields": {
                 "prefab": "prefabs/confetti.prefab",
-                "synced_revision": "b1443594314e39a1"
-              }
-            },
-            {
-              "class": "ScriptComponent",
-              "fields": {
-                "slots": {
-                  "$obj": {
-                    "fields": {
-                      "0": {
-                        "$obj": {
-                          "fields": {
-                            "class_name": "Effect",
-                            "enabled": true,
-                            "params": {
-                              "$obj": {
-                                "fields": {
-                                  "time": 2.5
-                                }
-                              }
-                            },
-                            "script": "scripts/platformer/effect.py"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
+                "synced_revision": "ec6f84c4acdb64c3"
               }
             }
           ],
@@ -2697,13 +2687,21 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
+                "burst_count": [6.0, 8.0],
+                "curve_time": "Life",
+                "destroy_when_done": true,
+                "drag": 4.0,
                 "image": "textures/effects.atlas#dot",
                 "initial_direction_spread_degrees": 360.0,
-                "initial_speed": [10.0, 40.0],
+                "initial_speed": [15.0, 55.0],
                 "life": [0.15, 0.3],
+                "loop": false,
                 "max_particles": 8,
+                "points": [-5.0, 0.0, 5.0, 0.0],
+                "shape": "Line",
                 "size": [1.5, 3.0],
-                "spawn_rate": 120.0,
+                "spawn_rate": 0.0,
+                "tint_curve": [0.0, 1.0, 1.0, 1.0, 1.0, 0.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
                 "tint_min": [0.9, 0.9, 0.85, 0.8]
               }
             },
@@ -2717,34 +2715,7 @@
               "class": "PrefabInstanceComponent",
               "fields": {
                 "prefab": "prefabs/dust.prefab",
-                "synced_revision": "905b1bccf7987210"
-              }
-            },
-            {
-              "class": "ScriptComponent",
-              "fields": {
-                "slots": {
-                  "$obj": {
-                    "fields": {
-                      "0": {
-                        "$obj": {
-                          "fields": {
-                            "class_name": "Effect",
-                            "enabled": true,
-                            "params": {
-                              "$obj": {
-                                "fields": {
-                                  "time": 0.45
-                                }
-                              }
-                            },
-                            "script": "scripts/platformer/effect.py"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
+                "synced_revision": "99f8c2c9771ae1cf"
               }
             }
           ],

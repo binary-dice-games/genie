@@ -203,7 +203,8 @@ depth row, with jumps rising along z. Paths do not change rows.
 - Audio panning uses screen x. In a `Vertical` scene sources and the
   listener are heard at `(x, -height)`; their depth `y` is ignored
   (spec/56_scene_grid 3.7 asks for full `(x, y, z)`; see its section 11).
-- Particle gravity, wind and attractors act in the physics plane.
+- Particle gravity, wind and attractors act in the physics plane
+  (spec/73_particle_shapes/DESIGN.md section 4).
 
 ## 4. Editor
 

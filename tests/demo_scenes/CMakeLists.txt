@@ -3,7 +3,7 @@
 # mode with its scripts, and must log no error. Exit code 4 (no renderer in
 # this environment) skips.
 set(GENIE_DEMO_SCENES hub sprites lighting particles animation physics triggers audio input navigation
-    scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_volume
+    scripting shapes prefabs camera text_ui video tilemap tilemap_platformer tilemap_volume
     tilemap_volume_perspective tilemap_isometric tilemap_perspective view_directions
     tilemap_ambient_occlusion tilemap_blocks
     persistence world_village world_forest world_shore cull_volumes)

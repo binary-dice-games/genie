@@ -188,6 +188,16 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script could not ask how much: *Follow* stopped the camera too late, and the picture showed what lies past the end of the level | The left end of level 1 on a screen of 874 x 393 | Approved, done: `genie.camera.view_size` |
 | 22 | An ordinary button under a second finger | Only the first finger was the pointer: while the stick was held, the HUD's pause button did nothing | The third finger in `tests/play.py ... touch` | Approved, done: the next finger is the pointer |
 
+## After shapes and particle areas (spec/73, spec/74)
+
+- **Did:** `saw.py` only hurts; a *Path Follower* in `saw.prefab` moves it, with *Playing* off, so the levels' saws stand
+  still as before, and on in the gallery. `dust` and `confetti` are one-shot emitters with *Destroy When Done*, without
+  `effect.py`, which the sprites `ring`, `sparkle` and `coin_pop` keep.
+- **Found:** nobody had seen the goal's confetti. An emitter lost particles more than 1000 units from the
+  scene's origin, and the goals stand at x 1970. The engine has no such limit any more unless *Bounds* is set.
+- **By hand:** select the saw, turn *Playing* on and drag the end of its line.
+- **Check:** `tests/play.py` with every part; both effects and the saw's path looked at in the Scene view.
+
 ## Ideas for the tutorial
 
 - Turn *Perspective* from 0 to 0.4 on a finished level: the best first picture.

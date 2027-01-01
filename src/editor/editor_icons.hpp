@@ -56,14 +56,18 @@ class EditorIcon : public bison::attribute {
  */
 class ViewportIcon : public bison::attribute {
  public:
-  explicit ViewportIcon(std::string category, std::string tint_field = {})
-      : category_(std::move(category)), tint_field_(std::move(tint_field)) {}
+  explicit ViewportIcon(std::string category, std::string tint_field = {}, bool drawn = true)
+      : category_(std::move(category)), tint_field_(std::move(tint_field)), drawn_(drawn) {}
   const std::string& category() const { return category_; }
   const std::string& tint_field() const { return tint_field_; }
+  /// @brief False for a component that is only filtered: its shape's gizmo
+  ///        follows the category, but it has no icon.
+  bool drawn() const { return drawn_; }
 
  private:
   std::string category_;
   std::string tint_field_;
+  bool drawn_;
 };
 
 /// @brief Every distinct `ViewportIcon` category across the registered

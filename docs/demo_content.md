@@ -34,6 +34,11 @@ atlas image names ([tilemaps.md](tilemaps.md)). The demo scenes under
 `assets/scenes/` are edited in the editor (or through MCP); they are not
 generated.
 
+Effects are data: `prefabs/explosion.prefab` is a one-shot emitter that removes
+itself, which `scripts/demos/burst.py` only instantiates
+([particles.md](particles.md)). The project is in pixels, so its settings have
+`physics.units_per_meter` 32.
+
 ## Layout
 
 | Path | Contents |

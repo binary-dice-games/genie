@@ -4,23 +4,31 @@
 #include "src/particle/particle_attractor_component.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/scene/object.hpp"
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
+float particle_attractor_component::shape_line_length() const {
+  const object* obj = owner_object();
+  const float scale = obj ? obj->world_transform().apply_vector({1.0f, 0.0f}).length() : 1.0f;
+  return scale > 1e-6f ? length() / scale : 0.0f;
+}
+
 void register_particle_attractor_component() {
   auto proto = dynamic_ptr{"ParticleAttractorComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("attractor"));
-  proto->addField(
-      "shape"_rkey,
-      field{
-          "Point"_key,
-          attr<DisplayName>("Shape"),
-          attr<Description>("\"Point\" (this object's own world position) or \"Line\" (a segment "
-                            "starting there, extending Length along local +X)."),
-          attr<Enum>(Enum::table{{"Point", 0}, {"Line", 1}}),
-          attr<Category>("Attraction"), attr<Order>(0)});
+  register_shape_fields(*proto,
+      {.kinds = {shape_kind::point, shape_kind::line, shape_kind::spline, shape_kind::circle, shape_kind::box,
+           shape_kind::polygon},
+          .default_shape = "Point",
+          .width = 128.0f,
+          .height = 128.0f,
+          .radius = 64.0f,
+          .order = 4,
+          .description = "Particles are drawn to the nearest point of its outline.",
+          .color = 0xC882FF});
   proto->addField(
       "strength"_rkey,
       field{
@@ -33,16 +41,16 @@ void register_particle_attractor_component() {
       field{
           float{200.0f},
           attr<DisplayName>("Falloff Radius"),
-          attr<Description>("Linear falloff to zero force at this distance from the point/segment."),
+          attr<Description>("Linear falloff to zero force at this distance from the shape's outline, in world "
+                            "units."),
           attr<Category>("Attraction"), attr<Order>(2)});
   proto->addField(
       "length"_rkey,
       field{
           float{200.0f},
           attr<DisplayName>("Length"),
-          attr<Description>("\"Line\" shape only: how far the segment extends along local +X. "
-                            "Ignored for \"Point\"."),
-          attr<Category>("Attraction"), attr<Order>(3)});
+          attr<Description>("Old size of a \"Line\" in world units: used while it has no points."),
+          attr<Category>("Attraction"), attr<Order>(3), attr<Hidden>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Attractor Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("attractor"), 80));

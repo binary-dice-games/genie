@@ -10,6 +10,10 @@
  *  - Lighting scene (night): ground in a torch's light is much brighter than
  *    an unlit corner, the emissive crystals keep their bright albedo, and
  *    the statue with a sprite shader is tinted by it.
+ *  - Particles scene: the campfire, rain over the whole width of its line, and
+ *    a circle of sparkles that is empty in the middle.
+ *  - Shapes scene: mud inside its polygon only, sparkles on the edge of the
+ *    concave trigger, and followers away from where they start.
  *  - Isometric tilemap scene: an ordinary map drawn as diamonds that fill the
  *    screen, its house's two near sides with different light.
  *  - Block shapes scene: sides shaded, shadows on an even ground.
@@ -127,6 +131,71 @@ TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
       orange += p[0] > 200 && p[1] < 140 && p[2] < 90;
     }
   EXPECT_GT(orange, 300) << orange << " deep orange pixels above the campfire";
+
+  // spec/73_particle_shapes: rain from a 224 units wide line at the top right.
+  const auto drop = [](const uint8_t* p) { return p[2] > 200 && p[2] > p[0] + 60 && p[2] > p[1] + 30; };
+  for (const float left : {100.0f, 150.0f, 200.0f, 250.0f}) {
+    int drops = 0;
+    for (int y = sy(-180); y < sy(0); ++y)
+      for (int x = sx(left); x < sx(left + 50); ++x)
+        drops += drop(r.img.px(x, y));
+    EXPECT_GT(drops, 20) << "rain from x " << left;
+  }
+  // The magic circle, radius 38 around (70, -70): sparkles start on its edge
+  // and do not reach the middle.
+  int ring = 0, middle = 0;
+  for (int y = sy(-115); y < sy(-25); ++y)
+    for (int x = sx(25); x < sx(115); ++x) {
+      const float d = std::hypot((x - sx(70)) / 2.0f, (y - sy(-70)) / 2.0f);
+      const uint8_t* p = r.img.px(x, y);
+      const bool sparkle = p[2] > 180 && p[2] > p[1] + 40;
+      ring += sparkle && d > 20 && d < 45;
+      middle += sparkle && d < 8;
+    }
+  EXPECT_GT(ring, 120) << "sparkles on the circle";
+  EXPECT_LT(middle, ring / 10) << "and few in the middle";
+}
+
+// spec/74_shapes: shapes are fields of the components that use them.
+TEST_P(DemoScreenshotTest, ShapesSceneShowsAreasAndMovesAlongWays) {
+  auto r = render(GetParam(), "shapes");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  // The mud's polygon around (90, 70): dark brown inside, none beside it.
+  const auto mud = [&](float left, float top, float right, float bottom) {
+    int found = 0, all = 0;
+    for (int y = sy(top); y < sy(bottom); ++y)
+      for (int x = sx(left); x < sx(right); ++x, ++all) {
+        const uint8_t* p = r.img.px(x, y);
+        found += p[0] > p[1] + 10 && p[0] < 100 && p[1] < 70;
+      }
+    return static_cast<double>(found) / all;
+  };
+  EXPECT_GT(mud(60, 40, 120, 90), 0.15);
+  EXPECT_LT(mud(-60, 40, 0, 90), 0.02);
+  // The ward's edge at x = -250 glows over its height; between its arms
+  // (x -210 to -170, above y 10) there is nothing.
+  const auto glow = [&](float left, float top, float right, float bottom) {
+    int found = 0;
+    for (int y = sy(top); y < sy(bottom); ++y)
+      for (int x = sx(left); x < sx(right); ++x) {
+        const uint8_t* p = r.img.px(x, y);
+        found += p[2] > 200 && p[2] > p[0] + 60;
+      }
+    return found;
+  };
+  EXPECT_GT(glow(-256, -50, -244, 50), 40);
+  EXPECT_LT(glow(-202, -56, -178, 2), 10);
+  // The wisp has left the start of its way: there is no fire there any more.
+  int fire = 0, elsewhere = 0;
+  for (int y = sy(-120); y < sy(20); ++y)
+    for (int x = sx(0); x < sx(310); ++x) {
+      const uint8_t* p = r.img.px(x, y);
+      const bool flame = p[0] > 230 && p[2] < 120 && p[1] > 60;
+      (x < sx(36) && y > sy(-60) ? fire : elsewhere) += flame;
+    }
+  EXPECT_GT(elsewhere, 60);
+  EXPECT_LT(fire, 20);
 }
 
 // spec/61_isometric_view: the house of the view-directions demo, an ordinary

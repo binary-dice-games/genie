@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/math/polygon.hpp"
 #include "src/math/vec2.hpp"
 
 #include <cstdint>
@@ -47,10 +48,5 @@ std::vector<vec2> scanline_fill(const std::vector<std::vector<vec2>>& rings, flo
 
 /// @brief Chaikin corner cutting, @p iterations rounds (closed or open).
 std::vector<vec2> chaikin(const std::vector<vec2>& pts, bool closed, int iterations);
-
-/// @brief Ear-clipping triangulation of a simple polygon (any winding).
-///        Returns triangle corner triples (size multiple of 3); empty for
-///        fewer than 3 points or a degenerate polygon.
-std::vector<vec2> triangulate(const std::vector<vec2>& polygon);
 
 } // namespace bdg::genie

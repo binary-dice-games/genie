@@ -90,7 +90,7 @@ const std::vector<viewport_icon_class>& viewport_icon_classes() {
     for (auto& [category, list] : classes_by_category("genie"_key, "Component"_key, false))
       for (auto& choice : list)
         if (auto proto = find_class_prototype("genie"_key, choice.klass))
-          if (const auto* vi = (*proto)[dynamic::CLASS].findAttribute<ViewportIcon>())
+          if (const auto* vi = (*proto)[dynamic::CLASS].findAttribute<ViewportIcon>(); vi && vi->drawn())
             out.push_back({choice.klass, vi->category(), choice.icon, vi->tint_field()});
     return out;
   }();
@@ -404,6 +404,14 @@ void draw_and_handle_gizmo(
     update_cull_volume_drag(state, mut_gs);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_cull_volume_drag(state, mut_gs);
+  } else if (state.handle == gizmo_handle::shape_edit) {
+    update_shape_drag(state, mut_gs, base);
+    if (state.handle == gizmo_handle::shape_edit && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_shape_drag(state, mut_gs);
+  } else if (state.handle == gizmo_handle::particle_edit) {
+    update_particle_drag(state, mut_gs, base);
+    if (state.handle == gizmo_handle::particle_edit && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_particle_drag(state, mut_gs, base);
   } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
@@ -530,6 +538,18 @@ void draw_and_handle_gizmo(
     }
   }
 
+  // Shapes come after the transform gizmo, which wins where they overlap.
+  std::optional<vec2> gizmo_at;
+  if (gizmo)
+    gizmo_at = to_vec(gizmo->plane.screen(gizmo->pivot));
+  if (selection) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+    draw_particle_gizmos(dl, mut_gs, state, base);
+    draw_shape_gizmos(dl, mut_gs, state, base, gizmo_at);
+    dl->PopClipRect();
+  }
+
   // 3. Try to start a new interaction this frame -- only once nothing else
   //    is being dragged, and only while hovering the viewport image itself
   //    (see IsItemHovered()'s doc comment on why step 1 above doesn't need
@@ -551,6 +571,12 @@ void draw_and_handle_gizmo(
         try_begin_gizmo_drag(state, tool, targets, orbit, base, *gizmo, ImGui::GetMousePos(),
             gs.editor_manager->current_gizmo_space() == gizmo_space::world);
       }
+      // A handle, or another outline, of the selected object's shapes.
+      const ImVec2 mouse = ImGui::GetMousePos();
+      if (state.handle == gizmo_handle::none && tool != transform_tool::bone && tool != transform_tool::rect &&
+          (try_begin_shape_drag(state, mut_gs, base, gizmo_at, mouse) ||
+              try_begin_particle_drag(state, mut_gs, base, mouse) || try_activate_shape(mut_gs, base, mouse)))
+        return;
       // Click-to-select: whenever the click didn't grab a gizmo handle --
       // either because there was no gizmo to grab (no selection, or the
       // "Pan" tool), or because it missed every handle -- try selecting

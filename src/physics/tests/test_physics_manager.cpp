@@ -463,6 +463,118 @@ TEST_F(PhysicsManagerTest, TriggerVsTriggerOverlapNotifiesEachSideExactlyOnce) {
   EXPECT_EQ(enter_event_count, 2); // one per side, not four
 }
 
+namespace {
+
+/// @brief An L: a bar 40 wide and 10 high, with a leg down its left end.
+const std::vector<float> kTriggerL{0, 0, 40, 0, 40, 10, 10, 10, 10, 30, 0, 30};
+
+} // namespace
+
+// A visitor is put at a place and the counts of on_enter and on_exit there
+// are compared (spec/74_shapes/DESIGN.md section 4).
+struct TriggerShapeTest : public PhysicsManagerTest {
+  std::shared_ptr<genie::trigger_component> trigger;
+  std::shared_ptr<genie::object> zone, visitor;
+  genie::pose_component* visitor_pose = nullptr;
+  std::vector<bison::key_t> entered, exited;
+  genie::scene_ptr sc;
+  std::shared_ptr<genie::layer> lyr;
+
+  void build(bool vertical = false) {
+    std::tie(sc, lyr) = make_scene();
+    if (vertical)
+      (*sc)["physics_plane"_key] = "Vertical"_key;
+    zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+    trigger = add_trigger(*zone);
+    lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+    visitor = make_object_with_pose("V", 500.0f, 0.0f);
+    add_trigger(*visitor, 2.0f, 2.0f);
+    visitor_pose = visitor->component_as<genie::pose_component>();
+    lyr->add_object("V"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+    record_calls_on(*zone, "on_enter"_key, entered);
+    record_calls_on(*zone, "on_exit"_key, exited);
+  }
+
+  void step_with_visitor_at(float x, float y) {
+    visitor_pose->set_position(x, y);
+    physics->debug_step(*sc, kFixedDt);
+  }
+};
+
+TEST_F(TriggerShapeTest, AConcaveTriggerFollowsItsOutline) {
+  build();
+  (*trigger)["shape"_key] = "Polygon"_key;
+  (*trigger)["points"_key] = kTriggerL;
+  step_with_visitor_at(30, 20); // in the notch
+  EXPECT_TRUE(entered.empty());
+  step_with_visitor_at(30, 5);
+  EXPECT_EQ(entered.size(), 1u);
+  // Along the bar and down the leg: from piece to piece, never outside.
+  for (float x = 30; x >= 5; x -= 1)
+    step_with_visitor_at(x, 5);
+  for (float y = 5; y <= 25; y += 1)
+    step_with_visitor_at(5, y);
+  EXPECT_EQ(entered.size(), 1u);
+  EXPECT_TRUE(exited.empty());
+  step_with_visitor_at(30, 20);
+  EXPECT_EQ(exited.size(), 1u);
+}
+
+TEST_F(TriggerShapeTest, ASmoothTriggerIsClosed) {
+  build();
+  (*trigger)["shape"_key] = "Spline"_key;
+  (*trigger)["points"_key] = std::vector<float>{-20, 0, 0, -20, 20, 0, 0, 20};
+  step_with_visitor_at(0, 0);
+  EXPECT_EQ(entered.size(), 1u);
+  step_with_visitor_at(18, 18);
+  EXPECT_EQ(exited.size(), 1u);
+}
+
+TEST_F(TriggerShapeTest, ResizingDuringPlayEntersAndExits) {
+  build();
+  step_with_visitor_at(20, 0);
+  EXPECT_TRUE(entered.empty());
+  (*trigger)["width"_key] = 60.0f;
+  step_with_visitor_at(20, 0);
+  EXPECT_EQ(entered.size(), 1u);
+  (*trigger)["width"_key] = 50.0f; // built again around it: neither
+  step_with_visitor_at(20, 0);
+  step_with_visitor_at(20, 0);
+  EXPECT_EQ(entered.size(), 1u);
+  EXPECT_TRUE(exited.empty());
+  (*trigger)["width"_key] = 10.0f;
+  step_with_visitor_at(20, 0);
+  EXPECT_EQ(exited.size(), 1u);
+  zone->component_as<genie::pose_component>()->set_scale(5, 1);
+  step_with_visitor_at(20, 0);
+  EXPECT_EQ(entered.size(), 2u) << "the scale counts too";
+}
+
+TEST_F(TriggerShapeTest, ACrossingOrEmptyTriggerIsNeverEntered) {
+  build();
+  (*trigger)["shape"_key] = "Polygon"_key;
+  (*trigger)["points"_key] = std::vector<float>{-20, -20, 20, 20, 20, -20, -20, 20};
+  step_with_visitor_at(15, 0);
+  (*trigger)["points"_key] = std::vector<float>{0, 0};
+  step_with_visitor_at(0, 0);
+  EXPECT_TRUE(entered.empty());
+  (*trigger)["shape"_key] = "Box"_key;
+  step_with_visitor_at(0, 0);
+  EXPECT_EQ(entered.size(), 1u) << "works again";
+}
+
+TEST_F(TriggerShapeTest, AVerticalScenesTriggerStands) {
+  build(/*vertical=*/true);
+  (*trigger)["shape"_key] = "Polygon"_key;
+  (*trigger)["points"_key] = std::vector<float>{-10, 0, 10, 0, 0, -30}; // 30 high
+  visitor_pose->set_position(0, 0, 20);
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(entered.size(), 1u);
+  visitor_pose->set_position(0, 0, -20);
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(exited.size(), 1u);
+}
+
 TEST_F(PhysicsManagerTest, TriggerBodyTracksOwningObjectsPoseAfterItMoves) {
   auto [sc, lyr] = make_scene();
 
@@ -1505,6 +1617,30 @@ TEST_F(PhysicsManagerTest, BodiesOnDifferentLevelsPassThroughEachOther) {
   on_level.slice = 0;
   EXPECT_TRUE(physics->ray_cast(*s.sc, {0.0f, 10.0f}, {6.0f, 10.0f}, on_level));
   EXPECT_TRUE(physics->ray_cast(*s.sc, {0.0f, 10.0f}, {6.0f, 10.0f})); // every level
+}
+
+TEST_F(PhysicsManagerTest, APolygonTriggerNoticesItsOwnLevelOnly) {
+  auto s = make_level_scene();
+  const auto make = [&](const char* name, float elevation) {
+    auto obj = make_object_with_pose(name, 0.0f, 10.0f);
+    pose_of(*obj).set_z(elevation);
+    s.lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return obj;
+  };
+  auto zone = make("Zone", 1.0f);
+  auto trigger = add_trigger(*zone);
+  (*trigger)["shape"_key] = "Polygon"_key;
+  (*trigger)["points"_key] = std::vector<float>{-2, -2, 2, -2, 0, 2};
+  auto low = make("Low", 0.0f);
+  add_rigidbody(*low, "Kinematic"_key);
+  std::vector<bison::key_t> entered;
+  record_calls_on(*zone, "on_enter"_key, entered);
+  physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_TRUE(entered.empty()) << "below it";
+  auto high = make("High", 1.0f);
+  add_rigidbody(*high, "Kinematic"_key);
+  physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_EQ(entered.size(), 1u);
 }
 
 TEST_F(PhysicsManagerTest, AFloorAgentWalksUpARampIntoTheUpperLevelsWorldAndBack) {

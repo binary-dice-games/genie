@@ -23,7 +23,8 @@ struct defined only in that translation unit.
 
 A `component` (`spec/04_scene_graph/DESIGN.md` for the base pattern) that configures a
 Box2D body + shape for the owning `object`. Fields: `"body_type"` (`key_t`,
-`"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`),
+`"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`), the
+shape fields of spec/74_shapes/DESIGN.md section 3.2 with
 `"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`, or `"Sprite"_key`: the
 shown atlas image's collider on the `SpriteComponent` quad, spec/27_sprite_sorting/DESIGN.md section 3.7), `"offset"` (`vec2`, the
 collider centre in object-local space, scaled with the object — needed when
@@ -351,10 +352,11 @@ and `physics_manager` in the manager block, after `audio_manager`.
   an already-created collider.** Scale is baked into the shape once, at
   creation — Box2D has no live non-uniform-scale concept for a rigid body. A
   script that rescales an object with an existing live body will see its
-  render quad resize but its collider stay the original size. This applies
-  identically to a trigger's sensor shape.
-- **Only `"Box"`/`"Circle"` shapes.** Box2D's polygon/capsule/segment/chain
-  shapes are real capabilities not exposed as component fields yet.
+  render quad resize but its collider stay the original size. A
+  trigger's sensor follows its fields and scale.
+- **Only `"Box"`/`"Circle"` bodies.** A body tracks one Box2D shape; triggers
+  may be polygons and splines. Box2D's capsules, segments and chains are not
+  exposed as component fields.
 - **`rigidbody_component`'s material fields are re-applied unconditionally
   every sub-step rather than change-detected.** Cheap and simple, but means a
   script mutating `"friction"` (etc.) takes effect on the very next sub-step,
@@ -381,8 +383,10 @@ from the ordinary contact/collision-response system. `trigger_component`
 dedicated sensor body for it, alongside — not instead of — a
 `rigidbody_component`'s ordinary body.
 
-**Fields**, mirroring `rigidbody_component`'s own shape fields (`"shape"` —
-`"Box"_key`/`"Circle"_key`, `"offset"`, `"width"`/`"height"`, `"radius"`) but with no
+**Fields**: the shape fields (spec/74_shapes/DESIGN.md section 3.2), `Box`,
+`Circle`, `Polygon` or closed `Spline`, one sensor shape per convex piece of at
+most 8 corners. Enter and exit are counted per pair of objects, so passing
+between pieces is neither; a changed shape rebuilds the sensor. There is no
 `"body_type"` or material fields: a trigger is always a sensor, never
 something the solver applies forces to, so density/friction/restitution/
 gravity_scale/damping are all meaningless for it. Like `rigidbody_component`,
@@ -477,10 +481,6 @@ first place, so the dedup set is a no-op there; it only actually collapses
 anything in the trigger-vs-trigger case.
 
 Which shapes it notices follows its [collision layers](#collision-layers).
-
-**Not covered yet**: the same runtime-scale-change
-limitation documented above for rigidbody colliders applies identically to a
-trigger's shape (baked in at creation).
 
 ## See also
 

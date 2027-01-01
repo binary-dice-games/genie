@@ -93,6 +93,7 @@
 #include "src/scene/sketch_layer.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/path_follower_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
@@ -167,6 +168,7 @@ void register_engine_classes() {
   register_video_component();
   register_rigidbody_component();
   register_trigger_component();
+  register_path_follower_component();
   register_floor_agent_component();
   register_script_component();
   register_nav_blocking_component();

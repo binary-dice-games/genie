@@ -10,23 +10,6 @@
 
 namespace bdg::genie {
 
-namespace {
-
-float cross2(vec2 a, vec2 b, vec2 c) {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
-bool in_triangle(vec2 p, vec2 a, vec2 b, vec2 c) {
-  float d1 = cross2(a, b, p);
-  float d2 = cross2(b, c, p);
-  float d3 = cross2(c, a, p);
-  bool neg = d1 < 0 || d2 < 0 || d3 < 0;
-  bool pos = d1 > 0 || d2 > 0 || d3 > 0;
-  return !(neg && pos);
-}
-
-} // namespace
-
 float rough_amplitude(int roughness) {
   if (roughness <= 0)
     return 0.0f;
@@ -183,63 +166,6 @@ std::vector<vec2> chaikin(const std::vector<vec2>& pts, bool closed, int iterati
     cur = std::move(next);
   }
   return cur;
-}
-
-std::vector<vec2> triangulate(const std::vector<vec2>& polygon) {
-  std::vector<vec2> tris;
-  std::size_t n = polygon.size();
-  if (n < 3)
-    return tris;
-  std::vector<std::size_t> idx(n);
-  for (std::size_t i = 0; i < n; ++i)
-    idx[i] = i;
-  float area = 0.0f;
-  for (std::size_t i = 0; i < n; ++i) {
-    const vec2& a = polygon[i];
-    const vec2& b = polygon[(i + 1) % n];
-    area += a.x * b.y - b.x * a.y;
-  }
-  if (std::fabs(area) < 1e-9f)
-    return tris;
-  if (area < 0)
-    std::reverse(idx.begin(), idx.end()); // make counter-clockwise
-  std::size_t guard = n * n + 8;
-  while (idx.size() > 3 && guard--) {
-    bool clipped = false;
-    std::size_t m = idx.size();
-    for (std::size_t i = 0; i < m; ++i) {
-      vec2 a = polygon[idx[(i + m - 1) % m]];
-      vec2 b = polygon[idx[i]];
-      vec2 c = polygon[idx[(i + 1) % m]];
-      if (cross2(a, b, c) <= 1e-9f)
-        continue; // reflex or degenerate
-      bool ear = true;
-      for (std::size_t j = 0; j < m && ear; ++j) {
-        if (j == i || j == (i + m - 1) % m || j == (i + 1) % m)
-          continue;
-        vec2 p = polygon[idx[j]];
-        if (in_triangle(p, a, b, c) && !(p.x == a.x && p.y == a.y) && !(p.x == b.x && p.y == b.y) &&
-            !(p.x == c.x && p.y == c.y))
-          ear = false;
-      }
-      if (!ear)
-        continue;
-      tris.push_back(a);
-      tris.push_back(b);
-      tris.push_back(c);
-      idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
-      clipped = true;
-      break;
-    }
-    if (!clipped)
-      break; // degenerate input: return what we have
-  }
-  if (idx.size() == 3) {
-    tris.push_back(polygon[idx[0]]);
-    tris.push_back(polygon[idx[1]]);
-    tris.push_back(polygon[idx[2]]);
-  }
-  return tris;
 }
 
 } // namespace bdg::genie

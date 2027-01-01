@@ -394,6 +394,89 @@ TEST_F(NavManagerTest, StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCel
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {-60.0f, 50.0f}));
 }
 
+// -- Polygons (spec/74_shapes/DESIGN.md section 4) ---------------------------
+
+namespace {
+/// @brief An L: the bar x 0..200, y 0..40, with a leg to y = 200 on its left.
+const std::vector<float> kNavL{0, 0, 200, 0, 200, 40, 40, 40, 40, 200, 0, 200};
+} // namespace
+
+TEST_F(NavManagerTest, APolygonZoneCoversTheCellsInsideIt) {
+  auto [sc, lyr] = make_scene();
+  auto mud = make_object_with_pose("Mud", 0.0f, 0.0f);
+  add_nav_terrain(*mud, 1, 1, 10.0f);
+  auto& zone = *mud->find_component("NavTerrainComponent"_key);
+  zone["shape"_key] = "Polygon"_key;
+  zone["points"_key] = kNavL;
+  lyr->add_object("Mud"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mud)});
+  genie::nav_bake_params params;
+  params.cell_size = 20.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 60.0f;
+  nav->bake(*sc, params);
+  const auto path = nav->find_path(*sc, {100.0f, -30.0f}, {100.0f, 100.0f});
+  ASSERT_TRUE(path.has_value());
+  // Around the bar's right end: through it would be short, but costly.
+  EXPECT_GT(path_length(*path), 200.0f);
+}
+
+TEST_F(NavManagerTest, APolygonObstacleIsAppliedAgainWhenItChanges) {
+  auto [sc, lyr] = make_scene();
+  auto base = make_object_with_pose("Base", 300.0f, 300.0f);
+  add_static_box(*base, 20.0f, 20.0f);
+  lyr->add_object("Base"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(base)});
+  auto wall = make_object_with_pose("Wall", 0.0f, 0.0f);
+  auto nb = add_nav_blocking(*wall, 1.0f, 1.0f);
+  (*nb)["shape"_key] = "Polygon"_key;
+  (*nb)["points"_key] = kNavL;
+  lyr->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  genie::nav_bake_params params;
+  params.cell_size = 20.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 400.0f;
+  nav->bake(*sc, params);
+  nav->tick(*sc);
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {150.0f, 10.0f}));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {10.0f, 150.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {150.0f, 150.0f})) << "the notch";
+  const auto once = nav->debug_obstacles_rasterized(*sc);
+  nav->tick(*sc);
+  EXPECT_EQ(nav->debug_obstacles_rasterized(*sc), once);
+  (*nb)["points"_key] = std::vector<float>{0, 0, 200, 0, 200, 200};
+  nav->tick(*sc);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {10.0f, 150.0f}));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {190.0f, 150.0f}));
+  (*nb)["offset"_key] = std::vector<float>{100.0f, 0.0f};
+  (*nb)["shape"_key] = "Box"_key;
+  nav->tick(*sc);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {190.0f, 150.0f}));
+}
+
+TEST_F(NavManagerTest, APolygonObstacleStandsInAVerticalScene) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = "Vertical"_key;
+  (*sc)["cell_size"_key] = 1.0f;
+  auto ground = make_object_with_pose("Ground", 5.0f, 0.5f);
+  add_static_box(*ground, 10.0f, 1.0f);
+  ground->component_as<genie::pose_component>()->set_z(-0.5f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  auto wall = make_object_with_pose("Wall", 4.0f, 0.5f);
+  auto nb = add_nav_blocking(*wall, 1.0f, 1.0f);
+  (*nb)["shape"_key] = "Polygon"_key;
+  (*nb)["points"_key] = std::vector<float>{0, 0, 2, 0, 2, -4, 0, -4}; // 4 high
+  lyr->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
+  params.cell_size = 1.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 6.0f;
+  nav->bake(*sc, params);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {4.5f, -3.5f}, 0.5f));
+  nav->tick(*sc);
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {4.5f, -3.5f}, 0.5f)) << "up in it";
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {4.5f, -4.5f}, 0.5f)) << "above it";
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {6.5f, -0.5f}, 0.5f)) << "beside it";
+}
+
 TEST_F(NavManagerTest, RepeatedPathQueriesHitTheCacheUntilTheGridChanges) {
   auto [sc, lyr] = make_scene();
   auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);

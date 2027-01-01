@@ -28,6 +28,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/path_mover.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -1561,6 +1562,31 @@ class Fighter(Behaviour):
   EXPECT_FLOAT_EQ(var<float>(*fighter, "fist_y"), -3.0f);
   EXPECT_EQ(var<std::string>(*fighter, "image"), "hero_punch_03");
   EXPECT_EQ(var<int32_t>(*fighter, "cell_y"), 5);
+}
+
+// A follower's end reaches on_path_end, and `path` its fields and methods
+// (spec/74_shapes/DESIGN.md section 3.4).
+TEST_F(ScriptManagerTest, PathEndReachesScripts) {
+  write("scripts/guard.py", R"(
+from genie import Behaviour
+class Guard(Behaviour):
+    def on_create(self):
+        self.ends = 0
+    def on_path_end(self):
+        self.ends += 1
+        self.length = self.object.path.shape_length()
+        self.object.path.speed = 20
+)");
+  auto guard = add_object("Guard", 0, 0, {"scripts/guard.py"});
+  auto path = dynamic::create_instance("genie"_key, "PathFollowerComponent"_key);
+  guard->set_component("PathFollowerComponent"_key, path);
+  frames(1);
+  genie::path_mover mover{events_};
+  mover.debug_step(*scene_, 2.0f); // 64 units at 50
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*guard, "ends"), 1);
+  EXPECT_FLOAT_EQ(var<float>(*guard, "length"), 64.0f);
+  EXPECT_FLOAT_EQ(path->as<float>("speed"_key), 20.0f);
 }
 
 // genie.time.scale writes the session's game time; unscaled_dt defaults to

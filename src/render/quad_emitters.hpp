@@ -101,8 +101,7 @@ std::optional<vec2> measure_ui_string(deferred_capable_renderer& gpu, const wish
 ///        `particle_emitter_component::source()`.
 /// @param view The emitter's layer view (`layer_view()`).
 void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particle_emitter_component& emitter,
-    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view, frame_builder& frame,
-    bool vertical);
+    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view, frame_builder& frame);
 
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and

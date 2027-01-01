@@ -272,6 +272,11 @@ A log of how the game was built, in order: the raw material of its tutorial.
     `BallSkin` turns it because it moves; nothing about the turning is in the clip.
   - Particles in the interface are not scaled with the canvas: their size and speed count in
     units of the layer. The first confetti was as large as the trophy.
+  - Confetti from one point looked like a fountain behind the trophy. It now falls from a line
+    above the whole screen.
+- **By hand:** select *Confetti*; *Shape* `Line`, drag its ends past the sides of the screen and
+  the object above the top. *Gravity* and *Drag* make it fall slowly, *Spin* turns the paper,
+  and with *Curve Time* `Life` the *Tint Curve* fades it out at the end.
 
 ## Playing on a phone
 

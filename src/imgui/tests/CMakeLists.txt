@@ -3,6 +3,7 @@ genie_add_test(genie_imgui_tests
   test_image_pivot_sync.cpp
   test_cull_volume_gizmo.cpp
   test_light_gizmo.cpp
+  test_shape_gizmo.cpp
   test_light_selection.cpp
   test_sprite_pivot_editor.cpp
 )

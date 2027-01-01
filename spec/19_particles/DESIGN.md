@@ -33,6 +33,12 @@ comma-separated text. Each is a self-contained addition to the same
 manager/component shape established here — this document is extended
 alongside them rather than rewritten.
 
+**Extended by [../73_particle_shapes/DESIGN.md](../73_particle_shapes/DESIGN.md):**
+areas to emit from, blow in and attract to; the simulation plane of side-view
+scenes; the editor preview; bursts and one-shots; curves over a particle's
+life; size, rotation, gravity and drag. This document describes what they
+build on. Guide: `docs/particles.md`.
+
 ## `particle_emitter_component`
 
 `particle_emitter_component` (`src/particle/particle_emitter_component.hpp/.cpp`)
@@ -89,7 +95,7 @@ default) reproduces milestone (a)'s exact fixed behavior:
   frame-period accumulator (a fractional carry-over between ticks, not a
   per-tick round).
 - `"max_particles"` (`int32_t`) — hard cap on this emitter's live particle
-  count; spawns beyond it are dropped silently.
+  count; spawns beyond it are dropped silently, not saved up.
 - `"initial_speed"` (`vec2` min/max) — speed range a spawned particle moves
   at, along its spawn direction.
 - `"initial_direction_spread_degrees"` (`float`, default `0.0`) — the spawn
@@ -104,10 +110,12 @@ default) reproduces milestone (a)'s exact fixed behavior:
   unchanged; spread is opt-in.
 - `"playing"` (`bool`) — whether spawning is active. `false` stops new
   spawns; already-live particles keep simulating until they expire.
-- `"bounds"` (`rect` via the new `rect_field_view`, default
-  `{{-1000,-1000},{1000,1000}}`) — world-space play area a particle's
-  position is checked against every tick; a generous default "play area",
-  not the engine's own unrelated `layer.hpp` world extent.
+- `"bounds"` (`rect` via `rect_field_view`, default all 0) — a world-space
+  play area the particles are kept to. Without width or height there is no
+  limit. It used to default to 1000 units around the origin, which silently
+  hid every effect further out; it does not follow the camera, since the
+  simulation must not depend on who looks. "Off" is an empty rectangle and
+  not a `"bounds_mode"`, because scenes omit `"Kill"`, the default mode.
 - `"bounds_mode"` (`key_t`, default `"Kill"_key`) — `"Kill"_key` removes a
   particle the tick it leaves `"bounds"`; `"Clamp"_key` keeps it at the
   boundary instead, zeroing the outward component of its velocity. `Wrap`/
@@ -141,16 +149,16 @@ attractor) world transform; neither is tracked across ticks in
 to track.
 
 `particle_attractor_component` (class `"ParticleAttractorComponent"`):
-- `"shape"` (`key_t`, default `"Point"_key`) — `"Point"_key` (this object's
-  own world position) or `"Line"_key` (a segment starting there, extending
-  `"length"` world units along local +X).
+- the shape fields (spec 74 section 3.2), `Point` by default: particles are
+  pulled to the nearest point of the outline.
 - `"strength"` (`float`, default `100.0`) — force magnitude at zero
   distance. Positive attracts; negative repels.
 - `"falloff_radius"` (`float`, default `200.0`) — linear falloff to zero
   force at this distance (inverse-square falloff is flagged as future work,
   not built — linear keeps the force law simple and easy to reason about
   for a first version).
-- `"length"` (`float`, default `200.0`) — `"Line"_key` shape only.
+- `"length"` (`float`, default `200.0`, hidden) — a `Line` without points, as
+  older scenes have it: from the object along local +X.
 
 Uses this object's own `pose_component`/`world_transform()` for
 position — no duplicate position fields, mirroring `rigidbody_component`'s

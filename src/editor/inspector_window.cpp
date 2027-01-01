@@ -5,6 +5,7 @@
 #include "src/assets/animation_asset.hpp"
 #include "src/baked/baked_input_map.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/shape_commands.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
@@ -44,6 +45,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/vision_map_component.hpp"
@@ -71,6 +73,7 @@
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -580,7 +583,7 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   (*widget)["value_components"_key] = pc->value_components();
   (*widget)["stride"_key] = 1 + pc->value_components();
   (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
-  (*widget)["domain_max"_key] = pc->domain_max();
+  (*widget)["domain_max"_key] = comp.curves_over_life() ? 1.0f : pc->domain_max();
   (*widget)["value_min"_key] = pc->value_min();
   (*widget)["value_max"_key] = pc->value_max();
   (*widget)["target_component_class"_key] = component_class;
@@ -592,6 +595,44 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   // (genie_ui_renderer.cpp), not through on_event() -- mirrors the
   // transform gizmo's identical direct-commit choice.
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
+
+void inspector_window::build_particle_preview_row(
+    context& gs, const std::string& base_path, dynamic_ptr& section_children, int32_t& idx) {
+  const std::string path = base_path + ".preview";
+  auto restart = stamp_widget(gs, "Button"_key, path + ".restart");
+  (*restart)["label"_key] = std::string{"Restart"};
+  (*restart)["tooltip"_key] = std::string{
+      "Play the effect from its beginning. It runs while its object is selected; View > Preview Particles turns "
+      "that off. Collision needs play mode."};
+  auto pause = stamp_widget(gs, "Button"_key, path + ".pause");
+  auto count = stamp_widget(gs, "Label"_key, path + ".count");
+  auto row = stamp_widget(gs, "HorizontalLayout"_key, path);
+  dynamic_ptr children;
+  (*children)[size_t{0}] = dynamic_ptr{restart};
+  (*children)[size_t{1}] = dynamic_ptr{pause};
+  (*children)[size_t{2}] = dynamic_ptr{count};
+  (*row)["children"_key] = children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{row};
+  particle_preview_ = {restart, pause, count};
+  refresh_particle_preview(gs);
+}
+
+void inspector_window::refresh_particle_preview(context& gs) {
+  const particle_preview_row& row = particle_preview_;
+  if (!row.count || !gs.editor_manager)
+    return;
+  const auto show = [](const wish::ui_element_ptr& widget, key_t name, auto value) {
+    if (widget->get_as<decltype(value)>(name, decltype(value){}) != value)
+      (*widget)[name] = std::move(value);
+  };
+  const bool on = gs.editor_manager->particle_preview() && !gs.editor_manager->in_play_session();
+  show(row.restart, "enabled"_key, on);
+  show(row.pause, "enabled"_key, on);
+  show(row.pause, "label"_key, std::string{gs.editor_manager->particle_preview_paused() ? "Resume" : "Pause"});
+  const auto shown = inspected_selection(gs);
+  const size_t live = shown && gs.particle_manager ? gs.particle_manager->debug_live_particle_count(shown->object_id) : 0;
+  show(row.count, "text"_key, std::to_string(live) + (live == 1 ? " particle" : " particles"));
 }
 
 wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::string& field_path,
@@ -871,6 +912,12 @@ wish::ui_element_ptr inspector_window::build_component_section(
     menu->refresh_children_order();
   }
 
+  if (auto* shaped = dynamic_cast<shaped_component*>(&comp)) {
+    share_property_table(*oi, component_class);
+    build_shape_rows(gs, base_path, component_class, *shaped, menu_items);
+    menu->refresh_children_order();
+  }
+
   // Hand-built rows for fields object_inspector can't produce generically
   // (see each builder's own doc comment for why). The list slots above keep
   // their own tables, each followed by its item's parameters.
@@ -887,10 +934,10 @@ wish::ui_element_ptr inspector_window::build_component_section(
     build_anchor_preset_row(gs, base_path, field_idx, comp, section_children, idx);
   } else if (component_class.id == "ParticleEmitterComponent"_key.id) {
     if (auto* particle_comp = dynamic_cast<particle_emitter_component*>(&comp)) {
-      build_particle_curve_row(
-          gs, base_path, field_idx, "frame_curve"_key, component_class, *particle_comp, section_children, idx);
-      build_particle_curve_row(
-          gs, base_path, field_idx, "tint_curve"_key, component_class, *particle_comp, section_children, idx);
+      build_particle_preview_row(gs, base_path, section_children, idx);
+      for (const key_t curve : {"frame_curve"_key, "tint_curve"_key, "size_curve"_key})
+        build_particle_curve_row(
+            gs, base_path, field_idx, curve, component_class, *particle_comp, section_children, idx);
     }
   }
 
@@ -911,6 +958,100 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
   (*header)["children"_key] = section_children;
   return header;
+}
+
+void inspector_window::build_shape_rows(context& gs, const std::string& base_path, key_t component_class,
+    const shaped_component& comp, dynamic_ptr& menu_items) {
+  const ShapeFields* fields = shape_fields_of(component_class);
+  const dynamic_ptr proto = find_class_prototype("genie"_key, component_class);
+  if (!fields || !proto || !property_rows_)
+    return;
+  const shape_params& params = comp.shape().params();
+
+  // The rows are in the order of the fields; they are told by their names.
+  std::set<std::string> unused;
+  const auto values = shape_field_values(params);
+  for (const key_t name : {"offset"_key, "width"_key, "height"_key, "radius"_key, "points"_key, "closed"_key}) {
+    const field* f = proto->findField(name);
+    const auto* label = f ? f->findAttribute<DisplayName>() : nullptr;
+    const bool used = params.kind != shape_kind::none && name.id != "points"_key.id &&
+        std::any_of(values.begin(), values.end(), [&](const auto& v) { return v.first.id == name.id; });
+    // A component may read them for an extra value: "Sprite" falls back to a box.
+    const bool fallback = params.kind == shape_kind::none && name.id != "points"_key.id && name.id != "closed"_key.id;
+    if (label && !used && !fallback)
+      unused.insert(label->name());
+  }
+  property_rows_->forEachChild<wish::ui_element>([&](key_t, wish::ui_element& row) {
+    const auto* cells = row.findField<dynamic_ptr>("children"_key);
+    if (!cells || !*cells || (*cells)->size() == 0) // a column
+      return;
+    const field& first = (**cells)[size_t{0}];
+    const auto caption = first.is<dynamic_ptr>() ? first.as<dynamic_ptr>() : dynamic_ptr{nullptr};
+    if (caption && unused.count(caption->get_as<std::string>("text"_key, std::string{})))
+      row["visible"_key] = false;
+  });
+
+  if (params.kind == shape_kind::line || params.kind == shape_kind::polygon || params.kind == shape_kind::spline) {
+    auto caption = stamp_widget(gs, "Label"_key, base_path + ".shape_points.caption");
+    (*caption)["text"_key] = "Points: " + std::to_string(params.points.size());
+    (*caption)["tooltip"_key] = std::string{
+        "Drag them in the Scene view. The small handle in the middle of a section adds one, Alt+click removes one."};
+    auto reset = stamp_widget(gs, "Button"_key, base_path + ".shape_points.reset");
+    (*reset)["label"_key] = std::string{"Reset"};
+    (*reset)["tooltip"_key] = std::string{"Go back to the few points this shape starts with"};
+    (*reset)["enabled"_key] = !read_only_;
+    shape_buttons_[wish_id_of(reset)] = {component_class, shape_action::reset_points};
+    append_property_row(gs, base_path + ".shape_points", caption, reset);
+  }
+
+  const auto add_item = [&](const char* label, const char* icon, shape_action action, bool enabled) {
+    auto item = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.shape" + std::to_string(static_cast<int>(action)));
+    const auto index = static_cast<int32_t>(menu_items->size());
+    (*item)["label"_key] = std::string{label};
+    if (icon)
+      (*item)["icon"_key] = wish_icon(icon);
+    (*item)["enabled"_key] = enabled;
+    (*item)["order"_key] = index;
+    shape_buttons_[wish_id_of(item)] = {component_class, action};
+    (*menu_items)[static_cast<size_t>(index)] = dynamic_ptr{item};
+  };
+  add_item("Copy Shape", "copy", shape_action::copy, params.kind != shape_kind::none);
+  // What was copied may change while the menu is built: checked on the click.
+  add_item("Paste Shape", nullptr, shape_action::paste, !read_only_);
+}
+
+void inspector_window::on_shape_button(context& gs, key_t widget_id) {
+  const auto it = shape_buttons_.find(widget_id);
+  const auto selection = inspected_selection(gs);
+  object* obj = selection && it != shape_buttons_.end() ? resolve_object(gs, *selection) : nullptr;
+  if (!obj || !gs.editor_manager)
+    return;
+  const auto [klass, action] = it->second;
+  auto* comp = dynamic_cast<shaped_component*>(obj->find_component(klass));
+  const ShapeFields* fields = shape_fields_of(klass);
+  if (!comp || !fields)
+    return;
+  const shape_params from = comp->shape().params();
+  gs.editor_manager->set_active_shape(klass);
+  if (action == shape_action::copy) {
+    gs.editor_manager->set_copied_shape(from);
+    return;
+  }
+  if (action == shape_action::reset_points) {
+    shape_params box{.kind = shape_kind::box, .width = 64.0f, .height = 64.0f};
+    edit_shape(gs, *selection, klass, from, converted_shape(box, from.kind), "Reset shape points");
+    return;
+  }
+  const auto copied = gs.editor_manager->copied_shape();
+  if (!copied)
+    return;
+  const shape_kind kind = fitting_kind(*fields, copied->kind);
+  if (kind == shape_kind::none) {
+    log_warning(kLogEditor, "a " + shape_kind_name(copied->kind) + " cannot be pasted on a " +
+                                class_display_name("genie"_key, klass));
+    return;
+  }
+  edit_shape(gs, *selection, klass, from, converted_shape(*copied, kind), "Paste shape");
 }
 
 void inspector_window::build_reference_slots(context& gs, const std::string& base_path, key_t component_class,
@@ -1582,6 +1723,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   object_ref_widgets_.clear();
   clear_buttons_.clear();
   reset_exploration_buttons_.clear();
+  particle_preview_ = {};
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
   asset_lists_.clear();
@@ -1596,6 +1738,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   import_buttons_.clear();
   prefab_component_items_.clear();
   remove_buttons_.clear();
+  shape_buttons_.clear();
   package_unlink_buttons_.clear();
   package_drop_widgets_.clear();
   package_confirm_button_ = key_t{0U};
@@ -1795,6 +1938,27 @@ void inspector_window::on_field_changed(
           kInspectorMergeId);
     }
     return;
+  }
+  object* obj = component_class ? resolve_object(gs, *selection) : nullptr;
+  if (component_class && component_class->id == "ParticleEmitterComponent"_key.id &&
+      edit.field_name.id == "curve_time"_key.id) {
+    suppress_refresh_ = false; // the curves show other times
+    edit_curve_time(gs, *selection, edit.new_value.get_as<key_t>("curve_time"_key, key_t{}));
+    return;
+  }
+  if (const auto* shaped = obj ? dynamic_cast<shaped_component*>(obj->find_component(*component_class)) : nullptr) {
+    // Its handles are the ones to show now.
+    gs.editor_manager->set_active_shape(*component_class);
+    if (edit.field_name.id == "shape"_key.id) {
+      suppress_refresh_ = false; // another kind has other rows
+      const shape_params from = shaped->shape().params();
+      const shape_kind to = shape_kind_of(edit.new_value.get_as<key_t>("shape"_key, key_t{}));
+      // Another kind keeps about the same size and place.
+      if (from.kind != shape_kind::none && to != shape_kind::none) {
+        edit_shape(gs, *selection, *component_class, from, converted_shape(from, to), "Change shape");
+        return;
+      }
+    }
   }
   auto cmd = std::make_unique<set_field_command>(*selection, edit.field_name, edit.new_value, component_class);
   gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
@@ -2230,6 +2394,14 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
         gs.editor_manager->select_asset(target.first, target.second);
+    } else if (event_name == "clicked"_key && particle_preview_.count &&
+        (widget_id.id == wish_id_of(particle_preview_.restart).id ||
+            widget_id.id == wish_id_of(particle_preview_.pause).id)) {
+      if (gs.editor_manager && widget_id.id == wish_id_of(particle_preview_.pause).id)
+        gs.editor_manager->set_particle_preview_paused(!gs.editor_manager->particle_preview_paused());
+      else if (gs.particle_manager)
+        gs.particle_manager->restart_preview();
+      refresh_particle_preview(gs);
     } else if (event_name == "clicked"_key && reset_exploration_buttons_.count(widget_id)) {
       if (auto selection = inspected_selection(gs))
         if (object* owner = resolve_object(gs, *selection))
@@ -2249,6 +2421,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           gs.editor_manager->execute(
               gs, std::make_unique<set_field_command>(*selection, field_name, std::move(fields), component_class));
         }
+    } else if (event_name == "clicked"_key && shape_buttons_.count(widget_id)) {
+      on_shape_button(gs, widget_id);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (event_name == "clicked"_key && solo_widgets_.count(widget_id)) {

@@ -295,6 +295,19 @@ float height_of(const object& obj) {
   return out;
 }
 
+bool plane_upright(const object& obj) {
+  const layer* lyr = obj.owning_layer();
+  const scene* sc = lyr ? lyr->owning_scene() : nullptr;
+  return sc && sc->vertical_physics() && !lyr->screen_space();
+}
+
+transform2d plane_transform(const object& obj, bool upright) {
+  transform2d out = obj.world_transform();
+  if (upright)
+    out.ty = -height_of(obj);
+  return out;
+}
+
 std::vector<object*> object::ordered_children() const {
   std::vector<std::pair<key_t, object*>> found;
   if (const auto* children = findField<dynamic_ptr>("children"_key); children && *children)

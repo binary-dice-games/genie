@@ -5,6 +5,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -217,4 +218,90 @@ TEST_F(PlayModeTest, TimeScaleZeroFreezesTheSimulation) {
   gs_->editor_manager->stop(*gs_);
   frames(1);
   EXPECT_FLOAT_EQ(gs_->game_time->scale(), 1.0f) << "Stop resets the scale";
+}
+
+// -- Paths (spec/74_shapes section 3.4) --------------------------------------
+
+TEST_F(PlayModeTest, AFollowerMovesOnlyInPlayAndStopPutsItBack) {
+  auto& em = *gs_->editor_manager;
+  em.enter_edit_mode(*gs_);
+  auto* box = genie::resolve_object(*gs_, box_);
+  box->remove_component("RigidbodyComponent"_key);
+  auto path = dynamic::create_instance("genie"_key, "PathFollowerComponent"_key);
+  (*path)["points"_key] = std::vector<float>{0, 0, 0, 500};
+  box->set_component("PathFollowerComponent"_key, path);
+  frames(3);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f);
+  for (int round = 0; round < 2; ++round) {
+    em.play(*gs_);
+    frames(5);
+    EXPECT_GT(box_y(), 1.0f);
+    EXPECT_LT(box_y(), 400.0f);
+    em.stop(*gs_);
+    EXPECT_FLOAT_EQ(box_y(), 0.0f);
+    frames(2);
+    EXPECT_FLOAT_EQ(box_y(), 0.0f);
+    const auto* stopped = genie::resolve_object(*gs_, box_)->find_component("PathFollowerComponent"_key);
+    EXPECT_FLOAT_EQ(stopped->get_as<float>("distance"_key, -1.0f), 0.0f);
+  }
+}
+
+// -- Particles (spec/73_particle_shapes sections 5 and 6) --------------------
+
+TEST_F(PlayModeTest, ASelectedEffectRunsInEditModeAndChangesNothing) {
+  auto& em = *gs_->editor_manager;
+  em.enter_edit_mode(*gs_);
+  auto* box = genie::resolve_object(*gs_, box_);
+  auto comp = dynamic::create_instance("genie"_key, "ParticleEmitterComponent"_key);
+  (*comp)["spawn_rate"_key] = 0.0f;
+  (*comp)["burst_count"_key] = std::vector<float>{9.0f, 9.0f};
+  (*comp)["loop"_key] = false;
+  (*comp)["destroy_when_done"_key] = true;
+  (*comp)["life"_key] = std::vector<float>{0.3f, 0.3f};
+  box->set_component("ParticleEmitterComponent"_key, comp);
+  const auto live = [&] { return gs_->particle_manager->debug_live_particle_count(box_.object_id); };
+  const size_t edits = em.undo_depth();
+  ImGuiContext* imgui = ImGui::CreateContext();
+  ImGui::GetIO().DeltaTime = 0.02f;
+  const auto run = [&](int n) {
+    for (int i = 0; i < n; ++i)
+      genie::update_session(renderer_, *gs_);
+  };
+  run(2);
+  EXPECT_EQ(live(), 0u); // not selected
+  em.select(box_);
+  gs_->dirty.store(0);
+  run(2);
+  EXPECT_EQ(live(), 9u);
+  EXPECT_GE(gs_->dirty.load(), 2); // goes on by itself
+  em.set_particle_preview_paused(true);
+  run(60);
+  EXPECT_EQ(live(), 9u);
+  em.set_particle_preview_paused(false);
+  run(20); // over, not yet again
+  EXPECT_EQ(live(), 0u);
+  run(50);
+  EXPECT_EQ(live(), 9u);
+  EXPECT_TRUE(comp->get_as<bool>("playing"_key, false));
+  EXPECT_EQ(em.undo_depth(), edits);
+  EXPECT_NE(genie::resolve_object(*gs_, box_), nullptr);
+  em.set_particle_preview(false);
+  run(1);
+  EXPECT_EQ(live(), 0u);
+  em.set_particle_preview(true);
+  run(2);
+  EXPECT_EQ(live(), 9u);
+  em.clear_selection();
+  run(1);
+  EXPECT_EQ(live(), 0u);
+  em.select(box_);
+  ImGui::DestroyContext(imgui);
+
+  // Played, it ends, and its object leaves. Paused, nothing is previewed.
+  em.play(*gs_);
+  for (int i = 0; i < 100 && genie::resolve_object(*gs_, box_); ++i)
+    frames(1);
+  EXPECT_EQ(genie::resolve_object(*gs_, box_), nullptr);
+  em.stop(*gs_);
+  EXPECT_NE(genie::resolve_object(*gs_, box_), nullptr); // the scene is as it was
 }

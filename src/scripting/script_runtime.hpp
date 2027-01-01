@@ -121,6 +121,9 @@ class script_runtime {
   /// @brief on_late_tick, queued messages/calls, script-published channels,
   ///        and deferred destroy/load operations.
   void late_tick(float dt);
+  /// @brief Removes an object with its children in this frame's
+  ///        `late_tick()`, as `genie.destroy()` does.
+  void destroy_later(std::uint32_t object_id);
   /// @brief Destroy every instance (on_disable/on_destroy), e.g. on Stop.
   void clear();
 

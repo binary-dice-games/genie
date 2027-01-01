@@ -182,8 +182,71 @@ void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, co
     return;
   }
 
-  if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && gs.editor_manager) {
-    ImVec2 mouse = ImGui::GetMousePos();
+  if (!ImGui::IsItemHovered() || !gs.editor_manager)
+    return;
+  const ImVec2 mouse = ImGui::GetMousePos();
+  // The Inspector's object, which its lock keeps apart from the selection.
+  const auto shown_target = [&]() -> std::optional<object_ref> {
+    auto target = gs.editor_manager->current_selection();
+    if (const key_t shown = node.get_as<key_t>("target_object"_key, key_t{0U}); target && shown.id != 0U)
+      target->object_id = shown;
+    return target;
+  };
+  const auto set_keys = [&](std::vector<float> keys) {
+    const auto target = shown_target();
+    if (!target)
+      return;
+    const_cast<wish::ui_element&>(node)["keyframes"_key] = keys;
+    const key_t name = node.get_as<key_t>("target_field"_key, key_t{0U});
+    dynamic value;
+    value[name] = std::move(keys);
+    mut_gs.editor_manager->execute(mut_gs,
+        std::make_unique<set_field_command>(
+            *target, name, std::move(value), node.get_as<key_t>("target_component_class"_key, key_t{0U})));
+  };
+  const auto key_at_mouse = [&]() -> std::optional<size_t> {
+    for (size_t i = 0; i < count; ++i)
+      for (size_t c = 0; c < static_cast<size_t>(value_components); ++c) {
+        const float dx = mouse.x - time_to_x(keyframes[i * stride]);
+        const float dy = mouse.y - value_to_y(keyframes[i * stride + 1 + c]);
+        if (dx * dx + dy * dy <= kCurveNodeHitRadius * kCurveNodeHitRadius)
+          return i;
+      }
+    return std::nullopt;
+  };
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Double-click: add a key. Alt+click: remove one. Drag: change its value.");
+
+  if (ImGui::GetIO().KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (const auto at = key_at_mouse()) {
+      const auto first = keyframes.begin() + static_cast<std::ptrdiff_t>(*at * stride);
+      keyframes.erase(first, first + static_cast<std::ptrdiff_t>(stride));
+      set_keys(std::move(keyframes));
+    }
+    return;
+  }
+  if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !key_at_mouse()) {
+    const float t = std::clamp((mouse.x - origin.x) / width, 0.0f, 1.0f) * domain_max;
+    size_t at = 0;
+    while (at < count && keyframes[at * stride] <= t)
+      ++at;
+    std::vector<float> key(stride, 1.0f);
+    key[0] = t;
+    if (value_components == 1) {
+      key[1] = y_to_value(mouse.y);
+    } else if (count > 0) { // several channels: what the curve is there now
+      const size_t before = at > 0 ? at - 1 : 0, after = std::min(at, count - 1);
+      const float from = keyframes[before * stride], span = keyframes[after * stride] - from;
+      const float f = span > 0.0f ? std::clamp((t - from) / span, 0.0f, 1.0f) : 0.0f;
+      for (size_t c = 1; c < stride; ++c)
+        key[c] = keyframes[before * stride + c] * (1.0f - f) + keyframes[after * stride + c] * f;
+    }
+    keyframes.insert(keyframes.begin() + static_cast<std::ptrdiff_t>(at * stride), key.begin(), key.end());
+    set_keys(std::move(keyframes));
+    return;
+  }
+
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     for (int32_t c = 0; c < value_components && !state.dragging; ++c) {
       for (size_t i = 0; i < count; ++i) {
         float t = keyframes[i * stride];
@@ -193,16 +256,13 @@ void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, co
         float dy = mouse.y - p.y;
         if (dx * dx + dy * dy > kCurveNodeHitRadius * kCurveNodeHitRadius)
           continue;
-        auto selection = gs.editor_manager->current_selection();
+        const auto selection = shown_target();
         if (!selection)
           break;
         state.dragging = true;
         state.keyframe_index = static_cast<int32_t>(i);
         state.channel_index = c;
         state.target = *selection;
-        // The Inspector's object, which its lock keeps apart from the selection.
-        if (const key_t shown = node.get_as<key_t>("target_object"_key, key_t{0U}); shown.id != 0U)
-          state.target.object_id = shown;
         state.component_class = node.get_as<key_t>("target_component_class"_key, key_t{0U});
         state.field_name = node.get_as<key_t>("target_field"_key, key_t{0U});
         state.start_value = v;

@@ -5,56 +5,19 @@
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
-#include "src/math/field_vector_view.hpp"
-
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
-vec2 trigger_component::offset() const {
-  return static_cast<vec2>(vec2_field_view(*cached_field(*this, offset_field_, "offset"_key)));
-}
-
 void register_trigger_component() {
   auto proto = dynamic_ptr{"TriggerComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("trigger"));
-  proto->addField(
-      "shape"_rkey,
-      field{
-          "Box"_key,
-          attr<DisplayName>("Shape"),
-          attr<Description>("One of \"Box\", \"Circle\"."),
-          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
-          attr<Category>("Trigger"), attr<Order>(0)});
-  proto->addField(
-      "offset"_rkey,
-      field{
-          std::vector<float>{0.0f, 0.0f},
-          attr<DisplayName>("Offset"),
-          attr<Description>("Shape centre relative to the object origin, in the object's local space (scaled and "
-                            "rotated with it), as on a Rigidbody."),
-          attr<Category>("Trigger"), attr<Order>(0)});
-  proto->addField(
-      "width"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Width"),
-          attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
-          attr<Category>("Trigger"), attr<Order>(1)});
-  proto->addField(
-      "height"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Height"),
-          attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
-          attr<Category>("Trigger"), attr<Order>(2)});
-  proto->addField(
-      "radius"_rkey,
-      field{
-          float{0.5f},
-          attr<DisplayName>("Radius"),
-          attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
-          attr<Category>("Trigger"), attr<Order>(3)});
+  register_shape_fields(*proto,
+      {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
+          .area = true,
+          .category = "Trigger",
+          .description = "The sensor's area.",
+          .color = 0x3CE6E6});
   proto->addField(
       "collision_layer"_rkey,
       field{

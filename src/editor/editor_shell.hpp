@@ -181,6 +181,7 @@ class editor_shell : public wish::form {
     toggle_grid,
     toggle_snap, ///< toolbar Snap to Grid
     toggle_cull_preview, ///< View > Preview Cull Volumes (spec/67_cull_volumes)
+    toggle_particle_preview, ///< View > Preview Particles (spec/73_particle_shapes)
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,
     toggle_physics_overlay,

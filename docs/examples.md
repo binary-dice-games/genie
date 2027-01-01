@@ -22,6 +22,7 @@ The app has no content of its own. With no `--project`, it opens a
 ./build/app/genie --list_scenes                    # print the project's scenes
 ./build/app/genie --mode game --scene scenes/persistence.scene   # save/load demo
 ./build/app/genie --mode game --scene scenes/tilemap_blocks.scene  # an island of colored shapes (T: turn the view)
+./build/app/genie --mode game --scene scenes/shapes.scene  # polygon areas, a patrol, a spline (Tab: triggers)
 ./build/app/genie --mode game --scene scenes/cull_volumes.scene  # a house that opens (T: one room only)
 ```
 

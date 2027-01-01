@@ -43,6 +43,9 @@ Component classes derive from `bdg::genie::component`, override `clone_ptr()`
 and are registered with `register_component_class()`. Prefix class names with
 the game's name: they share one namespace.
 
+A component that needs an area or a path gets its fields, viewport handles and
+script methods from one call: [shapes.md](shapes.md#in-c-extensions).
+
 ## Changing what an object shows
 
 Use a component's setters (`pose->set_position()`, `sprite->set_color()`,

@@ -275,7 +275,7 @@ TEST_F(ParticleManagerTest, EmitterEvictedWhenComponentDetached) {
   particle_mgr->debug_step(*sc, 1.0f);
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
-  genie::remove_collection_entry(*obj, "components"_key, "ParticleEmitterComponent"_key);
+  obj->remove_component("ParticleEmitterComponent"_key);
   particle_mgr->debug_step(*sc, 0.0f);
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 0u);
 }
@@ -518,7 +518,7 @@ TEST_F(ParticleManagerTest, EmitterCachedAccessorsMatchTheirRegisteredDefaults) 
   EXPECT_EQ(comp->sprite_animation(), "");
   EXPECT_TRUE(comp->frame_curve().empty());
   EXPECT_TRUE(comp->tint_curve().empty());
-  EXPECT_FLOAT_EQ(comp->bounds().min.x, -1000.0f);
+  EXPECT_FLOAT_EQ(comp->bounds().min.x, 0.0f);
   EXPECT_EQ(comp->bounds_mode().id, "Kill"_key.id);
   EXPECT_FALSE(comp->collide_with_geometry());
   EXPECT_FLOAT_EQ(comp->collision_bounce(), 0.5f);
@@ -590,7 +590,7 @@ TEST_F(ParticleManagerTest, EmitterCachedAccessorsSurviveWritesAfterFirstRead) {
 TEST_F(ParticleManagerTest, AttractorAndForceFieldCachedAccessorsSurviveWritesAfterFirstRead) {
   auto att =
       dynamic::instantiate<genie::particle_attractor_component>("genie"_key, "ParticleAttractorComponent"_key);
-  EXPECT_EQ(att->shape().id, "Point"_key.id); // Warm every cached field*.
+  EXPECT_EQ(att->shape().kind(), genie::shape_kind::point); // Warm every cached field*.
   EXPECT_FLOAT_EQ(att->strength(), 100.0f);
   EXPECT_FLOAT_EQ(att->falloff_radius(), 200.0f);
   EXPECT_FLOAT_EQ(att->length(), 200.0f);
@@ -600,7 +600,7 @@ TEST_F(ParticleManagerTest, AttractorAndForceFieldCachedAccessorsSurviveWritesAf
   (*att)["falloff_radius"_key] = 10.0f;
   (*att)["length"_key] = 5.0f;
 
-  EXPECT_EQ(att->shape().id, "Line"_key.id);
+  EXPECT_EQ(att->shape().kind(), genie::shape_kind::line);
   EXPECT_FLOAT_EQ(att->strength(), -50.0f);
   EXPECT_FLOAT_EQ(att->falloff_radius(), 10.0f);
   EXPECT_FLOAT_EQ(att->length(), 5.0f);

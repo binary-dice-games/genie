@@ -17,6 +17,9 @@
       "fps": 60,
       "texture_filter": "PixelArt"
     },
+    "physics": {
+      "units_per_meter": 32
+    },
     "controls": {
       "sticks": {
         "move": { "action": "Player/Move" }

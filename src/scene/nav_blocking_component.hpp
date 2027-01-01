@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 namespace bdg::genie {
 
@@ -18,12 +19,9 @@ namespace bdg::genie {
  * (see `spec/17_navigation/DESIGN.md`).
  *
  * Fields (registered by `register_nav_blocking_component()`):
- *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`,
- *    matching `rigidbody_component`/`trigger_component`'s own convention.
- *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents.
- *    Ignored unless `"shape"` is `"Box"_key`.
- *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless
- *    `"shape"` is `"Circle"_key`.
+ *  - the shape fields (`shape_fields.hpp`): `"shape"` (`"Box"`, `"Circle"`,
+ *    `"Polygon"`, `"Spline"`), `"offset"`, `"width"`, `"height"`, `"radius"`
+ *    and `"points"`.
  *  - `"blocking"` (`bool`, default `true`) -- whether this obstacle
  *    currently blocks navigation. A script flips this directly (e.g. a
  *    door sets it `false` on open, `true` on close) -- there is no
@@ -44,17 +42,11 @@ namespace bdg::genie {
  *
  * `blocking()` is a cached read accessor (`component.hpp`'s "Hot field
  * pointer cache" section) -- `nav_manager::tick()` re-reads it from every
- * NavBlockingComponent every tick. `"shape"`/`"width"`/`"height"`/`"radius"`
- * stay plain `get_as()` calls: `nav_manager.cpp`'s `shape_world_aabb()`/
- * `point_in_shape_local()` read them generically off a `const bison::
- * dynamic&`, shared across this class, `nav_terrain_component`, and
- * `rigidbody_component` (whose shape config is otherwise cold, read only at
- * Box2D body creation) -- not worth a three-way typed split for one hot
- * caller.
+ * NavBlockingComponent every tick, and with it `shape_revision()`.
  */
-class nav_blocking_component : public component {
+class nav_blocking_component : public shaped_component {
  public:
-  explicit nav_blocking_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit nav_blocking_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a `nav_blocking_component`
   ///        clone stays a `nav_blocking_component` (see `component`'s doc
