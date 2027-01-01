@@ -8,6 +8,7 @@
 
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 #include <cstdint>
 
@@ -93,9 +94,9 @@ namespace bdg::genie {
  * (spec/11_physics/DESIGN.md's "`physics_manager`" section); `tick()` detects a
  * new request id since it last looked and applies the pending value then.
  */
-class rigidbody_component : public component {
+class rigidbody_component : public shaped_component {
  public:
-  explicit rigidbody_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit rigidbody_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a `rigidbody_component` clone
   ///        stays a `rigidbody_component` (see `component`'s doc comment).
@@ -179,8 +180,6 @@ class rigidbody_component : public component {
   std::int32_t position_request_id() const {
     return cached_field_or<std::int32_t>(*this, position_request_id_field_, bison::key_t{"position_request_id"}, 0);
   }
-  /// @brief Cached read of `"offset"` (collider centre in object-local space).
-  vec2 offset() const;
   /// @brief Cached read of `"pending_velocity"` via `vec2_field_view`.
   vec2 pending_velocity() const;
   /// @brief Cached read of `"pending_impulse"` via `vec2_field_view`.
@@ -201,7 +200,6 @@ class rigidbody_component : public component {
  private:
   mutable bison::field_cache collision_layer_field_;
   mutable bison::field_cache collides_with_field_;
-  mutable bison::field_cache offset_field_;
   mutable bison::field_cache body_type_field_;
   mutable bison::field_cache density_field_;
   mutable bison::field_cache friction_field_;

@@ -33,10 +33,6 @@ void rigidbody_component::observe_velocity(float x, float y) {
   vec2_field_view(*ensured_field(*this, velocity_field_, "velocity"_key)) = vec2{x, y};
 }
 
-vec2 rigidbody_component::offset() const {
-  return static_cast<vec2>(vec2_field_view(*cached_field(*this, offset_field_, "offset"_key)));
-}
-
 vec2 rigidbody_component::pending_velocity() const {
   return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_velocity_field_, "pending_velocity"_key)));
 }
@@ -60,46 +56,15 @@ void register_rigidbody_component() {
           attr<Description>("One of \"Static\", \"Dynamic\", \"Kinematic\"."),
           attr<Enum>(Enum::table{{"Static", 0}, {"Dynamic", 1}, {"Kinematic", 2}}),
           attr<Category>("Body"), attr<Order>(0)});
-  proto->addField(
-      "shape"_rkey,
-      field{
-          "Box"_key,
-          attr<DisplayName>("Shape"),
-          attr<Description>("One of \"Box\", \"Circle\", \"Sprite\". \"Sprite\" uses the collider drawn on "
-                            "the shown atlas image (Inspector, atlas image selected), placed on the "
-                            "SpriteComponent quad; Box with Width/Height when the image has none."),
-          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}, {"Sprite", 2}}),
-          attr<Category>("Body"), attr<Order>(5)});
-  proto->addField(
-      "offset"_rkey,
-      field{
-          std::vector<float>{0.0f, 0.0f},
-          attr<DisplayName>("Offset"),
-          attr<Description>("Collider centre relative to the object origin, in the object's local space "
-                            "(scaled and rotated with it). Use it when the origin is not the sprite's "
-                            "centre, e.g. an image pivot at the feet."),
-          attr<Category>("Body"), attr<Order>(6)});
-  proto->addField(
-      "width"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Width"),
-          attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
-          attr<Category>("Body"), attr<Order>(7)});
-  proto->addField(
-      "height"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Height"),
-          attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
-          attr<Category>("Body"), attr<Order>(8)});
-  proto->addField(
-      "radius"_rkey,
-      field{
-          float{0.5f},
-          attr<DisplayName>("Radius"),
-          attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
-          attr<Category>("Body"), attr<Order>(9)});
+  register_shape_fields(*proto,
+      {.kinds = {shape_kind::box, shape_kind::circle},
+          .extra = {"Sprite"},
+          .area = true,
+          .order = 5,
+          .category = "Body",
+          .description = "\"Sprite\" uses the collider drawn on the shown atlas image (Inspector, atlas image "
+                         "selected), placed on the SpriteComponent quad; Box with Width/Height when the image has "
+                         "none."});
   proto->addField(
       "density"_rkey,
       field{

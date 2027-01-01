@@ -373,6 +373,16 @@ bool visible_in_tree(const object& obj);
 ///        linked parents.
 float height_of(const object& obj);
 
+/// @brief Whether what @p obj has in the scene plane (colliders, shapes)
+///        stands upright: in a vertical-plane scene, but not on a
+///        screen-space layer. False for an object in no scene.
+bool plane_upright(const object& obj);
+
+/// @brief @p obj's place in the scene plane: its world transform, or when
+///        @p upright its world scale and rotation at (x, -height)
+///        (spec/55_side_view/DESIGN.md section 3.4). Requires linked parents.
+transform2d plane_transform(const object& obj, bool upright);
+
 /**
  * @brief Insert @p entry under @p entry_key into @p owner's named-collection
  * field @p field_name (e.g. `object::"children"`, `object::"components"`,

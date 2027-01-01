@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 namespace bdg::genie {
 
@@ -20,12 +21,9 @@ namespace bdg::genie {
  * UX wholesale rather than a dedicated cell-painting tool.
  *
  * Fields (registered by `register_nav_terrain_component()`):
- *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`,
- *    matching `rigidbody_component`/`trigger_component`'s own convention.
- *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents.
- *    Ignored unless `"shape"` is `"Box"_key`.
- *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless
- *    `"shape"` is `"Circle"_key`.
+ *  - the shape fields (`shape_fields.hpp`): `"shape"` (`"Box"`, `"Circle"`,
+ *    `"Polygon"`, `"Spline"`), `"offset"`, `"width"`, `"height"`, `"radius"`
+ *    and `"points"`.
  *  - `"cost_multiplier"` (`float`, default `1.0`) -- multiplies the
  *    traversal cost of every grid cell this shape covers (`<1.0` = cheaper/
  *    "road", `>1.0` = pricier/"rough terrain"). A road tile is a placed
@@ -41,9 +39,9 @@ namespace bdg::genie {
  * `max(existing, this one's multiplier)` to that cell, not the product --
  * see `nav_grid::apply_terrain_cost()`.
  */
-class nav_terrain_component : public component {
+class nav_terrain_component : public shaped_component {
  public:
-  explicit nav_terrain_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit nav_terrain_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a `nav_terrain_component`
   ///        clone stays a `nav_terrain_component` (see `component`'s doc

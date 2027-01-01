@@ -25,6 +25,7 @@ genie_add_test(genie_scene_tests
   test_scene_grid.cpp
   test_component_cache.cpp
   test_cull_volumes.cpp
+  test_shape_fields.cpp
 )
 target_compile_definitions(genie_scene_tests PRIVATE SKETCH_LIBRARY_DIR="${CMAKE_SOURCE_DIR}/resources/sketch/library" SKETCH_TEST_FONT="${CMAKE_SOURCE_DIR}/resources/sketch/fonts/Caveat-Regular.ttf")
 target_compile_definitions(genie_scene_tests PRIVATE GENIE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

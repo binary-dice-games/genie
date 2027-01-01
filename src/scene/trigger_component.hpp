@@ -8,6 +8,7 @@
 
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 namespace bdg::genie {
 
@@ -20,14 +21,9 @@ namespace bdg::genie {
  * interfering when both are present on the same object.
  *
  * Fields (registered by `register_trigger_component()`):
- *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
- *  - `"offset"` (`vec2`, default 0, 0) -- the shape's centre in the object's
- *    local space, as on a `rigidbody_component`.
- *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents,
- *    matching `rigidbody_component`'s own convention. Ignored unless
- *    `"shape"` is `"Box"_key`.
- *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless
- *    `"shape"` is `"Circle"_key`.
+ *  - the shape fields (`shape_fields.hpp`): `"shape"` (`"Box"`, `"Circle"`,
+ *    `"Polygon"`, `"Spline"`), `"offset"`, `"width"`, `"height"`, `"radius"`
+ *    and `"points"`.
  *  - `"collision_layer"`/`"collides_with"` (string) -- as on a
  *    `rigidbody_component`.
  *
@@ -79,9 +75,9 @@ namespace bdg::genie {
  *    HUD, a quest tracker) but still wants to react to a specific object
  *    entering/exiting a trigger, via `event_manager::subscribe()`.
  */
-class trigger_component : public component {
+class trigger_component : public shaped_component {
  public:
-  explicit trigger_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit trigger_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a `trigger_component` clone
   ///        stays a `trigger_component` (see `component`'s doc comment).
@@ -90,9 +86,6 @@ class trigger_component : public component {
     clone_into(*result);
     return result;
   }
-
-  /// @brief Cached `"offset"` field: the shape's centre, local.
-  vec2 offset() const;
 
   /// @brief Cached `get_as<string>("collision_layer"_key, "")`: the layer it
   ///        is on (`collision_layers`).
@@ -106,7 +99,6 @@ class trigger_component : public component {
   }
 
  private:
-  mutable bison::field_cache offset_field_;
   mutable bison::field_cache collision_layer_field_;
   mutable bison::field_cache collides_with_field_;
 };

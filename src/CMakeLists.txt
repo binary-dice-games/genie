@@ -17,6 +17,16 @@ add_library(genie_math INTERFACE
 )
 target_include_directories(genie_math INTERFACE ${CMAKE_SOURCE_DIR})
 
+# Shapes and polygons (spec/74_shapes): pure C++ like genie_math, but compiled.
+add_library(genie_shape STATIC
+  math/polygon.hpp
+  math/polygon.cpp
+  math/shape2d.hpp
+  math/shape2d.cpp
+)
+target_include_directories(genie_shape PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_shape PUBLIC genie_math)
+
 # genie_math itself stays free of any wish/bison dependency (see
 # tests/CMakeLists.txt's comment on why its tests are wired in directly).
 # field_array_view.hpp/field_vector_view.hpp bridge genie_math's types to
@@ -79,7 +89,7 @@ add_library(genie_sketch STATIC
   sketch/sketch_raster.cpp
 )
 target_include_directories(genie_sketch PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_sketch PUBLIC genie_math)
+target_link_libraries(genie_sketch PUBLIC genie_math genie_shape)
 if(NOT GENIE_RELOCATABLE) # a release sets it beside the executable (app/install_layout.hpp)
   target_compile_definitions(genie_sketch PRIVATE GENIE_SKETCH_DEFAULT_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")
 endif()
@@ -740,6 +750,8 @@ add_library(genie_core STATIC
   scene/video_component.cpp
   scene/rigidbody_component.hpp
   scene/rigidbody_component.cpp
+  scene/shape_fields.hpp
+  scene/shape_fields.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
   scene/floor_agent_component.hpp
@@ -797,6 +809,7 @@ add_library(genie_core STATIC
   imgui/viewport_passes.cpp
   imgui/viewport_common.hpp
   imgui/viewport_common.cpp
+  imgui/physics_plane_view.hpp
   imgui/viewport_editor.hpp
   imgui/viewport_picking.cpp
   imgui/injected_input.cpp
@@ -883,7 +896,7 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf genie_shader_text
+target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_shape genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf genie_shader_text
   genie_source_tree)
 # Script debugger endpoint (spec/58_script_debugger): the per-process
 # service script_manager registers every scripted session with.

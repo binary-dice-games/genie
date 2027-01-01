@@ -12,35 +12,11 @@ using namespace bdg::bison;
 void register_nav_terrain_component() {
   auto proto = dynamic_ptr{"NavTerrainComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("nav_terrain"));
-  proto->addField(
-      "shape"_rkey,
-      field{
-          "Box"_key,
-          attr<DisplayName>("Shape"),
-          attr<Description>("One of \"Box\", \"Circle\"."),
-          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
-          attr<Category>("Terrain"), attr<Order>(0)});
-  proto->addField(
-      "width"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Width"),
-          attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
-          attr<Category>("Terrain"), attr<Order>(1)});
-  proto->addField(
-      "height"_rkey,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Height"),
-          attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
-          attr<Category>("Terrain"), attr<Order>(2)});
-  proto->addField(
-      "radius"_rkey,
-      field{
-          float{0.5f},
-          attr<DisplayName>("Radius"),
-          attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
-          attr<Category>("Terrain"), attr<Order>(3)});
+  register_shape_fields(*proto,
+      {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
+          .area = true,
+          .category = "Terrain",
+          .description = "The cells whose centre is inside have the cost."});
   proto->addField(
       "cost_multiplier"_rkey,
       field{
@@ -49,7 +25,7 @@ void register_nav_terrain_component() {
           attr<Description>("Multiplies traversal cost of every grid cell this shape covers, "
                             "applied at bake time. <1.0 = cheaper (\"road\"), >1.0 = pricier "
                             "(\"rough terrain\"). Overlapping zones take the max, not the product."),
-          attr<Category>("Terrain"), attr<Order>(4)});
+          attr<Category>("Terrain"), attr<Order>(10)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Terrain Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Navigation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("terrain"), 20));

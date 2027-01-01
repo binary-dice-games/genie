@@ -11,6 +11,9 @@ triggers, colliders and nav zones handles; 4 to 6 add the new abilities.
 [../73_particle_shapes/PLAN.md](../73_particle_shapes/PLAN.md) may start after
 step 3.
 
+Order used: 1, then 2, 4 and 5 together, since they rewrite the same functions
+of physics and navigation; then 3, spec 73, 6 and 7.
+
 ## Step 1: geometry
 
 **Goal:** every question about a shape is answered by pure code (section 3.1).
@@ -31,7 +34,8 @@ step 3.
 - Zero and negative sizes, too few points.
 - Sketch and occlusion tests unchanged.
 
-**Status: planned.**
+**Status: done.** `polygon.*` and `shape2d.*` are a small static library of their
+own, `genie_shape`, because `genie_math` is header-only.
 
 ## Step 2: shape fields
 
@@ -57,7 +61,9 @@ functions named in section 4 removed.
 **Performance:** physics and navigation ticks of a platformer level, before
 and after: no measurable change. Record the numbers here.
 
-**Status: planned.**
+**Status: done**, performance still to be recorded. The cache became a base class,
+`shaped_component`, instead of a member (DESIGN 3.2). Physics keeps treating
+screen-space layers of a vertical scene as it did.
 
 ## Step 3: gizmo and Inspector
 
@@ -95,7 +101,7 @@ concave polygon and a smooth one; no events between pieces; a body inside when
 the shape grows over it or shrinks away; resizing a box during play; levels;
 vertical scene; a crossing polygon gives no events and one warning.
 
-**Status: planned.**
+**Status: done.**
 
 ## Step 5: navigation
 
@@ -108,7 +114,7 @@ when its shape changes.
 polygon; a path around it and through a costly one; changing a blocking shape
 during play; vertical scene.
 
-**Status: planned.**
+**Status: done.**
 
 ## Step 6: paths
 

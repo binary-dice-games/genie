@@ -8,6 +8,7 @@
 /// span local `[0, size]`; point kinds use `points`.
 #include "src/sketch/sketch_geometry.hpp"
 
+#include "src/math/polygon.hpp"
 #include "src/math/random.hpp"
 
 #include <algorithm>
@@ -35,22 +36,7 @@ vec2 to_local(const sketch_shape& s, vec2 world) {
 }
 
 float seg_distance(vec2 p, vec2 a, vec2 b) {
-  vec2 ab = b - a;
-  float len2 = ab.dot(ab);
-  float t = len2 > 0.0f ? std::clamp((p - a).dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
-  return (p - (a + ab * t)).length();
-}
-
-bool ring_contains(const std::vector<vec2>& ring, vec2 p) {
-  bool inside = false;
-  std::size_t n = ring.size();
-  for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-    const vec2& a = ring[i];
-    const vec2& b = ring[j];
-    if (((a.y > p.y) != (b.y > p.y)) && (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x))
-      inside = !inside;
-  }
-  return inside;
+  return std::sqrt(segment_distance2(p, a, b));
 }
 
 float outline_distance(const sketch_shape& s, vec2 p) {

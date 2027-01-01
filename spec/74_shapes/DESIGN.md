@@ -121,9 +121,11 @@ kind and sizes, and the Inspector category. Only the fields of offered kinds
 are registered. The class is marked with a `ShapeFields` attribute; gizmo and
 Inspector find users by it, never by class name.
 
-A component keeps a `shape_cache` member, whose `get(component)` returns the
-`const shape2d&`, rebuilt when a field differs from the last call. Its
-`revision()` changes with it, so physics and navigation rebuild only then.
+A component with a shape derives from `shaped_component`. Its `shape()` returns
+the `const shape2d&`, rebuilt when a field differs from the last call, and
+`shape_revision()` changes with it, so physics and navigation rebuild only
+then. `shape_transform()` says where the shape is; it is virtual for the path
+follower's anchor (3.4).
 
 | Component | Kinds | Default | The shape is |
 |---|---|---|---|
@@ -145,8 +147,10 @@ component has one shape; none of the planned users needs two.
 
 **Script methods** are registered with the fields, on every user, in world
 coordinates as `pose.position` has them: `shape_contains(position)`,
-`shape_closest(position)`, `shape_length()`, `shape_point(distance)`,
-`shape_direction(distance)`, `shape_sample(u, v)`.
+`shape_closest(position)`, `shape_distance(position)` (how far along the
+nearest outline point is), `shape_length()`, `shape_point(distance)`,
+`shape_direction(distance)`, `shape_sample(u, v)`. Distances and lengths are
+before the object's scale.
 
 ```python
 if self.object.trigger.shape_contains(hero.pose.position): ...
@@ -164,7 +168,9 @@ plane_transform(object, upright) = object.world_transform(),
 ```
 
 `upright` is true in a vertical-plane scene, except on screen-space layers. The
-function is `physics_manager.cpp`'s private one, moved beside `height_of()`.
+function is `physics_manager.cpp`'s private one, moved beside `height_of()`;
+physics itself stands colliders upright on every layer of such a scene, as
+before.
 Questions are answered in local space through the inverse transform, so turned
 and scaled shapes need no code of their own; an object scaled to 0 has no area.
 Under a non-uniform scale a circle is an ellipse, except in physics, which
@@ -274,7 +280,7 @@ or stand in each view as colliders do.
 
 The field group and its methods on all users, `PathFollowerComponent`, the
 callback `on_path_end`; for C++ extensions `shape2d`, `register_shape_fields()`
-and `shape_cache`. MCP needs nothing new.
+and `shaped_component`. MCP needs nothing new.
 
 ## 7. Alternatives considered
 

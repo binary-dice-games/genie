@@ -4,6 +4,7 @@
  * @brief Grid, wireframe, physics, navigation, selection and plane overlays.
  */
 #include "src/imgui/viewport_editor.hpp"
+#include "src/imgui/physics_plane_view.hpp"
 #include "src/animation/property_animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
@@ -144,41 +145,11 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
   });
 }
 
-/// @brief Draws points of the physics plane where the simulation has them
-///        (spec/55_side_view/DESIGN.md section 3.4), so every view shows the
-///        same shapes: lying on the ground of a floor-plane scene, standing at
-///        their depth in a vertical-plane one. A view along the plane sees it
-///        edge on, as a line.
-struct physics_plane_view {
-  view_2d view;
-  /// Points are (x, -height), else floor points.
-  bool vertical = false;
-
-  /// @param lyr  The collider's layer.
-  physics_plane_view(const view_2d& base, const layer& lyr, bool vertical_physics) : view(layer_view(base, lyr)) {
-    // A planar layer (HUD, backdrop) has no heights: it shows (x, y).
-    vertical = vertical_physics && !planar();
-  }
-
-  bool planar() const { return view.level_height <= 0.0f; }
-
-  /// @brief Screen position of plane point @p p; @p across is its coordinate
-  ///        across the plane: the height, or in a vertical scene the depth.
-  ImVec2 at(vec2 p, float across) const {
-    if (planar())
-      return to_im(view.to_screen(p));
-    if (vertical)
-      return to_im(view.to_screen_upright({p.x, across}, {p.x, across + p.y}));
-    return to_im(view.to_screen_upright(p, {p.x, p.y - across}));
-  }
-};
-
 void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* assets) {
   constexpr ImU32 kStaticColor = IM_COL32(80, 230, 110, 255);
   constexpr ImU32 kDynamicColor = IM_COL32(255, 150, 40, 255);
   constexpr ImU32 kKinematicColor = IM_COL32(90, 160, 255, 255);
   constexpr ImU32 kTriggerColor = IM_COL32(60, 230, 230, 255);
-  constexpr int kCircleSegments = 24;
   const bool vertical = sc.vertical_physics();
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -203,32 +174,11 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
     else
       dl->AddPolyline(points.data(), static_cast<int>(points.size()), color, ImDrawFlags_Closed, 1.5f);
   };
-  // Box or circle outline in local space around `center`.
-  auto shape_points = [&](key_t shape, vec2 center, float width, float height, float radius) {
-    std::vector<vec2> pts;
-    if (shape.id == "Circle"_key.id) {
-      for (int i = 0; i < kCircleSegments; ++i) {
-        const float a = 6.2831853f * float(i) / float(kCircleSegments);
-        pts.push_back({center.x + radius * std::cos(a), center.y + radius * std::sin(a)});
-      }
-    } else {
-      const float hw = 0.5f * width;
-      const float hh = 0.5f * height;
-      pts = {{center.x - hw, center.y - hh}, {center.x + hw, center.y - hh}, {center.x + hw, center.y + hh},
-          {center.x - hw, center.y + hh}};
-    }
-    return pts;
-  };
-  // An object's own shape, placed as `plane_transform()` in
-  // physics_manager.cpp places it.
+  // An object's own shape, where physics places it.
   auto draw_object_shape = [&](const physics_plane_view& view, object& obj, const std::vector<vec2>& local,
                                ImU32 color) {
-    transform2d world = obj.world_transform();
-    const float height = height_of(obj);
-    const float across = view.vertical ? world.ty : height;
-    if (view.vertical)
-      world.ty = -height;
-    draw_outline(view, world, local, across, color);
+    const float across = view.vertical ? obj.world_transform().ty : height_of(obj);
+    draw_outline(view, plane_transform(obj, view.vertical), local, across, color);
   };
   auto body_color = [&](const rigidbody_component& rb) {
     const key_t type = rb.get_as<key_t>("body_type"_key, "Static"_key);
@@ -240,19 +190,13 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer& lyr, object& obj, rigidbody_component& rb) {
         const body_collider c = rigidbody_collider(obj, rb, assets);
-        if (c.pending)
-          return;
-        draw_object_shape({base, lyr, vertical}, obj,
-            shape_points(c.circle ? "Circle"_key : "Box"_key, c.centre, 2.0f * c.half.x, 2.0f * c.half.y, c.radius),
-            body_color(rb));
+        if (!c.pending)
+          draw_object_shape({base, lyr, vertical}, obj, c.shape().outline(), body_color(rb));
       });
 
   sc.for_each_component<trigger_component>(
       "TriggerComponent"_key, [&](layer& lyr, object& obj, trigger_component& tr) {
-        const body_collider c = trigger_collider(tr);
-        draw_object_shape({base, lyr, vertical}, obj,
-            shape_points(c.circle ? "Circle"_key : "Box"_key, c.centre, 2.0f * c.half.x, 2.0f * c.half.y, c.radius),
-            kTriggerColor);
+        draw_object_shape({base, lyr, vertical}, obj, tr.shape().outline(), kTriggerColor);
       });
 
   sc.for_each_component<tilemap_component>(

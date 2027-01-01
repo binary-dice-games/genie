@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include "src/math/polygon.hpp"
 #include "src/math/vec2.hpp"
 
 #include <algorithm>
@@ -153,15 +154,6 @@ struct polygon_probe {
   float min_dist2 = std::numeric_limits<float>::max();
 };
 
-inline float point_segment_dist2(vec2 p, vec2 a, vec2 b) {
-  const vec2 e = b - a;
-  const float len2 = e.x * e.x + e.y * e.y;
-  float t = len2 > 0.0f ? ((p.x - a.x) * e.x + (p.y - a.y) * e.y) / len2 : 0.0f;
-  t = std::clamp(t, 0.0f, 1.0f);
-  const vec2 d = a + e * t - p;
-  return d.x * d.x + d.y * d.y;
-}
-
 } // namespace detail
 
 /**
@@ -178,13 +170,10 @@ inline std::vector<int> polygons_containing(const std::vector<edge>& edges, vec2
     }
     detail::polygon_probe& pr = probes[e.polygon];
     // Crossing of the +x ray from p with the edge (half-open rule).
-    if ((e.a.y > p.y) != (e.b.y > p.y)) {
-      const float x = e.a.x + (p.y - e.a.y) / (e.b.y - e.a.y) * (e.b.x - e.a.x);
-      if (x > p.x) {
-        ++pr.crossings;
-      }
+    if (ray_crosses_edge(p, e.a, e.b)) {
+      ++pr.crossings;
     }
-    pr.min_dist2 = std::min(pr.min_dist2, detail::point_segment_dist2(p, e.a, e.b));
+    pr.min_dist2 = std::min(pr.min_dist2, segment_distance2(p, e.a, e.b));
   }
   std::vector<int> ids;
   for (const auto& [id, pr] : probes) {

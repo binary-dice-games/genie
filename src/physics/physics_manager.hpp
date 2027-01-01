@@ -11,6 +11,7 @@
 
 #include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/math/shape2d.hpp"
 #include "src/math/vec2.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -29,7 +30,6 @@ class scene;
 
 class asset_manager;
 class rigidbody_component;
-class trigger_component;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
@@ -333,6 +333,9 @@ struct body_collider {
   vec2 centre{0.0f, 0.0f};
   vec2 half{0.0f, 0.0f};
   float radius = 0.0f;
+
+  /// @brief As the shape it is.
+  shape2d shape() const;
 };
 
 /**
@@ -345,10 +348,6 @@ struct body_collider {
  * box. Starts loading the atlas if needed.
  */
 body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets);
-
-/// @brief The sensor shape of @p tr in its object's local space, as
-///        `rigidbody_collider()`.
-body_collider trigger_collider(const trigger_component& tr);
 
 /**
  * @brief Register `"__GeniePhysicsManager"` in the `"genie"` bison
