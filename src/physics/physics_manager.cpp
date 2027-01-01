@@ -978,22 +978,28 @@ bool pose_as_written(const world_state& state, const tracked_body& tb) {
       pose->get_as<float>("rotation"_key, 0.0f) == tb.written_rotation;
 }
 
-// A network replica's non-Static body (spec/39_networking/DESIGN.md
-// section 10.2) is kinematic, placed at the displayed (replicated) pose and
-// moving with the replicated velocity, so local contacts with it stay
-// plausible; its authority simulates it. When this app becomes its
-// authority, the body gets its own type back.
-void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidbody_component& rb) {
-  const bool remote = state.is_remote && *state.is_remote && (*state.is_remote)(obj);
+// Gives @p tb the type it should have now: its "body_type", also when that
+// changes while the body exists, which keeps its place and, unless it becomes
+// Static, its motion. A network replica's non-Static body
+// (spec/39_networking/DESIGN.md section 10.2) is kinematic instead; its
+// authority simulates it. Before resync_body(): Box2D ignores a velocity set
+// on a static body.
+void resync_type(world_state& state, tracked_body& tb, const object& obj, rigidbody_component& rb) {
   const b2BodyType natural = body_type_of(rb.body_type());
-  if (natural == b2_staticBody)
+  tb.remote = natural != b2_staticBody && state.is_remote && *state.is_remote && (*state.is_remote)(obj);
+  const b2BodyType type = tb.remote ? b2_kinematicBody : natural;
+  if (type == tb.type)
     return;
-  if (remote != tb.remote) {
-    tb.remote = remote;
-    tb.type = remote ? b2_kinematicBody : natural;
-    b2Body_SetType(tb.body, tb.type);
-  }
-  if (!remote)
+  tb.type = type;
+  b2Body_SetType(tb.body, type);
+  if (type == b2_staticBody)
+    rb.observe_velocity(0.0f, 0.0f); // static bodies are not written back
+}
+
+// Places a replica's body at the displayed (replicated) pose, moving with the
+// replicated velocity, so local contacts with it stay plausible.
+void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidbody_component& rb) {
+  if (!tb.remote)
     return;
   transform2d world = plane_transform(obj, state.vertical);
   b2Body_SetTransform(tb.body, {world.tx, world.ty}, b2MakeRot(split_transform(obj, world).rotation));
@@ -1050,8 +1056,11 @@ void sync_pre_step(scene& sc, world_state& state) {
           it = state.bodies.find(obj_id);
           if (it == state.bodies.end())
             return; // a "Sprite" shape waiting for its atlas
-        } else if (!it->second.remote) {
-          resync_body(state, it->second, obj, rb);
+          resync_type(state, it->second, obj, rb);
+        } else {
+          resync_type(state, it->second, obj, rb);
+          if (!it->second.remote)
+            resync_body(state, it->second, obj, rb);
         }
         tracked_body& tb = it->second;
         tb.seen_pass = pass;
@@ -1128,6 +1137,7 @@ void sync_step(world_state& state) {
   for (auto& [id, tb] : state.bodies) {
     if (!tb.obj || !tb.rb)
       continue;
+    resync_type(state, tb, *tb.obj, *tb.rb);
     if (!tb.remote) {
       resync_body(state, tb, *tb.obj, *tb.rb);
       apply_teleport(state, tb, *tb.rb);

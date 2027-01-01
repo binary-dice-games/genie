@@ -35,6 +35,11 @@ the origin is an image pivot rather than the sprite centre), box
 `"gravity_scale"`, `"linear_damping"`/`"angular_damping"`,
 `"linear_friction"` and `"restitution_combine"`.
 
+**`"body_type"` may change while playing.** `resync_type()` sets it on the living
+body before the next step. The body keeps its place, and its velocity unless it
+becomes `Static`. A velocity set together with the new type counts for that type.
+The same function makes a network replica's body kinematic.
+
 **`"linear_friction"`** is a constant deceleration, which Box2D does not have:
 `apply_linear_friction()` takes it off every awake `Dynamic` body's speed before
 each step, so a ball rolling on a top-down table stops at a definite point.
@@ -366,10 +371,6 @@ and `physics_manager` in the manager block, after `audio_manager`.
   every sub-step rather than change-detected.** Cheap and simple, but means a
   script mutating `"friction"` (etc.) takes effect on the very next sub-step,
   not necessarily the same render frame it was written in.
-- **Runtime `"body_type"` changes are not applied to an existing body.**
-  Changing `"Static"`↔`"Dynamic"`↔`"Kinematic"` after a body already exists
-  has no effect until the object is removed and re-added to the scene (which
-  recreates the body from scratch).
 - **`bison::key_t`'s width vs. `void*`** — the `userData`-packing trick is
   safe on every current genie target (`hash_t = uint32_t`), but a future
   64-bit-hash `key_t` would need a fallback (an explicit reverse map) to keep

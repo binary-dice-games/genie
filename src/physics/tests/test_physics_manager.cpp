@@ -2379,6 +2379,38 @@ TEST_F(CollisionLayerTest, ALayerChangedWhilePlayingAppliesToTheNextStep) {
   EXPECT_LT(b.velocity().x, -1.0f);
 }
 
+TEST_F(BallTest, ABodyTypeChangedWhilePlayingAppliesToTheNextStep) {
+  auto wall = add_ball("Wall", 0.0f, 0.0f);
+  auto ball = add_ball("Ball", 20.0f, 0.0f);
+  (*wall.rb)["body_type"_key] = "Static"_key;
+  step(1);
+  ball.rb->set_linear_velocity(-60.0f, 0.0f);
+  step(40);
+  EXPECT_EQ(wall.at().x, 0.0f);
+  EXPECT_GT(ball.at().x, 1.0f) << "stopped by the static one";
+
+  // Dynamic, it can be pushed; a velocity set together with the type counts.
+  (*wall.rb)["body_type"_key] = "Dynamic"_key;
+  wall.rb->set_linear_velocity(0.0f, 30.0f);
+  step(10);
+  const float moved = wall.at().y;
+  EXPECT_GT(moved, 3.0f);
+
+  // Kinematic, it keeps its motion, and nothing pushes it.
+  (*wall.rb)["body_type"_key] = "Kinematic"_key;
+  step(10);
+  EXPECT_GT(wall.at().y, moved + 3.0f);
+  EXPECT_NEAR(wall.velocity().y, 30.0f, 0.5f);
+
+  // Static, it stands where it is, and says so.
+  (*wall.rb)["body_type"_key] = "Static"_key;
+  step(1);
+  const float stands = wall.at().y;
+  step(10);
+  EXPECT_EQ(wall.at().y, stands);
+  EXPECT_EQ(wall.velocity().y, 0.0f);
+}
+
 TEST_F(CollisionLayerTest, TriggersNoticeOnlyTheirLayers) {
   auto zone = make_object_with_pose("Zone", 10.0f, 0.0f);
   auto trigger = add_trigger(*zone, 4.0f, 4.0f);

@@ -22,7 +22,8 @@ namespace bdg::genie {
  * Fields (registered by `register_rigidbody_component()`):
  *  - `"body_type"` (`key_t`, default `"Static"_key`) -- one of
  *    `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to
- *    `b2BodyType` by `physics_manager`.
+ *    `b2BodyType` by `physics_manager`. A change while playing applies to
+ *    the next step.
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`/
  *    `"Sprite"_key` (the shown atlas image's collider on the object's
  *    `SpriteComponent` quad, spec/27_sprite_sorting/DESIGN.md section 3.7;
