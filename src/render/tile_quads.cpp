@@ -40,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -56,23 +57,47 @@ namespace wish = bdg::wish;
 /// The colour painted walls and floors have in the editor's Blocks mode.
 constexpr color3 kClay{0.74f, 0.68f, 0.62f};
 
+/// @brief Draws @p bands of a face again, darker.
+/// @param strength  Multiplies their occlusion.
 template <typename VertexAt>
-void append_ao_quads(frame_builder& frame, const quad_material& material, const tilemap_component& map, ao_mask mask,
+void append_ao_bands(
+    frame_builder& frame,
+    const quad_material& material,
+    std::span<const ao_band> bands,
+    float strength,
     const VertexAt& vertex_at) {
-  std::array<ao_band, 8> bands;
-  const size_t count = ao_bands(mask, map.ao_radius(), map.ao_strength(), bands);
-  for (size_t b = 0; b < count; ++b) {
+  for (const ao_band& band : bands) {
     geometry_vertex verts[4];
     for (size_t i = 0; i < 4; ++i) {
-      verts[i] = vertex_at(bands[b].at[i]);
+      verts[i] = vertex_at(band.at[i]);
       verts[i].r = verts[i].g = verts[i].b = 0.0f;
       // A glowing surface is not darkened.
-      verts[i].a *= bands[b].occlusion[i] * (1.0f - verts[i].emissive);
+      verts[i].a *= band.occlusion[i] * strength * (1.0f - verts[i].emissive);
     }
     frame.append_quad(material, verts);
   }
   if (frame.stats)
-    perf::count(perf::counter_id::ao_quads, static_cast<double>(count));
+    perf::count(perf::counter_id::ao_quads, static_cast<double>(bands.size()));
+}
+
+/// @brief The creases of the face @p at of @p cell: with the cells around it,
+///        and on a floor around the shapes standing there.
+template <typename VertexAt>
+void append_ao_quads(
+    frame_builder& frame,
+    const quad_material& material,
+    const tilemap_component& map,
+    tilemap_ao_cache& ao,
+    tile_coord cell,
+    face_ref at,
+    const VertexAt& vertex_at) {
+  if (const ao_mask mask = ao.mask(cell, at)) {
+    std::array<ao_band, 8> bands;
+    const size_t count = ao_bands(mask, map.ao_radius(), map.ao_strength(), bands);
+    append_ao_bands(frame, material, std::span{bands}.first(count), 1.0f, vertex_at);
+  }
+  if (at.face == tile_face::floor)
+    append_ao_bands(frame, material, ao.rings(cell, at.level), map.ao_strength(), vertex_at);
 }
 
 /// @brief The tint of the faces of one map: its colour, faded (or see-through
@@ -320,8 +345,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     // here with a cache, so every point lies on the ground. An image smaller
     // than its cell has no texels to redraw there.
     auto append_ao = [&](const geometry_vertex& tmpl) {
-      const ao_mask mask = ao ? ao->mask(tile.cell, {}) : ao_mask{0};
-      if (!mask)
+      if (!ao)
         return;
       const rect cell = grid.cell_bounds(tile.cell);
       const vec2 size = l.max - l.min;
@@ -331,7 +355,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         return;
       const tile_polygon poly = grid.cell_polygon(tile.cell); // top left, top right, bottom right, bottom left
       const vec2 origin = poly[0], across = poly[1] - origin, down = poly[3] - origin;
-      append_ao_quads(frame, {albedo, normal}, map, mask, [&](vec2 at) {
+      append_ao_quads(frame, {albedo, normal}, map, *ao, tile.cell, {}, [&](vec2 at) {
         const vec2 local = origin + across * at.x + down * at.y;
         const vec2 ground = world.apply(local);
         const vec2 clip = draw.to_clip(ground);
@@ -585,8 +609,26 @@ void block_painter::append(const wall_draw& w) const {
     if (ao && q.side && q.uv == whole && (w.shape->covers & (block_side_bit(*q.side) | kCoversTop))) {
       const face_ref at = *q.side == tile_face::floor ? face_ref{tile_face::floor, w.at.level + 1}
                                                       : face_ref{*q.side, w.at.level};
-      if (const ao_mask mask = ao->mask(w.cell, at))
-        append_ao_quads(frame, material, map, mask, vertex_at);
+      append_ao_quads(frame, material, map, *ao, w.cell, at, vertex_at);
+    } else if (
+        ao && q.side && *q.side != tile_face::floor && std::abs(q.normal.z) < 1e-3f && !w.shape->flat &&
+        (ao->mask(w.cell, {*q.side, w.at.level}) & kAoDown)) {
+      // Any other upright face, where it stands on the floor beside it.
+      const auto [foot, top] = std::minmax_element(q.heights.begin(), q.heights.end());
+      const float unit = w.unit, radius = map.ao_radius() * unit;
+      const float base = static_cast<float>(w.at.level) * unit;
+      if (*foot < base + 1e-3f && std::abs(q.heights[2] - q.heights[3]) < 1e-3f && *top > base) {
+        // Left and right of the face, how much of it the band covers and what is left at its upper end.
+        const auto upper = [&](float height) {
+          return height > radius ? std::pair{radius / height, 0.0f} : std::pair{1.0f, 1.0f - height / radius};
+        };
+        const auto [left, left_end] = upper(q.heights[0] - base);
+        const auto [right, right_end] = upper(q.heights[1] - base);
+        const ao_band band{
+            {{{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f - right}, {0.0f, 1.0f - left}}},
+            {1.0f, 1.0f, right_end, left_end}};
+        append_ao_bands(frame, material, {&band, 1}, map.ao_strength(), vertex_at);
+      }
     }
     if (edges.active() && !round)
       edges.add(vertex_at);
@@ -741,8 +783,7 @@ void append_wall_quads(
     const bool along_x = w.at.face == tile_face::south || w.at.face == tile_face::north;
     edges.enter({w.at.face, w.at.level * (w.flat() ? 1 : 0), w.flat() ? 0.0f : along_x ? w.left.y : w.left.x});
     frame.append_quad({albedo, normal}, verts);
-    const ao_mask mask = ao ? ao->mask(w.cell, w.at) : ao_mask{0};
-    if (mask || edges.active()) {
+    if (ao || edges.active()) {
       // The cell's share of the image, from its bottom left: a floor's image
       // is fitted to the cell, a wall's may reach past it.
       vec2 share{1.0f, 1.0f};
@@ -759,8 +800,8 @@ void append_wall_quads(
         };
         return vertex_of({mix(&corner::ground), mix(&corner::height), mix(&corner::u), mix(&corner::v)});
       };
-      if (mask && share.x < 1.001f && share.y < 1.001f)
-        append_ao_quads(frame, {albedo, normal}, map, mask, vertex_at);
+      if (ao && share.x < 1.001f && share.y < 1.001f)
+        append_ao_quads(frame, {albedo, normal}, map, *ao, w.cell, w.at, vertex_at);
       edges.add(vertex_at);
       if (w.ramp()) // each ramp is a plane of its own
         edges.flush();

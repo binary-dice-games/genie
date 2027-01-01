@@ -304,7 +304,8 @@ the shading their artist drew.
 - **Light occlusion (50):** the footprint's outline replaces the cell's square;
   shared sides of neighbouring full blocks merge, as now.
 - **Ambient occlusion (60):** the grid rule asks `covers`; other shapes darken
-  only their own contact with the ground.
+  the ground along their footprint's outline, less where they are low, and the
+  foot of their own upright sides (section 3.4 there).
 - **Cull volumes and slices (67):** as one cell; a cut never splits a shape.
 
 ## 6. Physics and navigation

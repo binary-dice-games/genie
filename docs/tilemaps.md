@@ -559,6 +559,9 @@ depth buffer and does no work for a map that has it off. The
   one when its `occluder` is `Full`. The tile property `ambient_occluder`
   overrides this: `Full` makes any floor tile a block, `None` makes a tile
   darken nothing (a fence, a banner).
+- Blocks darken along their shape: a round shadow around a column, a fainter one
+  around a low slab, none at the low end of a wedge. Upright sides darken at
+  their foot.
 - Ramps are darkened along their sides, and darken nothing.
 - Not drawn: on tile sprites, on tiles whose image is smaller
   than the cell, and on emissive maps (in proportion to Emissive). Sprites and
