@@ -190,6 +190,15 @@ tiles; pictures are from `sdl3_gl` with software rendering.
   - The press that joins would also throw. A hero throws only after the button was up once.
 - **Try:** *Every* of a hut at 0.5. *Time Between Throws* at 0.1. In `data.py` a goblin with speed 6.
 
+## A loading screen
+
+Closes gap 20. So that no scene starts half loaded, the engine now waits until all of it is there, and shows the scene
+named by the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and black as its *Background
+Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -215,7 +224,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 17 | Monsters follow up a gentle ramp | The docs say navigation walks wedges between levels. A ramp of two half wedges (*Wedge low*, *Wedge high*), which bodies walk, is a wall to a path: only a block that rises a whole level in one cell counts | Goblins stayed below a hero on the platform; `find_path` up the ramp finds nothing at any cell size; then read `block_rise()` in `src/navigation/nav_manager.cpp` | closed in the engine |
 | 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | closed in the engine |
 | 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | closed in the engine |
-| 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | open |
+| 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | closed in the engine: a level starts once everything it needs is loaded |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "The loading screen: shown until the next scene is loaded (the project setting loading.scene).",
+  "tags": [
+    "arcade",
+    "scene",
+    "loading"
+  ],
+  "authored_by": "ai"
+}

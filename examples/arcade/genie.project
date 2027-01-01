@@ -11,6 +11,9 @@
     "input/arcade.inputmap"
   ],
   "settings": {
+    "loading": {
+      "scene": "scenes/loading.scene"
+    },
     "physics": {
       "units_per_meter": 16,
       "layers": [

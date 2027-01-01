@@ -8,6 +8,9 @@
     "../shared"
   ],
   "settings": {
+    "loading": {
+      "scene": "scenes/loading.scene"
+    },
     "cursor": {
       "mode": "Sprite"
     },

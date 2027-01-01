@@ -11,6 +11,9 @@
     "input/billiards.inputmap"
   ],
   "settings": {
+    "loading": {
+      "scene": "scenes/loading.scene"
+    },
     "physics": {
       "step_rate": 1920
     },

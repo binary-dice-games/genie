@@ -64,6 +64,7 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
+| `loading.scene` | Shown until the next scene is loaded (setting `loading.scene`) | Screen (camera, one word) |
 | `menu.scene` | Title, scores, settings, credits | World (a piece of dungeon), UI |
 | `heroes.scene` | Joining and choosing | World, UI |
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
@@ -140,7 +141,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 and 12 to 15 are closed** in the engine, 6 to 11 and 16 wait.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5, 12 to 15 and 17 to 20 are closed** in the engine, 6 to 11 and 16 wait.
 
 **Closed**
 
@@ -158,6 +159,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 17 | Monsters that follow up a gentle ramp | A path counted a block as a ramp only if it rose a whole level in one cell. Our two half wedges, which bodies walk, were a wall | Paths climb [ramps of several blocks](../../../docs/tilemaps.md) |
 | 18 | The same with a body's width from walls | *Nav Agent Radius* also closed the ramp cells beside the wall they lead onto | The wall at the top of a ramp no longer closes it |
 | 19 | Paths prepared at the start of a level | The part of `bake_async` that reads the map counted against the 20 ms of a script call | The time a bake takes [does not count](../../../docs/scripting.md) |
+| 20 | Paths prepared at the start of a level, every time | `on_start` ran while the tileset was still loading: the bake saw no tiles, and in half of the starts no monster found a way | Scripts, physics and all else [start once the level is loaded](../../../docs/loading.md#when-a-scene-starts) |
 
 **Open, for later**
 
@@ -170,7 +172,6 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
-| 20 | Paths prepared at the start of a level, every time | A bake while the tileset is still loading sees no tiles. It installs an empty grid, without a warning, and nobody bakes again: in half of the starts or more no monster finds a way, and the test `hunt` fails | Let `bake` and `bake_async` wait for the tilesets of the scene, or bake again once they are loaded | in some starts monsters only come when they see a hero |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -199,8 +200,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
 3. ~~**The dark room:** light, sight, memory, torches, a platform.~~ Done: the scene `dark_room`. *You try it on your machine.*
-4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`. Open: in some
-   starts the level has no paths (gap 20). *You judge how it feels.*
+4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`.
+   *You judge how it feels.*
 5. **The party:** camera, joining, keys, doors, taking the stairs (they are built), gravestones and
    coming back.
 6. **All monsters, strains, buildings;** 80 at once, measured.

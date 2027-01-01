@@ -353,6 +353,15 @@ A log of how the game was built, in order: the raw material of its tutorial.
 reads the texts on the screen: checkmate, stalemate, the computer, network,
 settings that survive a restart. It runs with `ctest -R example_chess`.
 
+## A loading screen
+
+So that no scene shows itself half loaded, the engine now waits until all of it is there, and shows the scene named by
+the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and the violet of the menu as its *Background
+Color*, and a Text `Loading` with *Font* `fonts/GenieSpritePx.ttf` and *Font Size* 10. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while building this game. The rule not

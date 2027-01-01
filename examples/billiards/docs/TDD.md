@@ -55,6 +55,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
+| `loading.scene` | Shown until the next scene is loaded (setting `loading.scene`) | Screen (camera, one word) |
 | `menu.scene` | Main menu, settings, credits | Table (cloth, darkened by *Shade*), Shadows, Balls (large rolling ones), UI (screen space) |
 | `game.scene` | Table, in-game UI, result | Table, Shadows, Preview, Balls, Rail, Cue, Tools (spot and angle of the cue), UI (screen space) |
 

@@ -208,6 +208,15 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 - **By hand:** select the saw, turn *Playing* on and drag the end of its line.
 - **Check:** `tests/play.py` with every part; both effects and the saw's path looked at in the Scene view.
 
+## A loading screen
+
+So that no scene shows itself half loaded, the engine now waits until all of it is there, and shows the scene named by
+the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and a dark blue as its *Background
+Color*, and a Text `Loading` with *Font* `fonts/GenieSpritePx.ttf` and *Font Size* 10. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Ideas for the tutorial
 
 - Turn *Perspective* from 0 to 0.4 on a finished level: the best first picture.
