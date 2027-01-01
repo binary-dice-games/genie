@@ -722,7 +722,8 @@ std::shared_ptr<genie::tileset_asset> physics_tileset() {
   add(4, "RampLeft", {0.25f, 0.5f});
   add(5, "RampLeft", {0.0f, 0.25f});
   add(6, "None");
-  def.next_tile_id = 7;
+  add(7, "Full"); // for tests that need two kinds of them
+  def.next_tile_id = 8;
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   ts->set_definition(def);
   (*ts)["state"_key] = "loaded"_key;
@@ -1396,6 +1397,80 @@ TEST_F(PhysicsManagerTest, OneWayFrontFacesArePlatformsAlongTheTopOfTheirCell) {
   for (int i = 0; i < 300; ++i)
     physics->debug_step(*sc, kFixedDt);
   EXPECT_NEAR(pose->z(), 3.5f, 0.02f);
+}
+
+TEST_F(PhysicsManagerTest, ABodyWalksFromBlocksOntoAPlankAndBackWithoutCatching) {
+  // In pixels, where a body at rest sinks in by more of the solver's slop.
+  physics->set_units_per_meter(16.0f);
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["cell_size"_key] = 16.0f;
+  (*sc)["gravity"_key] = 600.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  // Ground with a plank in the columns 3 to 5, whose top is in line with it.
+  for (int32_t x = -3; x < 12; ++x)
+    map->set_tiles({{x, 0}}, {x < 3 || x > 5 ? 1 : 7}, std::nullopt, {genie::tile_face::south, 0});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  auto tileset = physics_tileset();
+  tileset->set_property(false, 7, "one_way", genie::tile_property_value{true});
+  map->use_assets(tileset, nullptr);
+
+  auto box = make_object_with_pose("Box", 24.0f, 8.0f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  (*rb)["width"_key] = 16.0f;
+  (*rb)["height"_key] = 26.0f;
+  (*rb)["friction"_key] = 0.0f;
+  (*rb)["fixed_rotation"_key] = true;
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_z(40.0f); // drops onto the ground, as a hero lands
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (const float way : {1.0f, -1.0f}) {
+    // As a script does, once in four steps: a little faster than it is now. A
+    // body that loses its speed at a seam never gets over it.
+    for (int i = 0; i < 300; ++i) {
+      const genie::vec2 v = velocity_of(*rb);
+      if (i % 4 == 0)
+        rb->set_linear_velocity(std::clamp(v.x + way * 20.0f, -120.0f, 120.0f), v.y);
+      physics->debug_step(*sc, 1.0f / 240.0f);
+    }
+    if (way > 0.0f)
+      EXPECT_GT(pose->position().x, 104.0f); // on the blocks behind the plank
+    else
+      EXPECT_LT(pose->position().x, 40.0f); // and back on those before it
+    EXPECT_NEAR(pose->z(), 29.0f, 1.0f);
+  }
+}
+
+TEST_F(PhysicsManagerTest, AOneWayPlatformDoesNotPushSideways) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["gravity"_key] = 1.0f; // slowly past the plank's end, as at the top of a jump
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["wall_thickness"_key] = 0.25f;
+  map->set_tiles({{3, 0}, {4, 0}}, {1, 1}, std::nullopt, {genie::tile_face::south, 4});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  auto tileset = physics_tileset();
+  tileset->set_property(false, 1, "one_way", genie::tile_property_value{true});
+  map->use_assets(tileset, nullptr);
+
+  // Its feet are a little under the plank's top, at height 5.
+  auto box = make_object_with_pose("Box", 2.4f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  (*rb)["friction"_key] = 0.0f;
+  (*rb)["fixed_rotation"_key] = true;
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_z(5.4f);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  physics->debug_step(*sc, kFixedDt);
+  for (int i = 0; i < 60; ++i) {
+    rb->set_linear_velocity(4.0f, velocity_of(*rb).y);
+    physics->debug_step(*sc, kFixedDt);
+  }
+  EXPECT_GT(pose->position().x, 5.0f);
 }
 
 TEST_F(PhysicsManagerTest, ABodyPushedAgainstAWallSlidesPastTheSeamsOfItsTiles) {

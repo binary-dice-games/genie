@@ -674,7 +674,8 @@ time: rows never touch, and nothing moves in depth. Facing faces fill their
 cell (ramps included), `floor` faces are platforms, their top on the face, and
 `east`/`west` faces thin walls. The tile property `one_way` lets bodies jump up
 through a `floor` face, or through a front face, which is then a platform along the
-top of its cell (with the collision `Sprite`, the tile's own shape); paths
+top of its cell (with the collision `Sprite`, the tile's own shape). It holds bodies
+from above only, never from the side; paths
 still treat them as solid. Both are as thick as the map's *Wall Thickness*. The scene's *Gravity* pulls bodies down. Lights and shadows stay within a depth row. Script velocities and `find_path` points are `(x, -height)`;
 `find_path` takes the row's world y as `depth`.
 

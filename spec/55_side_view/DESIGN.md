@@ -186,6 +186,9 @@ of its `north` or `south` faces collides.
 A one-way front face needs no second, invisible floor tile: a drawn plank is one
 tile. Neighbouring ones merge into one shape, so that bodies do not catch on seams;
 contacts with the seams of the other solid shapes are dropped (spec/11_physics/DESIGN.md).
+Only a plank's top touches bodies: its ends are thin and in the way of nobody, whether a body jumps past
+them or walks on from a block whose top is in line. In the other direction a plank covers the side of the
+block it leads to, like a solid neighbour.
 Ramps ignore `"one_way"`: a body inside one could not tell falling from climbing.
 
 ### 3.5 Navigation
