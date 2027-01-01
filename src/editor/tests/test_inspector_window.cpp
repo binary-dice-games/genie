@@ -24,6 +24,7 @@
 #include "src/server/package_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/render/post_chain.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/script_component.hpp"
@@ -1910,6 +1911,62 @@ TEST_F(InspectorShapeTest, OnlyTheRowsOfTheKindShow) {
   choose(trigger, "Polygon");
   EXPECT_TRUE(shows(trigger, "Points: 8")); // a circle's corners
   EXPECT_FALSE(shows(trigger, "Points") || shows(trigger, "Offset") || shows(trigger, "Radius"));
+}
+
+TEST_F(InspectorShapeTest, CurveTimeRescalesTheCurvesAsOneStep) {
+  const auto klass = "ParticleEmitterComponent"_key;
+  auto& emitter = add(klass);
+  emitter["life"_key] = std::vector<float>{1.0f, 4.0f};
+  emitter["size_curve"_key] = std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f};
+  emitter["tint_curve"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  const auto floats = [&](bison::key_t name) { return emitter.get_as<std::vector<float>>(name, {}); };
+  const auto domain = [&] {
+    const auto widget = find_element(find_hand_built_field_path(klass, "Size Curve"));
+    return widget ? widget->get_as<float>("domain_max"_key, 0.0f) : 0.0f;
+  };
+  EXPECT_EQ(domain(), 5.0f);
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  dynamic payload;
+  payload["value"_key] = int32_t{1};
+  payload["text"_key] = std::string{"Life"};
+  fire_on(find_component_field_widget(klass, "Curve Time"), "changed"_key, std::move(payload));
+  pump();
+  EXPECT_EQ(emitter.get_as<bison::key_t>("curve_time"_key, {}).id, "Life"_key.id);
+  EXPECT_EQ(floats("size_curve"_key), (std::vector<float>{0.0f, 1.0f, 0.5f, 3.0f}));
+  EXPECT_EQ(floats("tint_curve"_key),
+      (std::vector<float>{0.25f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f}));
+  EXPECT_EQ(domain(), 1.0f);
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(floats("size_curve"_key)[2], 2.0f);
+  EXPECT_EQ(emitter.get_as<bison::key_t>("curve_time"_key, {}).id, "Seconds"_key.id);
+}
+
+TEST_F(InspectorShapeTest, AnEmittersPreviewCanBePausedAndRestarted) {
+  const auto klass = "ParticleEmitterComponent"_key;
+  add(klass);
+  ctx_->editor_manager->enter_edit_mode(*ctx_);
+  const std::string row = "vbox.sections.c" + std::to_string(klass.id) + ".preview";
+  auto* window = dynamic_cast<genie::inspector_window*>(ctx_->top_level_handlers.at(root_));
+  const auto text = [&](const char* part, bison::key_t field) {
+    const auto widget = find_element(row + part);
+    return widget ? widget->get_as<std::string>(field, "") : "missing";
+  };
+  const auto refresh = [&] {
+    if (window)
+      window->refresh_particle_preview(*ctx_);
+  };
+  EXPECT_EQ(text(".count", "text"_key), "0 particles");
+  auto scene = ctx_->scene_manager->find(object_.scene_name);
+  ASSERT_NE(scene, nullptr);
+  ctx_->particle_manager->preview(*scene, {object_.object_id}, 0.1f);
+  refresh();
+  fire(row + ".pause", "clicked"_key);
+  EXPECT_TRUE(ctx_->editor_manager->particle_preview_paused());
+  EXPECT_EQ(text(".pause", "label"_key), "Resume");
+  EXPECT_EQ(text(".count", "text"_key), "1 particle");
+  fire(row + ".restart", "clicked"_key);
+  EXPECT_EQ(text(".count", "text"_key), "0 particles");
 }
 
 TEST_F(InspectorShapeTest, AnotherKindKeepsTheSizeAndUndoBringsBackTheOld) {

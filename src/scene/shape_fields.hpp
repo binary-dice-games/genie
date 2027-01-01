@@ -100,8 +100,12 @@ class shaped_component : public component {
   /// @brief Whether the shape is a way the object moves along: its open
   ///        outline starts at the object, where the gizmo has no handle.
   virtual bool shape_starts_at_object() const { return false; }
-  /// @brief Whether the shape stands upright (`plane_upright()`).
-  bool shape_upright() const;
+  /// @brief Whether the shape stands upright: `plane_upright()`, unless the
+  ///        component lies on the ground by itself.
+  virtual bool shape_upright() const;
+  /// @brief The length of a `Line` without points, along local +X: how a
+  ///        component older than "points" gave it. 0 = none.
+  virtual float shape_line_length() const { return 0.0f; }
 
   /// @brief @p position, a world position as a pose has it, in the shape's
   ///        space.
@@ -112,7 +116,7 @@ class shaped_component : public component {
  private:
   struct inputs {
     bison::key_t name;
-    float numbers[5] = {};
+    float numbers[6] = {};
     bool closed = false;
     std::vector<float> points;
     friend bool operator==(const inputs&, const inputs&) = default;

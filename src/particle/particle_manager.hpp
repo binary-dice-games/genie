@@ -8,6 +8,9 @@
 #pragma once
 
 #include "src/math/rect.hpp"
+#include "src/math/shape2d.hpp"
+#include "src/math/transform2d.hpp"
+#include "src/particle/emitter_cycle.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
@@ -18,6 +21,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -26,11 +30,14 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
 
 class scene;
+class layer;
 class object;
 class particle_emitter_component;
 
@@ -125,6 +132,25 @@ class particle_manager : public bison::dynamic {
   std::vector<pool_memory> memory_usage() const;
 
   /**
+   * @brief Advances, in edit mode, only the emitters on the objects
+   *        @p selected or below them (spec/73_particle_shapes/DESIGN.md
+   *        section 5), as if they were playing, and drops every other pool.
+   *        Changes nothing in the scene: writes no field, sends no event,
+   *        removes nothing. Effects that end start again after a second.
+   *        The next tick() starts from empty pools.
+   * @param dt  Seconds; 0 while the preview is paused.
+   * @return Whether there is anything to preview.
+   */
+  bool preview(scene& sc, const std::vector<bison::key_t>& selected, float dt);
+  /// @brief Starts the previewed effects anew.
+  void restart_preview();
+
+  /// @brief Objects whose effect is over and that asked to be removed then
+  ///        (`"destroy_when_done"`) since the last call. The caller removes
+  ///        them when scripts' removals are applied.
+  std::vector<bison::key_t> take_finished() { return std::exchange(finished_, {}); }
+
+  /**
    * @brief Test-only: advance every `particle_emitter_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock
    *        accumulator `tick()` otherwise uses -- mirrors
@@ -135,7 +161,10 @@ class particle_manager : public bison::dynamic {
   /// @brief One live particle's renderer-facing display state, as of the
   ///        most recent `tick()`/`debug_step()` call.
   struct particle_draw_info {
+    /// In the plane its emitter simulates in: (x, y), or (x, -height) for an
+    /// upright one in a vertical-plane scene (`shaped_component::shape_upright()`).
     vec2 world_position;
+    /// Edge length now, after `"size_curve"`.
     float size = 0.0f;
     /// This tick's tint: the particle's sampled base tint (milestone (b))
     /// multiplied by `"tint_curve"`'s value at its current age.
@@ -148,6 +177,10 @@ class particle_manager : public bison::dynamic {
     /// emitter's particles oldest first (largest age first), so newer ones
     /// cover older ones (spec/28_unified_deferred_rendering/DESIGN.md 3.6).
     float age = 0.0f;
+    /// Angle of the image in radians, clockwise; with `"align_to_velocity"`
+    /// added to the direction of `heading` as the view shows it.
+    float rotation = 0.0f;
+    vec2 heading{1.0f, 0.0f}; ///< Its last motion, of any length.
   };
 
   /// @brief Invokes @p fn once per live particle currently tracked for
@@ -159,7 +192,8 @@ class particle_manager : public bison::dynamic {
       const std::function<void(const particle_draw_info&)>& fn) const;
 
   /// @brief The rectangle the live particles of @p emitter_object_id cover,
-  ///        as of the last tick; `std::nullopt` with none. The renderer culls
+  ///        as of the last tick and in its plane (see
+  ///        `particle_draw_info::world_position`); `std::nullopt` with none. The renderer culls
   ///        the whole emitter with it (spec/66 REN-7).
   std::optional<rect> live_bounds(bison::key_t emitter_object_id) const;
 
@@ -184,6 +218,10 @@ class particle_manager : public bison::dynamic {
     color4 base_tint{1.0f, 1.0f, 1.0f, 1.0f};
     color4 display_tint{1.0f, 1.0f, 1.0f, 1.0f};
     int32_t frame = 0;
+    float drawn_size = 0.0f; ///< `size` times `"size_curve"`.
+    float angle = 0.0f;      ///< Radians.
+    float spin = 0.0f;       ///< Radians per second.
+    vec2 heading{1.0f, 0.0f};
   };
 
   struct emitter_track {
@@ -192,6 +230,11 @@ class particle_manager : public bison::dynamic {
     /// The scene whose tick advanced it last: only that scene's tick evicts it.
     const scene* owner = nullptr;
     float spawn_accumulator = 0.0f;
+    emitter_cycle cycle;
+    bool was_playing = false;
+    /// It played and its last particle is gone.
+    bool over = false;
+    bool removal_asked = false;
     // Set once "playing" goes false and the pool fully drains, so the
     // drain event fires exactly once per drain rather than every tick the
     // pool happens to be empty. Reset to false as soon as "playing"
@@ -205,23 +248,37 @@ class particle_manager : public bison::dynamic {
     seeded_rng rng;
   };
 
-  // A particle_attractor_component's world-space state for one tick, read
-  // fresh every step_scene() call (not tracked across ticks -- attractors
-  // carry no live state of their own, see that component's doc comment).
+  /// What an attractor does this tick, in both planes: index 0 is (x, y),
+  /// index 1 (x, -height), which only vertical-plane scenes use.
   struct live_attractor {
-    bool is_line = false;
-    vec2 point;    // Point shape: the attractor's position. Line shape: the segment's start.
-    vec2 line_end; // Line shape only.
+    std::array<std::vector<vec2>, 2> outline; ///< One point: a point.
+    std::array<rect, 2> bounds;
+    bool closed = false;
+    const shape2d* circle = nullptr; ///< Asked instead of an outline.
+    std::array<transform2d, 2> to_plane;
+    std::array<transform2d, 2> from_plane;
     float strength = 0.0f;
     float falloff_radius = 0.0f;
+    const layer* space = nullptr;
+
+    /// The point that pulls @p p.
+    vec2 target(size_t plane, vec2 p) const;
   };
 
-  // A particle_force_field_component's state for one tick -- same
-  // no-live-state principle as live_attractor.
+  /// What a force field does this tick; planes as in `live_attractor`.
   struct live_wind {
-    vec2 direction;
-    float strength = 0.0f;
+    const shape2d* area = nullptr; ///< Null: everywhere.
+    std::array<transform2d, 2> from_plane;
+    vec2 acceleration;
     float turbulence = 0.0f;
+    float falloff = 0.0f;
+    const layer* space = nullptr;
+  };
+
+  /// A screen-space layer is a space of its own, null are the world's layers.
+  struct forces {
+    std::vector<live_attractor> attractors;
+    std::vector<live_wind> winds;
   };
 
   event_manager_ptr events_;
@@ -242,9 +299,21 @@ class particle_manager : public bison::dynamic {
   // session may have more than one loaded scene ticked per frame.
   std::unordered_map<bison::key_t, scene_tick_state, bison::key_t, bison::key_t> scene_tick_state_;
 
-  void step_scene(scene& sc, float dt);
-  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,
-      const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds);
+  /// Ids advanced by preview(); null in the game.
+  using selection = std::unordered_set<bison::key_t, bison::key_t, bison::key_t>;
+
+  void step_scene(scene& sc, float dt, const selection* previewed = nullptr);
+  static forces gather_forces(scene& sc);
+  void run_cycle(particle_emitter_component& emitter, emitter_track& track, float dt, bool preview);
+  void move_particles(const object& obj, particle_emitter_component& emitter, emitter_track& track, float dt,
+      scene& sc, const forces& all);
+  static void spawn(particle_emitter_component& emitter, emitter_track& track, float count);
+  bool effect_over(const object& obj) const;
+
+  std::vector<bison::key_t> finished_;
+  bool previewing_ = false;
+  float preview_wait_ = 0.0f; ///< Since every one-shot preview was over.
+
   void fire_drained_event(object& obj, bison::key_t id);
 };
 

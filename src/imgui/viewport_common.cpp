@@ -163,13 +163,13 @@ std::optional<resolved_surface_image> resolve_video_image(
 }
 
 void add_emitter_cells(layer& lyr, const particle_manager& particles, const view_2d& view,
-    std::vector<mesh_cell_ref>& cells, bool vertical) {
+    std::vector<mesh_cell_ref>& cells) {
   const rect camera = view.visible_rect();
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
         const std::optional<rect> live = particles.live_bounds(obj.id());
         // The test append_emitter_particle_quads() makes per particle.
-        const bool standing = vertical && !emitter.flat_on_ground();
+        const bool standing = emitter.shape_upright();
         if (!live || live->max.x < camera.min.x || live->min.x > camera.max.x ||
             (!standing && (live->max.y < camera.min.y || live->min.y > camera.max.y)))
           return;

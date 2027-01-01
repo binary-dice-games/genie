@@ -23,7 +23,7 @@ void register_particle_force_field_component() {
       field{
           std::vector<float>{1.0f, 0.0f},
           attr<DisplayName>("Direction"),
-          attr<Description>("Wind direction, normalized each tick (not required to be pre-normalized)."),
+          attr<Description>("Wind direction, of any length. In a scene with a vertical physics plane -Y is up."),
           attr<Category>("Wind"), attr<Order>(0)});
   proto->addField(
       "strength"_rkey,
@@ -40,13 +40,35 @@ void register_particle_force_field_component() {
           attr<Description>("Optional per-tick random jitter added on top of the steady directional "
                             "force."),
           attr<Category>("Wind"), attr<Order>(2)});
+  proto->addField("direction_space"_rkey,
+      field{"World"_rkey, attr<DisplayName>("Direction Space"),
+          attr<Description>("\"World\": Direction is the same however the object is turned. \"Local\": it turns with "
+                            "the object, as for a fan."),
+          attr<Enum>(Enum::table{{"World", 0}, {"Local", 1}}), attr<Category>("Wind"), attr<Order>(0)});
+  (void)"Local"_rkey;
+  register_shape_fields(*proto,
+      {.kinds = {shape_kind::box, shape_kind::circle, shape_kind::polygon, shape_kind::spline},
+          .extra = {"Global"},
+          .default_shape = "Global",
+          .width = 128.0f,
+          .height = 128.0f,
+          .radius = 64.0f,
+          .points = {{-64.0f, -64.0f}, {64.0f, -64.0f}, {64.0f, 64.0f}, {-64.0f, 64.0f}},
+          .area = true,
+          .order = 3,
+          .description = "Where the wind blows; \"Global\" is everywhere.",
+          .color = 0x96DCFF});
+  proto->addField("falloff"_rkey,
+      field{float{0.0f}, attr<DisplayName>("Falloff"),
+          attr<Description>("Distance inside the shape's edge over which the wind rises to full strength, in the "
+                            "object's space. 0 = a hard edge."),
+          attr<Category>("Shape"), attr<Order>(12)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Force Field Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("wind"), 80));
   (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Particles"));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("A global, position-independent 'wind' applied to every live particle every "
-                        "tick, regardless of distance."));
+      attr<Description>("Wind that blows particles, everywhere or inside an area."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

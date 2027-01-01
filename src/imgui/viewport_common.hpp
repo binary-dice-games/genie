@@ -128,7 +128,7 @@ std::optional<resolved_surface_image> resolve_video_image(
 ///        particles right after its object's own cells
 ///        (spec/27_sprite_sorting/DESIGN.md section 6.4).
 void add_emitter_cells(layer& lyr, const particle_manager& particles, const view_2d& view,
-    std::vector<mesh_cell_ref>& cells, bool vertical);
+    std::vector<mesh_cell_ref>& cells);
 
 const std::vector<std::string>& font_extensions();
 

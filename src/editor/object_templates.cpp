@@ -99,7 +99,7 @@ const char* const kBuiltinJson = R"JSON({
     { "name": "Particle Emitter", "category": "Effects", "icon": "particles",
       "components": [
         { "class": "PoseComponent" },
-        { "class": "ParticleEmitterComponent" } ] },
+        { "class": "ParticleEmitterComponent", "fields": { "curve_time": "Life" } } ] },
     { "name": "Camera", "category": "Camera", "icon": "camera",
       "components": [
         { "class": "PoseComponent" },

@@ -2043,8 +2043,10 @@ struct script_runtime::impl
   }
 
   void late_tick(float step) {
-    if (!vm)
+    if (!vm) {
+      apply_destroys(); // also asked for from C++
       return;
+    }
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled && inst->started && inst->cls && inst->cls->late_ticks)
         invoke(*inst, "on_late_tick", [&] {
@@ -4020,6 +4022,10 @@ void script_runtime::tick(float dt) {
 void script_runtime::set_unscaled_dt(float dt) {
   std::lock_guard lock(impl_->mutex);
   impl_->unscaled_dt = dt;
+}
+
+void script_runtime::destroy_later(std::uint32_t object_id) {
+  impl_->pending_destroy.insert(object_id);
 }
 
 void script_runtime::late_tick(float dt) {

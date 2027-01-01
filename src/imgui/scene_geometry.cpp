@@ -353,7 +353,7 @@ void scene_walk::add_layer(key_t name, layer& lyr) {
   tile_vis_.clear();
   expand_tilemap_cells(lyr, cells, view_rect_, tile_vis_, face_view_of(lv_), &volumes);
   if (gs_.particle_manager)
-    add_emitter_cells(lyr, *gs_.particle_manager, lv_, cells, f_.sc.vertical_physics());
+    add_emitter_cells(lyr, *gs_.particle_manager, lv_, cells);
   add_text_cells(lyr, lv_, seen_rect, cells);
   // Before sorting: what is hidden costs nothing further on.
   if (!volumes.empty())
@@ -654,7 +654,7 @@ void scene_walk::add_cells(const std::vector<mesh_cell_ref>& cells) {
       case kEmitterCell:
         if (auto* emitter = obj.component_as<particle_emitter_component>())
           append_emitter_particle_quads(
-              r_, obj, *emitter, am_, s_, *gs_.particle_manager, lv, geometry_, f_.sc.vertical_physics());
+              r_, obj, *emitter, am_, s_, *gs_.particle_manager, lv, geometry_);
         f_.count(perf::counter_id::particles_drawn, static_cast<double>(f_.stats.quads - quads));
         break;
       default:

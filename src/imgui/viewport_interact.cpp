@@ -408,6 +408,10 @@ void draw_and_handle_gizmo(
     update_shape_drag(state, mut_gs, base);
     if (state.handle == gizmo_handle::shape_edit && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_shape_drag(state, mut_gs);
+  } else if (state.handle == gizmo_handle::particle_edit) {
+    update_particle_drag(state, mut_gs, base);
+    if (state.handle == gizmo_handle::particle_edit && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_particle_drag(state, mut_gs, base);
   } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
@@ -541,6 +545,7 @@ void draw_and_handle_gizmo(
   if (selection) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+    draw_particle_gizmos(dl, mut_gs, state, base);
     draw_shape_gizmos(dl, mut_gs, state, base, gizmo_at);
     dl->PopClipRect();
   }
@@ -569,7 +574,8 @@ void draw_and_handle_gizmo(
       // A handle, or another outline, of the selected object's shapes.
       const ImVec2 mouse = ImGui::GetMousePos();
       if (state.handle == gizmo_handle::none && tool != transform_tool::bone && tool != transform_tool::rect &&
-          (try_begin_shape_drag(state, mut_gs, base, gizmo_at, mouse) || try_activate_shape(mut_gs, base, mouse)))
+          (try_begin_shape_drag(state, mut_gs, base, gizmo_at, mouse) ||
+              try_begin_particle_drag(state, mut_gs, base, mouse) || try_activate_shape(mut_gs, base, mouse)))
         return;
       // Click-to-select: whenever the click didn't grab a gizmo handle --
       // either because there was no gizmo to grab (no selection, or the

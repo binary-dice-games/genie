@@ -1047,6 +1047,133 @@ TEST_F(RenderViewportDeferredTest, PerspectiveParticlesStandUpOrLieInTheGround) 
   EXPECT_NEAR(aspect[1] / aspect[0], 0.83f, 0.03f);
 }
 
+class ParticleQuadTest : public RenderViewportDeferredTest {
+ protected:
+  /// @brief The quads of the emitter of `build_particle_scene()` after one step
+  ///        with the fields @p set gives it, seen by a game camera at the
+  ///        origin. @p then may change the scene before it is drawn.
+  std::vector<genie::test::captured_quad> draw_particles(const char* pitch, bool vertical,
+      const std::function<void(genie::particle_emitter_component&, genie::pose_component&)>& set,
+      const std::function<void(genie::pose_component&)>& then = {}) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    auto sc = build_particle_scene(*gs);
+    if (!sc)
+      return {};
+    if (vertical)
+      (*sc)["physics_plane"_key] = "Vertical"_key;
+    genie::object* owner = nullptr;
+    genie::particle_emitter_component* emitter = nullptr;
+    genie::layer* lyr = nullptr;
+    sc->for_each_component<genie::particle_emitter_component>("ParticleEmitterComponent"_key,
+        [&](genie::layer& l, genie::object& o, genie::particle_emitter_component& e) { lyr = &l, owner = &o, emitter = &e; });
+    auto cam_obj = genie::object::create("Cam");
+    auto cam_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    cam_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_pose)});
+    auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+    (*cam)["view_pitch"_key] = bison::key_t{pitch};
+    (*cam)["orthographic_size"_key] = 200.0f; // one pixel a unit
+    cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+    lyr->add_object("Cam"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
+
+    const auto set_field = [&](const char* name, std::vector<float> v) { (*emitter)[bison::key_t{name}] = std::move(v); };
+    (*emitter)["spawn_rate"_key] = 0.0f;
+    set_field("burst_count", {1.0f, 1.0f});
+    set_field("initial_speed", {0.0f, 0.0f});
+    set_field("size", {40.0f, 40.0f});
+    set(*emitter, *owner->pose());
+    emitter->stop(true);
+    emitter->play();
+    gs->particle_manager->debug_step(*sc, 0.1f);
+    if (then)
+      then(*owner->pose());
+    auto vp = make_deferred_viewport(400, 400);
+    (*vp)["game_view"_key] = true;
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<genie::test::captured_quad> out;
+    for (const auto& q : genie::test::geometry_quads(renderer, 400.0f, 400.0f))
+      if (std::hypot(q.p3.x - q.p1.x, q.p3.y - q.p1.y) > 25.0f) // not a sprite of 10 units
+        out.push_back(q);
+    sa.stop();
+    return out;
+  }
+};
+
+/// @brief The direction of the image's +X on screen, in degrees.
+float angle_of(const genie::test::captured_quad& q) {
+  return std::atan2(q.p2.y - q.p1.y, q.p2.x - q.p1.x) * 180.0f / 3.14159265f;
+}
+
+TEST_F(ParticleQuadTest, TurnedParticlesTurnAboutTheirCentre) {
+  const auto turn = [](genie::particle_emitter_component& e, genie::pose_component&) {
+    e["rotation_degrees"_key] = std::vector<float>{30.0f, 30.0f};
+  };
+  const auto top = draw_particles("Top", false, turn);
+  ASSERT_EQ(top.size(), 1u);
+  EXPECT_NEAR(angle_of(top[0]), 30.0f, 0.1f);
+  EXPECT_NEAR(top[0].center.x, 200.0f, 0.1f);
+  EXPECT_NEAR(top[0].center.y, 200.0f, 0.1f);
+  EXPECT_NEAR(std::hypot(top[0].p2.x - top[0].p1.x, top[0].p2.y - top[0].p1.y), 40.0f, 0.1f);
+  // Upright, the image turns, whatever the view; so it does in a side view.
+  const auto isometric = draw_particles("Isometric", false, turn);
+  ASSERT_EQ(isometric.size(), 1u);
+  EXPECT_NEAR(angle_of(isometric[0]), 30.0f, 0.1f);
+  const auto side = draw_particles("Side", true, turn);
+  ASSERT_EQ(side.size(), 1u);
+  EXPECT_NEAR(angle_of(side[0]), 30.0f, 0.1f);
+}
+
+TEST_F(ParticleQuadTest, AlignedParticlesPointAlongTheirMotionAsSeen) {
+  const auto fly = [](genie::particle_emitter_component& e, genie::pose_component&) {
+    e["align_to_velocity"_key] = true;
+    e["initial_speed"_key] = std::vector<float>{10.0f, 10.0f};
+  };
+  const auto flat = [&](genie::particle_emitter_component& e, genie::pose_component& p) {
+    fly(e, p);
+    e["ground_orientation"_key] = "Flat"_key;
+  };
+  const auto falling = [&](genie::particle_emitter_component& e, genie::pose_component& p) {
+    fly(e, p);
+    p.set_rotation(3.14159265f / 3.0f); // 60 degrees down
+  };
+  // East runs down to the right in an isometric view, at half the height.
+  const float east = std::atan2(0.5f, 1.0f) * 180.0f / 3.14159265f;
+  struct test_case {
+    const char* pitch;
+    bool vertical;
+    std::function<void(genie::particle_emitter_component&, genie::pose_component&)> set;
+    float angle;
+  };
+  for (const test_case& c : {test_case{"Top", false, falling, 60.0f}, test_case{"Top", false, fly, 0.0f},
+           test_case{"Isometric", false, fly, east}, test_case{"Isometric", false, flat, east},
+           test_case{"Side", true, falling, 60.0f}}) {
+    SCOPED_TRACE(std::string{c.pitch} + " " + std::to_string(c.angle));
+    const auto quads = draw_particles(c.pitch, c.vertical, c.set);
+    ASSERT_EQ(quads.size(), 1u);
+    EXPECT_NEAR(angle_of(quads[0]), c.angle, 0.5f);
+  }
+}
+
+TEST_F(ParticleQuadTest, ParticlesOfAVerticalSceneStayWhereTheyWereBorn) {
+  const auto still = [](genie::particle_emitter_component&, genie::pose_component& p) {
+    p.set_position(20.0f, 0.0f, 30.0f);
+  };
+  for (const char* pitch : {"Side", "Top"}) {
+    SCOPED_TRACE(pitch);
+    const auto before = draw_particles(pitch, true, still);
+    ASSERT_EQ(before.size(), 1u);
+    EXPECT_NEAR(before[0].center.x, 220.0f, 0.1f);
+    EXPECT_NEAR(before[0].center.y, 170.0f, 0.1f);
+    const auto after = draw_particles(
+        pitch, true, still, [](genie::pose_component& p) { p.set_position(60.0f, 0.0f, 90.0f); });
+    ASSERT_EQ(after.size(), 1u);
+    EXPECT_NEAR(after[0].center.x, before[0].center.x, 0.1f);
+    EXPECT_NEAR(after[0].center.y, before[0].center.y, 0.1f);
+  }
+}
+
 TEST_F(RenderViewportDeferredTest, PerspectiveSpritesStandUpOrLieInTheGround) {
   float aspect[2] = {0, 0};
   float clip_w[2] = {0, 0};

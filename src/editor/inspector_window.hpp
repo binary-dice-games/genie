@@ -127,6 +127,10 @@ class inspector_window : public wish::form {
   ///        editor's Rename / F2); a no-op with nothing selected.
   void focus_name_field(context& gs);
 
+  /// @brief Updates the count and the buttons of a shown emitter's preview
+  ///        (spec/73_particle_shapes section 5). Called every frame.
+  void refresh_particle_preview(context& gs);
+
   explicit inspector_window(bison::dynamic&& base);
   ~inspector_window() override;
 
@@ -403,6 +407,13 @@ class inspector_window : public wish::form {
       clear_buttons_;
   /// "Reset exploration" buttons of Vision Map Component sections.
   std::unordered_set<bison::key_t, bison::key_t, bison::key_t> reset_exploration_buttons_;
+  /// The preview row of a Particle Emitter Component section, if it shows.
+  struct particle_preview_row {
+    wish::ui_element_ptr restart, pause, count;
+  };
+  particle_preview_row particle_preview_;
+  void build_particle_preview_row(
+      context& gs, const std::string& base_path, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Makes the hand-built rows that follow (asset and object slots,
   ///        combos) join @p oi's property table, so they share its column
   ///        separator.

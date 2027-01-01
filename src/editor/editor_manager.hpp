@@ -889,6 +889,16 @@ class editor_manager : public bison::dynamic {
   void set_cull_preview(bool on);
   bool cull_preview() const;
 
+  /// @brief Whether the particle effects of the selected objects run while
+  ///        editing (spec/73_particle_shapes section 5). On by default.
+  ///        Transient like `set_show_grid()`.
+  void set_particle_preview(bool on) { particle_preview_.store(on, std::memory_order_relaxed); }
+  bool particle_preview() const { return particle_preview_.load(std::memory_order_relaxed); }
+
+  /// @brief Holds the previewed particles still.
+  void set_particle_preview_paused(bool on) { particle_preview_paused_.store(on, std::memory_order_relaxed); }
+  bool particle_preview_paused() const { return particle_preview_paused_.load(std::memory_order_relaxed); }
+
   /// @brief Debug view "solo up to here": cameras run only their effect
   ///        slots `0..slot` (-1, the default, runs them all). Transient.
   void set_post_solo_slot(int32_t slot);
@@ -1081,6 +1091,8 @@ class editor_manager : public bison::dynamic {
   std::atomic<int32_t> active_view_{0};
   std::atomic<bool> post_preview_{false};
   std::atomic<bool> cull_preview_{false};
+  std::atomic<bool> particle_preview_{true};
+  std::atomic<bool> particle_preview_paused_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
   /// Explicitly initialized in the constructor, same reasoning as

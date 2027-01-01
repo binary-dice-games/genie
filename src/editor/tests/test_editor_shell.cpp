@@ -296,6 +296,11 @@ TEST_F(EditorShellTest, ViewTogglesAndRenderMode) {
   fire("menu.view.cull");
   EXPECT_TRUE(ctx_->editor_manager->cull_preview());
   EXPECT_TRUE(widget("menu.view.cull")->get_as<bool>("checked"_key, false));
+  EXPECT_TRUE(ctx_->editor_manager->particle_preview());
+  EXPECT_TRUE(widget("menu.view.particles")->get_as<bool>("checked"_key, false));
+  fire("menu.view.particles");
+  EXPECT_FALSE(ctx_->editor_manager->particle_preview());
+  EXPECT_FALSE(widget("menu.view.particles")->get_as<bool>("checked"_key, true));
   EXPECT_FALSE(widget("toolbar.snap")->get_as<bool>("checked"_key, true));
   fire("scene.bar.mode.m1");
   EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);

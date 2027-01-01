@@ -37,6 +37,11 @@ class float_curve {
  public:
   float_curve(std::span<const vec2> keys, curve_interpolation interp) : keys_(keys), interp_(interp) {}
 
+  bool empty() const { return keys_.empty(); }
+
+  /// @brief `evaluate()`, or 1 without keyframes: for a curve that multiplies.
+  float evaluate_or_identity(float t) const { return keys_.empty() ? 1.0f : evaluate(t); }
+
   float evaluate(float t) const {
     if (keys_.empty())
       return 0.0f;

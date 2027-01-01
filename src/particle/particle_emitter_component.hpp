@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file particle_emitter_component.hpp
- * @brief genie::particle_emitter_component -- spawns particles simulated by
+ * @brief genie::particle_emitter_component -- emits particles simulated by
  *        `particle_manager`, registered as "ParticleEmitterComponent" in the
  *        "genie" bison namespace.
  */
@@ -14,11 +14,12 @@
 #include "src/math/field_array_view.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
-#include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace bdg::genie {
 
@@ -71,112 +72,20 @@ class ParticleCurve : public bison::attribute {
 };
 
 /**
- * @brief Spawns particles at this object's world position, simulated by
- * `particle_manager` (spec/19_particles/DESIGN.md).
+ * @brief Emits particles from a shape, simulated by `particle_manager`
+ *        (spec/19_particles/DESIGN.md, spec/73_particle_shapes/DESIGN.md).
  *
- * **Milestone (g) field set** -- adds `ParticleCurve` attributes to
- * `"frame_curve"`/`"tint_curve"` so the Inspector can stamp a drag-editable
- * curve widget for them (see that attribute's doc comment). No new fields
- * beyond milestone (e)'s.
- * Every "value + variance" field below is a `vec2` packing `(min, max)` --
- * one call to `particle_manager`'s `seeded_rng` per spawned particle picks a
- * value uniformly within that range (`min == max`, every field's default,
- * reproduces milestone (a)'s fixed behavior exactly):
- *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
- *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
- *    naming the base atlas image. When `"sprite_animation"` is empty (the
- *    default), this base name is looked up directly as one static image, as
- *    in milestones (a)/(b).
- *  - `"sprite_animation"` (`std::string`, default `""`) -- an atlas
- *    animation name under `"image"`'s base name (e.g. `"life"`, from source
- *    files named `<base>_<channel>_life_01`, `<base>_<channel>_life_02`,
- *    ...) whose ordered frame list `"frame_curve"` indexes into, reusing
- *    `atlas_asset::animation_frame_names()` exactly the way
- *    `animated_sprite_component` does -- the discrete "sprite changes over a
- *    particle's lifetime" case (e.g. a star becoming a heart) is an ordinary
- *    atlas animation, not a new manifest concept. Empty means no per-particle
- *    frame stepping; every particle just shows `"image"`'s base name.
- *  - `"frame_curve"` (flat `(time, frame_index)` `vec2` pairs via
- *    `vec2_array_view`, default empty) -- **Step** interpolation: at a given
- *    particle age, the frame shown is `"sprite_animation"`'s
- *    `floor(evaluate(age))`-th frame, clamped to the animation's actual
- *    frame count. Empty (the default) always evaluates to frame `0` --
- *    `float_curve::evaluate()`'s own "empty curve returns 0" contract
- *    already produces exactly this without special-casing.
- *  - `"tint_curve"` (flat `(time, r, g, b, a)` `color_curve_key` pairs via
- *    `color_curve_array_view`, default empty) -- **Linear** interpolation,
- *    multiplied over the particle's already-sampled `tint_min`/`tint_max`
- *    base tint at its current age. Empty (the default) evaluates to
- *    identity `{1,1,1,1}`, **not** black -- see
- *    `color4_curve::evaluate_or_identity()`'s doc comment for why: an
- *    unauthored curve must never darken every particle.
- *  - `"size"` (`vec2` min/max, default `{8, 8}`) -- world-space edge length
- *    range of the (square) particle quad, sampled once per spawn.
- *  - `"tint_min"` / `"tint_max"` (`color4`, default `{1,1,1,1}` each) --
- *    per-particle tint range. A spawned particle's tint is
- *    `lerp(tint_min, tint_max, f)` with one shared `f` sampled per spawn
- *    (not four independent per-channel draws), so the range stays a
- *    meaningful line through color space rather than an unpredictable
- *    per-channel scatter.
- *  - `"life"` (`vec2` min/max, default `{2, 2}`) -- seconds range a
- *    particle survives after spawning.
- *  - `"spawn_rate"` (`float`, default `10.0`) -- particles spawned per
- *    second while `"playing"` is true.
- *  - `"max_particles"` (`int32_t`, default `500`) -- hard cap on this
- *    emitter's live particle count; spawns beyond it are dropped silently.
- *  - `"initial_speed"` (`vec2` min/max, default `{0, 0}`) -- speed range a
- *    spawned particle moves at, along its spawn direction (see
- *    `"initial_direction_spread_degrees"` below).
- *  - `"initial_direction_spread_degrees"` (`float`, default `0.0`) -- the
- *    spawn direction is picked uniformly within this many degrees, centered
- *    on the emitter's own local +X direction (world space, via
- *    `object::world_transform()`). `0` (the default) reproduces
- *    milestone (a)'s exact straight-line-along-local-+X behavior; `360`
- *    spawns in a fully random direction (an omnidirectional "explosion").
- *  - `"playing"` (`bool`, default `true`) -- whether spawning is active.
- *    Setting to `false` stops new spawns; already-live particles keep
- *    simulating until they expire.
- *  - `"bounds"` (`rect` via `rect_field_view`, default
- *    `{{-1000,-1000},{1000,1000}}`) -- world-space play area a particle's
- *    position is checked against every tick (`"bounds_mode"` decides what
- *    happens on exit). A generous default, not the engine's own unrelated
- *    `layer.hpp` world extent.
- *  - `"bounds_mode"` (`key_t`, default `"Kill"_key`) -- `"Kill"_key` removes
- *    a particle the tick it leaves `"bounds"`; `"Clamp"_key` keeps it at the
- *    boundary instead, zeroing the outward component of its velocity.
- *  - `"collide_with_geometry"` (`bool`, default `false`) -- when true, each
- *    live particle is checked every tick against `physics_manager`'s Box2D
- *    world (`query_static_overlap()`) and bounces off any overlapping body.
- *    Opt-in: the extra query is only worth paying for emitters that need
- *    it.
- *  - `"collision_bounce"` (`float`, default `0.5`) -- restitution
- *    multiplier applied to a particle's reflected velocity on collision.
- *  - `"emissive"` (`float`, default `0`) -- 0 = the particles are lit by
- *    the scene's lights like any sprite, 1 = they show their own colour
- *    unlit (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
+ * The fields and their meaning are in `register_particle_emitter_component()`
+ * and in docs/particles.md. Most "value with variance" fields are a `vec2`
+ * (min, max), sampled once per particle.
  *
- * **Holds zero live particle state** -- no particle positions/velocities/
- * ages are stored here, the same "component is pure config, manager owns
- * live state" principle `animated_sprite_component`/`rigidbody_component`
- * follow. `particle_manager` owns the id-keyed map from owning object to
- * live particle pool, including the per-emitter `seeded_rng` these range
- * fields are sampled through.
- *
- * `playing()`/`spawn_rate()`/`max_particles()`/
- * `initial_direction_spread_degrees()`/`initial_speed()`/`tint_min()`/
- * `tint_max()`/`life()`/`size()`/`sprite_animation()`/`frame_curve()`/
- * `tint_curve()`/`bounds()`/`bounds_mode()`/`collide_with_geometry()`/
- * `collision_bounce()` are cached read accessors (`component.hpp`'s "Hot
- * field pointer cache" section) -- `particle_manager::advance()` re-reads
- * the per-emitter ones (`playing()` through `collision_bounce()`) once per
- * emitter every tick, and the per-spawn ones (`initial_direction_spread_
- * degrees()`/`initial_speed()`/`tint_min()`/`tint_max()`/`life()`/`size()`)
- * once per *particle spawned* -- easily hundreds of calls per second for a
- * high spawn-rate emitter.
+ * Holds no live particles: `particle_manager` owns the pools. What a method
+ * asks for (`play()`, `burst()`) waits here for the manager's next tick, as
+ * the impulses of a body do.
  */
-class particle_emitter_component : public component {
+class particle_emitter_component : public shaped_component {
  public:
-  explicit particle_emitter_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit particle_emitter_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a `particle_emitter_component`
   ///        clone stays a `particle_emitter_component` (see `component`'s
@@ -208,6 +117,51 @@ class particle_emitter_component : public component {
 
   /// @brief The atlas path (the part of `"image"` before `#`).
   std::string atlas_path() const;
+
+  /// @brief What methods asked for since the manager's last tick.
+  struct requests {
+    bool start = false;
+    bool stop = false;
+    bool clear = false;
+    int32_t burst = 0;
+  };
+  /// @brief Begins a cycle anew: its burst, then its spawn rate.
+  void play();
+  /// @brief Ends the cycle; @p clear also removes the particles in the air.
+  void stop(bool clear = false);
+  /// @brief Adds @p count particles at the next tick, also while stopped.
+  void burst(int32_t count);
+  /// @brief The manager's: takes what was asked for.
+  requests take_requests() { return std::exchange(requests_, {}); }
+  /// @brief Writes `"playing"`.
+  void set_playing(bool playing);
+
+  /// @brief Upright unless it lies flat on the ground.
+  bool shape_upright() const override { return !flat_on_ground() && shaped_component::shape_upright(); }
+
+  /// @brief `"emit_from"` is `Edge`.
+  bool from_edge() const { return key_is(emit_from_field_, "emit_from", "Edge"); }
+  /// @brief `"emit_direction"` is `Outward`.
+  bool outward() const { return key_is(emit_direction_field_, "emit_direction", "Outward"); }
+  /// @brief Particles (min, max) born when a cycle starts.
+  vec2 burst_count() const { return pair(burst_count_field_, "burst_count"); }
+  float duration() const { return number(duration_field_, "duration", 0.0f); }
+  bool loop() const { return cached_field_or<bool>(*this, loop_field_, bison::key_t{"loop"}, true); }
+  bool destroy_when_done() const {
+    return cached_field_or<bool>(*this, destroy_when_done_field_, bison::key_t{"destroy_when_done"}, false);
+  }
+  /// @brief `"curve_time"` is `Life`: 0 at birth, 1 at death.
+  bool curves_over_life() const { return key_is(curve_time_field_, "curve_time", "Life"); }
+  /// @brief (time, factor) pairs; empty = 1.
+  std::span<const vec2> size_curve() const;
+  vec2 rotation_degrees() const { return pair(rotation_degrees_field_, "rotation_degrees"); }
+  vec2 spin_degrees() const { return pair(spin_degrees_field_, "spin_degrees"); }
+  bool align_to_velocity() const {
+    return cached_field_or<bool>(*this, align_to_velocity_field_, bison::key_t{"align_to_velocity"}, false);
+  }
+  vec2 gravity() const { return pair(gravity_field_, "gravity"); }
+  float drag() const { return number(drag_field_, "drag", 0.0f); }
+  float force_influence() const { return number(force_influence_field_, "force_influence", 1.0f); }
 
   /// @brief Cached `get_as<bool>("playing"_key, true)`.
   bool playing() const { return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true); }
@@ -273,6 +227,16 @@ class particle_emitter_component : public component {
   }
 
  private:
+  bool key_is(bison::field_cache& cache, const char* name, const char* value) const {
+    return cached_field_or<bison::key_t>(*this, cache, bison::key_t{name}, bison::key_t{}).id ==
+        bison::key_t{value}.id;
+  }
+  float number(bison::field_cache& cache, const char* name, float otherwise) const {
+    return cached_field_or<float>(*this, cache, bison::key_t{name}, otherwise);
+  }
+  vec2 pair(bison::field_cache& cache, const char* name) const;
+
+  requests requests_;
   atlas_ref source_;
   atlas_ref image_ref_; ///< The plain image, while the animation has no frames.
 
@@ -295,6 +259,20 @@ class particle_emitter_component : public component {
   mutable bison::field_cache collide_with_geometry_field_;
   mutable bison::field_cache collision_bounce_field_;
   mutable bison::field_cache emissive_field_;
+  mutable bison::field_cache emit_from_field_;
+  mutable bison::field_cache emit_direction_field_;
+  mutable bison::field_cache burst_count_field_;
+  mutable bison::field_cache duration_field_;
+  mutable bison::field_cache loop_field_;
+  mutable bison::field_cache destroy_when_done_field_;
+  mutable bison::field_cache curve_time_field_;
+  mutable bison::field_cache size_curve_field_;
+  mutable bison::field_cache rotation_degrees_field_;
+  mutable bison::field_cache spin_degrees_field_;
+  mutable bison::field_cache align_to_velocity_field_;
+  mutable bison::field_cache gravity_field_;
+  mutable bison::field_cache drag_field_;
+  mutable bison::field_cache force_influence_field_;
 };
 
 /**

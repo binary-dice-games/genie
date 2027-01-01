@@ -2,6 +2,7 @@
 /// @file shape_commands.cpp
 /// @brief Undoable shape edits (see shape_commands.hpp).
 #include "src/editor/shape_commands.hpp"
+#include "src/particle/particle_emitter_component.hpp"
 
 #include "src/editor/editor_command.hpp"
 #include "src/scene/object.hpp"
@@ -71,6 +72,37 @@ bool edit_shape(
     dynamic wrapped;
     wrapped[name] = std::move(value);
     em.execute(gs, std::make_unique<set_field_command>(target, name, std::move(wrapped), klass));
+  }
+  if (grouped)
+    em.end_group();
+  return true;
+}
+
+bool edit_curve_time(context& gs, const object_ref& target, key_t value) {
+  const key_t klass = "ParticleEmitterComponent"_key;
+  object* obj = resolve_object(gs, target);
+  auto* emitter = obj ? dynamic_cast<particle_emitter_component*>(obj->find_component(klass)) : nullptr;
+  if (!emitter || !gs.editor_manager || emitter->get_as<key_t>("curve_time"_key, key_t{}).id == value.id)
+    return false;
+  const vec2 life = emitter->life();
+  const float longest = std::max(life.x, life.y);
+  const float factor = longest > 0.0f ? (value.id == "Life"_key.id ? 1.0f / longest : longest) : 1.0f;
+  editor_manager& em = *gs.editor_manager;
+  const bool grouped = em.begin_group("Change curve time");
+  const auto set = [&](key_t name, field to) {
+    dynamic wrapped;
+    wrapped[name] = std::move(to);
+    em.execute(gs, std::make_unique<set_field_command>(target, name, std::move(wrapped), klass));
+  };
+  set("curve_time"_key, field{value});
+  for (const auto& [name, stride] : {std::pair{"frame_curve"_key, size_t{2}}, std::pair{"size_curve"_key, size_t{2}},
+           std::pair{"tint_curve"_key, size_t{5}}}) {
+    auto keys = emitter->get_as<std::vector<float>>(name, {});
+    if (keys.empty())
+      continue;
+    for (size_t i = 0; i < keys.size(); i += stride)
+      keys[i] *= factor;
+    set(name, field{std::move(keys)});
   }
   if (grouped)
     em.end_group();

@@ -33,6 +33,11 @@ bool edit_shape(
     const shape_params& to,
     const std::string& label);
 
+/// @brief Makes `"curve_time"` of the emitter of @p target @p value
+///        (`Seconds` or `Life`) and rescales the keys of its curves by its
+///        longest life, so the effect keeps its look; one undo step.
+bool edit_curve_time(context& gs, const object_ref& target, bison::key_t value);
+
 /// @brief The kind @p fields offers that stands in best for @p kind: itself,
 ///        else an area for an area and a path for a path; `none` if nothing
 ///        does.

@@ -250,6 +250,7 @@ void shaped_component::update() const {
   now.numbers[2] = finite(cached_field_or<float>(*this, width_field_, "width"_key, 0.0f));
   now.numbers[3] = finite(cached_field_or<float>(*this, height_field_, "height"_key, 0.0f));
   now.numbers[4] = finite(cached_field_or<float>(*this, radius_field_, "radius"_key, 0.0f));
+  now.numbers[5] = finite(shape_line_length());
   now.closed = (fields_ && fields_->options().area) || cached_field_or<bool>(*this, closed_field_, "closed"_key, false);
   // Compared in place: the points are copied only when they changed.
   const std::vector<float>* points = nullptr;
@@ -279,6 +280,8 @@ void shaped_component::update() const {
   p.points.reserve(count);
   for (size_t i = 0; i < count; ++i)
     p.points.push_back({finite(now.points[2 * i]), finite(now.points[2 * i + 1])});
+  if (p.kind == shape_kind::line && p.points.empty() && now.numbers[5] != 0.0f)
+    p.points = {{0.0f, 0.0f}, {now.numbers[5], 0.0f}};
   shape_ = shape2d(std::move(p));
   inputs_ = std::move(now);
   ++revision_;
@@ -301,14 +304,14 @@ bool shaped_component::shape_upright() const {
 
 transform2d shaped_component::shape_transform() const {
   const object* obj = owner_object();
-  return obj ? plane_transform(*obj, plane_upright(*obj)) : transform2d{};
+  return obj ? plane_transform(*obj, shape_upright()) : transform2d{};
 }
 
 float shaped_component::shape_across() const {
   const object* obj = owner_object();
   if (!obj)
     return 0.0f;
-  return plane_upright(*obj) ? obj->world_transform().ty : height_of(*obj);
+  return shape_upright() ? obj->world_transform().ty : height_of(*obj);
 }
 
 vec2 shaped_component::to_shape(vec3 position) const {

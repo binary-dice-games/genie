@@ -886,6 +886,7 @@ add_library(genie_core STATIC
   imgui/shape_gizmo.hpp
   imgui/shape_gizmo.cpp
   imgui/shape_gizmos.cpp
+  imgui/particle_gizmos.cpp
   editor/prefab_commands.hpp
   editor/prefab_commands.cpp
   editor/prefab_mode.hpp

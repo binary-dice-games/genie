@@ -45,6 +45,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/vision_map_component.hpp"
@@ -582,7 +583,7 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   (*widget)["value_components"_key] = pc->value_components();
   (*widget)["stride"_key] = 1 + pc->value_components();
   (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
-  (*widget)["domain_max"_key] = pc->domain_max();
+  (*widget)["domain_max"_key] = comp.curves_over_life() ? 1.0f : pc->domain_max();
   (*widget)["value_min"_key] = pc->value_min();
   (*widget)["value_max"_key] = pc->value_max();
   (*widget)["target_component_class"_key] = component_class;
@@ -594,6 +595,44 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   // (genie_ui_renderer.cpp), not through on_event() -- mirrors the
   // transform gizmo's identical direct-commit choice.
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
+
+void inspector_window::build_particle_preview_row(
+    context& gs, const std::string& base_path, dynamic_ptr& section_children, int32_t& idx) {
+  const std::string path = base_path + ".preview";
+  auto restart = stamp_widget(gs, "Button"_key, path + ".restart");
+  (*restart)["label"_key] = std::string{"Restart"};
+  (*restart)["tooltip"_key] = std::string{
+      "Play the effect from its beginning. It runs while its object is selected; View > Preview Particles turns "
+      "that off. Collision needs play mode."};
+  auto pause = stamp_widget(gs, "Button"_key, path + ".pause");
+  auto count = stamp_widget(gs, "Label"_key, path + ".count");
+  auto row = stamp_widget(gs, "HorizontalLayout"_key, path);
+  dynamic_ptr children;
+  (*children)[size_t{0}] = dynamic_ptr{restart};
+  (*children)[size_t{1}] = dynamic_ptr{pause};
+  (*children)[size_t{2}] = dynamic_ptr{count};
+  (*row)["children"_key] = children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{row};
+  particle_preview_ = {restart, pause, count};
+  refresh_particle_preview(gs);
+}
+
+void inspector_window::refresh_particle_preview(context& gs) {
+  const particle_preview_row& row = particle_preview_;
+  if (!row.count || !gs.editor_manager)
+    return;
+  const auto show = [](const wish::ui_element_ptr& widget, key_t name, auto value) {
+    if (widget->get_as<decltype(value)>(name, decltype(value){}) != value)
+      (*widget)[name] = std::move(value);
+  };
+  const bool on = gs.editor_manager->particle_preview() && !gs.editor_manager->in_play_session();
+  show(row.restart, "enabled"_key, on);
+  show(row.pause, "enabled"_key, on);
+  show(row.pause, "label"_key, std::string{gs.editor_manager->particle_preview_paused() ? "Resume" : "Pause"});
+  const auto shown = inspected_selection(gs);
+  const size_t live = shown && gs.particle_manager ? gs.particle_manager->debug_live_particle_count(shown->object_id) : 0;
+  show(row.count, "text"_key, std::to_string(live) + (live == 1 ? " particle" : " particles"));
 }
 
 wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::string& field_path,
@@ -895,10 +934,10 @@ wish::ui_element_ptr inspector_window::build_component_section(
     build_anchor_preset_row(gs, base_path, field_idx, comp, section_children, idx);
   } else if (component_class.id == "ParticleEmitterComponent"_key.id) {
     if (auto* particle_comp = dynamic_cast<particle_emitter_component*>(&comp)) {
-      build_particle_curve_row(
-          gs, base_path, field_idx, "frame_curve"_key, component_class, *particle_comp, section_children, idx);
-      build_particle_curve_row(
-          gs, base_path, field_idx, "tint_curve"_key, component_class, *particle_comp, section_children, idx);
+      build_particle_preview_row(gs, base_path, section_children, idx);
+      for (const key_t curve : {"frame_curve"_key, "tint_curve"_key, "size_curve"_key})
+        build_particle_curve_row(
+            gs, base_path, field_idx, curve, component_class, *particle_comp, section_children, idx);
     }
   }
 
@@ -1684,6 +1723,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   object_ref_widgets_.clear();
   clear_buttons_.clear();
   reset_exploration_buttons_.clear();
+  particle_preview_ = {};
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
   asset_lists_.clear();
@@ -1900,6 +1940,12 @@ void inspector_window::on_field_changed(
     return;
   }
   object* obj = component_class ? resolve_object(gs, *selection) : nullptr;
+  if (component_class && component_class->id == "ParticleEmitterComponent"_key.id &&
+      edit.field_name.id == "curve_time"_key.id) {
+    suppress_refresh_ = false; // the curves show other times
+    edit_curve_time(gs, *selection, edit.new_value.get_as<key_t>("curve_time"_key, key_t{}));
+    return;
+  }
   if (const auto* shaped = obj ? dynamic_cast<shaped_component*>(obj->find_component(*component_class)) : nullptr) {
     // Its handles are the ones to show now.
     gs.editor_manager->set_active_shape(*component_class);
@@ -2348,6 +2394,14 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
         gs.editor_manager->select_asset(target.first, target.second);
+    } else if (event_name == "clicked"_key && particle_preview_.count &&
+        (widget_id.id == wish_id_of(particle_preview_.restart).id ||
+            widget_id.id == wish_id_of(particle_preview_.pause).id)) {
+      if (gs.editor_manager && widget_id.id == wish_id_of(particle_preview_.pause).id)
+        gs.editor_manager->set_particle_preview_paused(!gs.editor_manager->particle_preview_paused());
+      else if (gs.particle_manager)
+        gs.particle_manager->restart_preview();
+      refresh_particle_preview(gs);
     } else if (event_name == "clicked"_key && reset_exploration_buttons_.count(widget_id)) {
       if (auto selection = inspected_selection(gs))
         if (object* owner = resolve_object(gs, *selection))

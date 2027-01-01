@@ -211,3 +211,35 @@ TEST_F(CurveEditorTest, ClickOutsideAnyNodeDoesNotStartADrag) {
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
   EXPECT_FLOAT_EQ(node0_frame_value(), 0.0f);
 }
+
+TEST_F(CurveEditorTest, DoubleClickAddsAKeyAndAltClickRemovesIt) {
+  frame(ImVec2(-1.0f, -1.0f));
+  const auto keys = [&] { return widget_->get_as<std::vector<float>>("keyframes"_key, {}); };
+  const ImVec2 at(item_min_.x + 144.0f, item_min_.y + 30.0f); // 3 s, 12
+  for (const bool down : {false, false, true, false, true, false})
+    frame(at, down);
+  ASSERT_EQ(keys().size(), 6u);
+  EXPECT_NEAR(keys()[4], 3.0f, 0.01f);
+  EXPECT_NEAR(keys()[5], 12.0f, 0.01f);
+  ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, true);
+  for (const bool down : {false, true, false})
+    frame(at, down);
+  ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, false);
+  EXPECT_EQ(keys().size(), 4u);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+
+  // An empty curve of four channels starts as no change.
+  (*widget_)["keyframes"_key] = std::vector<float>{};
+  (*widget_)["value_components"_key] = int32_t{4};
+  (*widget_)["stride"_key] = int32_t{5};
+  (*widget_)["target_field"_key] = "tint_curve"_key;
+  ImGui::GetIO().DeltaTime = 1.0f; // not a third click
+  frame(at);
+  ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+  for (const bool down : {true, false, true, false})
+    frame(at, down);
+  ASSERT_EQ(keys().size(), 5u);
+  EXPECT_EQ(keys()[4], 1.0f);
+}

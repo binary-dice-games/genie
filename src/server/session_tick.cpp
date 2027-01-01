@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <vector>
 
 #ifdef WISH_IMGUI_ENABLED
 
@@ -154,6 +155,40 @@ void publish_session_counters(const context& gs, scene* active) {
   }
   m.set(counter_id::process_memory_bytes, static_cast<double>(perf::process_memory_bytes()));
 }
+
+/// @brief Effects that are over and asked for it leave with this frame's
+///        deferred destroys (spec/73_particle_shapes section 6). What another
+///        machine owns is its to remove.
+void remove_finished_effects(const context& gs, const scene* active) {
+  script_runtime* runtime = gs.script_manager->runtime();
+  if (!gs.particle_manager || !runtime)
+    return;
+  for (const key_t id : gs.particle_manager->take_finished()) {
+    const object* obj = active ? active->find_object(id) : nullptr;
+    if (obj && !(gs.network_manager && gs.network_manager->is_remote(*obj)))
+      runtime->destroy_later(id.id);
+  }
+}
+
+#ifndef GENIE_PLAYER_ONLY
+/// @brief Runs the effects of the selected objects in edit mode
+///        (spec/73_particle_shapes section 5); nothing of the scene changes.
+void preview_selected_particles(context& gs, scene* active) {
+  if (!gs.particle_manager || !active || gs.simulation_now() != context::simulation_state::stopped)
+    return;
+  GENIE_PERF_SCOPE(particles);
+  const editor_manager* em = gs.editor_manager.get();
+  std::vector<key_t> ids;
+  if (em && em->particle_preview())
+    for (const object_ref& ref : em->selected_objects())
+      ids.push_back(ref.object_id);
+  const bool paused = em && em->particle_preview_paused();
+  const float dt = paused || !ImGui::GetCurrentContext() ? 0.0f : ImGui::GetIO().DeltaTime;
+  // A running effect is drawn again every frame, as the game is.
+  if (gs.particle_manager->preview(*active, ids, dt) && !paused)
+    gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
+}
+#endif // GENIE_PLAYER_ONLY
 
 void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const auto& gs = static_cast<const context&>(s);
@@ -336,6 +371,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     }
     sync_scene_image_pivots(gs);
 #ifndef GENIE_PLAYER_ONLY
+    preview_selected_particles(mgs, active.get());
     if (gs.thumbnails) {
       GENIE_PERF_SCOPE(thumbnails);
       gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
@@ -502,6 +538,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
   if (gs.script_manager) {
     GENIE_PERF_SCOPE(scripts);
+    remove_finished_effects(gs, active.get());
     gs.script_manager->late_tick();
   }
 

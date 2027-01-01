@@ -8,40 +8,21 @@
 #pragma once
 
 #include "src/math/vec2.hpp"
-#include "src/scene/component.hpp"
+#include "src/scene/shape_fields.hpp"
 
 namespace bdg::genie {
 
 /**
- * @brief A global, position-independent force ("wind") applied to every
- * live particle every tick, regardless of distance -- unlike
- * `particle_attractor_component` (inherently positional, falls off from a
- * point/line), this component's owning object exists only to hold its
- * fields; its own position/shape play no role.
+ * @brief Wind for particles: everywhere (`"shape"` is `"Global"`, the
+ *        default), or inside an area (spec/73_particle_shapes/DESIGN.md
+ *        section 3.2).
  *
- * Fields (registered by `register_particle_force_field_component()`):
- *  - `"direction"` (`vec2`, default `{1, 0}`) -- wind direction, normalized
- *    by `particle_manager` each tick (not required to be pre-normalized).
- *  - `"strength"` (`float`, default `50.0`) -- acceleration magnitude along
- *    `"direction"`.
- *  - `"turbulence"` (`float`, default `0.0`) -- optional per-tick random
- *    jitter added on top of the steady directional force, sampled from the
- *    affected particle's own emitter's `seeded_rng` (deterministic and
- *    reproducible, the same source spawn variance already uses).
- *
- * **Holds zero live state** -- a force field is a pure, stateless force
- * source re-evaluated fresh every tick from its own fields, the same
- * "stateless, not tracked across ticks" principle
- * `particle_attractor_component` follows.
- *
- * `direction()`/`strength()`/`turbulence()` are cached read accessors
- * (`component.hpp`'s "Hot field pointer cache" section) --
- * `particle_manager::step_scene()` re-reads all of them from every
- * ParticleForceFieldComponent every tick.
+ * The fields are described in `register_particle_force_field_component()`.
+ * Holds no live state: `particle_manager` reads it anew every tick.
  */
-class particle_force_field_component : public component {
+class particle_force_field_component : public shaped_component {
  public:
-  explicit particle_force_field_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit particle_force_field_component(bison::dynamic&& base) : shaped_component(std::move(base)) {}
 
   /// @brief Manual `clone_ptr()` override so a
   ///        `particle_force_field_component` clone stays a
@@ -61,8 +42,18 @@ class particle_force_field_component : public component {
   float turbulence() const {
     return cached_field_or<float>(*this, turbulence_field_, bison::key_t{"turbulence"}, 0.0f);
   }
+  /// @brief Distance inside the edge, in the object's space, over which the
+  ///        wind rises to full strength.
+  float falloff() const { return cached_field_or<float>(*this, falloff_field_, bison::key_t{"falloff"}, 0.0f); }
+  /// @brief Whether `"direction"` turns with the object.
+  bool local_direction() const {
+    return cached_field_or<bison::key_t>(*this, direction_space_field_, bison::key_t{"direction_space"}, {}).id ==
+        bison::key_t{"Local"}.id;
+  }
 
  private:
+  mutable bison::field_cache falloff_field_;
+  mutable bison::field_cache direction_space_field_;
   mutable bison::field_cache direction_field_;
   mutable bison::field_cache strength_field_;
   mutable bison::field_cache turbulence_field_;

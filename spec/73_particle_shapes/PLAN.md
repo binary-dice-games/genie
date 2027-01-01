@@ -32,7 +32,7 @@ plane position; comments of `particle_draw_info` and `live_bounds()`.
   scene are where they were, in side and top views; when it rises, particles
   already born stay in place.
 
-**Status: planned.**
+**Status:** done. Three tests draw a vertical scene's particles in side and top views.
 
 ## Step 2: shapes
 
@@ -58,7 +58,12 @@ arrows, spread, wind direction, falloff).
 **Performance:** `st_particles` unchanged within noise; with ten wind areas the
 particle tick stays below 1 ms. Record the numbers here.
 
-**Status: planned.**
+**Status:** done. The gizmo additions are `src/imgui/particle_gizmos.cpp`; their tests
+are in `test_transform_gizmo.cpp` (`ParticleGizmoViewTest`), beside the other
+gizmos that need a view. Development build (`-O1`), 10 emitters, 4900 particles:
+58 us a tick before, 63 us now; with a global wind and an attractor 103 us
+before, 124 us now. So not within noise: each particle costs 1 to 4 ns more.
+With ten wind areas 383 us.
 
 ## Step 3: preview
 
@@ -74,7 +79,8 @@ to running particles; fields, modified flag, undo history, events and scripts
 are untouched; `"playing"` off; pause and restart; the toggle; paused play mode
 is not previewed.
 
-**Status: planned.**
+**Status:** done. The toggle lasts for the session, as every other toggle of the View
+menu does; the design says so now.
 
 ## Step 4: bursts and one-shots
 
@@ -94,7 +100,7 @@ the corrected limit; removal when done; the preview's repetition.
 - At the limit nothing is saved up: raising it, or starting again, gives no
   backlog; a burst larger than the limit.
 
-**Status: planned.**
+**Status:** done.
 
 ## Step 5: curve time and size
 
@@ -108,7 +114,8 @@ Inspector; the template's default.
 **Tests:** all three curves in both modes for two lives; empty curves; drawn
 and collision size; bounds; rescaling and its undo; old scenes look the same.
 
-**Status: planned.**
+**Status:** done. The curve widget also adds and removes keys: an empty `"size_curve"` could
+not be edited otherwise.
 
 ## Step 6: rotation, gravity, drag and influence
 
@@ -130,7 +137,8 @@ alignment.
 **Performance:** `st_particles` as it is, and with every property in use.
 Record the numbers here.
 
-**Status: planned.**
+**Status:** done. With ten areas and every property in use, 443 us a tick for 4900
+particles.
 
 ## Step 7: demo and documents
 

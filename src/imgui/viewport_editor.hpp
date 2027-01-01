@@ -130,6 +130,7 @@ enum class gizmo_handle {
   light_edit, ///< Light gizmo: a radius, angle, aim or elevation handle.
   cull_volume_edit, ///< Cull volume gizmo: a face of the box.
   shape_edit, ///< Shape gizmo: a handle of a component's shape.
+  particle_edit, ///< Particle gizmo: a spread, direction or reach.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -240,6 +241,9 @@ class gizmo_drag_state : public bison::userdata {
   shape_handle shape_grab{};
   shape_params shape_start{};
   vec2 shape_mouse_offset{};
+  /// Particle gizmo drag: the field it changes, as it began. `shape_class`
+  /// and `shape_mouse_offset` are its component and grab.
+  field particle_start{};
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -467,6 +471,21 @@ bool try_activate_shape(context& gs, const view_2d& base, ImVec2 mouse);
 void update_shape_drag(gizmo_drag_state& state, context& gs, const view_2d& base);
 /// @brief Ends the drag as one undo step.
 void commit_shape_drag(gizmo_drag_state& state, context& gs);
+
+/// @brief Draws what the selected object's particle components add to their
+///        shapes: the flight of an emitter's particles, the direction of wind
+///        and where its falloff ends, the reach of an attractor.
+void draw_particle_gizmos(ImDrawList* dl, context& gs, const gizmo_drag_state& state, const view_2d& base);
+
+/// @brief Starts dragging the handle under @p mouse, if any.
+bool try_begin_particle_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse);
+
+/// @brief Follows the pointer. Ctrl or Snap to Grid: steps of 15 degrees or
+///        quarter cells. Escape puts the value back.
+void update_particle_drag(gizmo_drag_state& state, context& gs, const view_2d& base);
+
+/// @brief Records the drag as one undo step.
+void commit_particle_drag(gizmo_drag_state& state, context& gs, const view_2d& base);
 
 /// @brief The scene's cell size, for snapping.
 float grid_cell_of(object& obj);

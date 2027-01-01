@@ -1844,6 +1844,78 @@ TEST_F(ShapeGizmoViewTest, NoneWhilePlayingOrOnALockedLayer) {
   EXPECT_FALSE(drawn(kTriggerColor));
 }
 
+// -- Particle gizmos (spec/73_particle_shapes section 3) ---------------------
+
+class ParticleGizmoViewTest : public ShapeGizmoViewTest {
+ protected:
+  static constexpr ImU32 kAttractorColor = IM_COL32(0xC8, 0x82, 0xFF, 255);
+
+  /// Adds the component; an 84 pixel arrow ends at (184, 100) in the top view.
+  genie::component& add(bison::key_t klass) {
+    object_a().set_component(klass, dynamic::create_instance("genie"_key, klass));
+    ctx_->editor_manager->enter_edit_mode(*ctx_);
+    show(kTop, genie::transform_tool::none);
+    return *object_a().find_component(klass);
+  }
+  void snap(bool on) { ctx_->editor_manager->set_snap_to_grid(on); }
+  static genie::vec2 pair_of(const genie::component& c, bison::key_t name) {
+    const auto v = c.get_as<std::vector<float>>(name, {0.0f, 0.0f});
+    return {v.at(0), v.at(1)};
+  }
+};
+
+TEST_F(ParticleGizmoViewTest, TheSpreadOfAnEmitterIsOneUndoStep) {
+  auto& emitter = add("ParticleEmitterComponent"_key);
+  const auto spread = [&] { return emitter.get_as<float>("initial_direction_spread_degrees"_key, -1.0f); };
+  drag(184.0f, 100.0f, 100.0f, 140.0f);
+  EXPECT_NEAR(spread(), 180.0f, 1.0f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(spread(), 0.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  drag(184.0f, 100.0f, 184.0f, 100.0f); // a click
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  snap(true);
+  drag(184.0f, 100.0f, 178.0f, 132.0f); // about 2 x 22.6 degrees
+  EXPECT_EQ(spread(), 45.0f);
+}
+
+TEST_F(ParticleGizmoViewTest, TheArrowOfWindSetsItsDirection) {
+  auto& wind = add("ParticleForceFieldComponent"_key);
+  drag(184.0f, 100.0f, 100.0f, 150.0f);
+  EXPECT_NEAR(pair_of(wind, "direction"_key).x, 0.0f, 0.01f);
+  EXPECT_NEAR(pair_of(wind, "direction"_key).y, 1.0f, 0.01f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(pair_of(wind, "direction"_key).x, 1.0f);
+  // In the object's space a drag still goes where the pointer is.
+  wind["direction_space"_key] = "Local"_key;
+  pose()->set_rotation(static_cast<float>(M_PI) * 0.5f);
+  snap(true);
+  drag(100.0f, 184.0f, 161.0f, 103.0f);
+  EXPECT_NEAR(pair_of(wind, "direction"_key).x, 0.0f, 1e-3f);
+  EXPECT_NEAR(pair_of(wind, "direction"_key).y, -1.0f, 1e-3f);
+}
+
+TEST_F(ParticleGizmoViewTest, TheReachOfAnAttractorIsDraggedAndDrawn) {
+  auto& attractor = add("ParticleAttractorComponent"_key);
+  attractor["falloff_radius"_key] = 50.0f;
+  show(kTop, genie::transform_tool::none);
+  expect_box(drawn((kAttractorColor & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 150)), 50, 50, 150, 150, 3.0f);
+  drag(150.0f, 100.0f, 170.0f, 90.0f);
+  EXPECT_NEAR(attractor.get_as<float>("falloff_radius"_key, 0.0f), 70.0f, 0.1f);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(attractor.get_as<float>("falloff_radius"_key, 0.0f), 50.0f);
+  // Escape puts it back.
+  frame(local_to_screen(150.0f, 100.0f));
+  frame(local_to_screen(150.0f, 100.0f), true);
+  frame(local_to_screen(190.0f, 100.0f), true);
+  EXPECT_NEAR(attractor.get_as<float>("falloff_radius"_key, 0.0f), 90.0f, 0.1f);
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+  frame(local_to_screen(190.0f, 100.0f), true);
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+  frame(local_to_screen(190.0f, 100.0f));
+  EXPECT_EQ(attractor.get_as<float>("falloff_radius"_key, 0.0f), 50.0f);
+}
+
 TEST_F(ViewGizmoTest, NavigationCellsShowEdgeOnFromTheSide) {
   auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
   object_a().set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});

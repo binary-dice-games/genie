@@ -147,8 +147,8 @@ Particles are not simulated outside play mode, so effects are tuned blind.
 - Edits apply at once: new particles use the new values, and the curves and
   forces act on those in the air.
 - The Inspector's emitter section has Restart and Pause, and the number of live
-  particles. "Preview Particles" in the View menu, on by default and kept with
-  the other view settings, turns it off.
+  particles. "Preview Particles" in the View menu, on by default and kept for the
+  session like the other view toggles, turns it off.
 - An effect that ends (section 6) starts again after one second.
 - The scene's force fields and attractors act. Collision does not: no physics
   bodies exist outside play mode; the Inspector says so.
@@ -191,6 +191,10 @@ pools. A paused game is not previewed.
   spawn accumulator keeps growing at the limit, although the field promises
   that spawns are dropped; the backlog comes out at once when the limit is
   raised or the emitter is started again. The whole part is now discarded.
+
+An emitter with `"destroy_when_done"` keeps `"playing"` until its last particle is
+gone, so one that is saved and loaded in between plays again and is removed
+then, instead of staying for ever. One that never played is not removed.
 
 The demo's `burst.py` and the platformer's dust and confetti stop emitters and
 remove objects by hand; they become data.
@@ -239,8 +243,12 @@ both a 0.4 s and a 0.9 s particle, so some vanish while still visible.
   signs. It is invisible on small particles, and the docs say so.
 - A still particle under `"align_to_velocity"` keeps its last angle.
 
-**Memory and cost:** a live particle gains its angle and its spin. Everything
-else is read from the emitter once per tick.
+**Memory and cost:** a live particle gains its drawn size, its angle, its spin
+and its heading, the last motion of an aligned particle, which it keeps when it
+stops. Everything else is read from the emitter once per tick.
+
+The curve widget adds a key by a double-click and removes one by Alt and click:
+a new `"size_curve"` is empty, and without keys there was nothing to drag.
 
 ## 9. Data flow
 
