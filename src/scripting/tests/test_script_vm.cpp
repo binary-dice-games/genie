@@ -397,6 +397,32 @@ TEST(GarbageCollection, AVmMayBeDestroyedDuringACollection) {
   EXPECT_TRUE(r.ok) << r.error;
 }
 
+// PocketPy left part of each traceback entry uninitialized, and the mark followed it as a pointer.
+TEST(GarbageCollection, KeptExceptionsSurvive) {
+  auto vm = make_vm(gc_limits());
+  vm->begin_frame();
+  // Leave freed memory full of non-zero bytes, in blocks of about a traceback's size.
+  ASSERT_TRUE(vm->exec("def dirty():\n"
+                       "    x = ['x' * (200 + i % 200) for i in range(4000)]\n"
+                       "dirty()\n",
+                    "<t>")
+                  .ok);
+  vm->collect_garbage();
+  ASSERT_TRUE(vm->exec("kept = []\n"
+                       "def fail(i):\n"
+                       "    raise ValueError(i)\n"
+                       "for i in range(200):\n"
+                       "    try:\n"
+                       "        fail(i)\n"
+                       "    except ValueError as e:\n"
+                       "        kept.append(e)\n",
+                    "<t>")
+                  .ok);
+  vm->collect_garbage();
+  const script_result r = vm->exec("assert [e.args[0] for e in kept] == list(range(200))", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+}
+
 TEST(GarbageCollection, NearTheHeapCapEverythingIsFreedAtOnce) {
   script_limits limits = gc_limits();
   limits.heap_bytes = 24ll << 20;

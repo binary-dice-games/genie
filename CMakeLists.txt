@@ -209,10 +209,11 @@ enable_language(C)
 if(TRUE)
   file(GLOB_RECURSE genie_pocketpy_sources CONFIGURE_DEPENDS
       ${CMAKE_SOURCE_DIR}/extern/pocketpy/src/*.c)
-  # Replaced by pocketpy_heap.c, which includes both.
+  # Replaced by pocketpy_heap.c and pocketpy_exception.c, which include them.
   list(FILTER genie_pocketpy_sources
-      EXCLUDE REGEX "interpreter/(heap|objectpool)\\.c$")
+      EXCLUDE REGEX "(interpreter/(heap|objectpool)|public/PyException)\\.c$")
   set(genie_pocketpy_genie_sources
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_exception.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_heap.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
