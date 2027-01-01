@@ -76,6 +76,7 @@
         "class": "SpriteComponent",
         "fields": {
           "cast_shadows": true,
+          "ground_depth": 32.0,
           "image": "textures/door-wide-side.atlas#door-wide-side",
           "pivot_source": "Image"
         }

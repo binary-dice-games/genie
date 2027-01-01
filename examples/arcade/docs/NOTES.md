@@ -336,12 +336,32 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - **A flash is light.** The potion raises the hero's own lamp for a moment: walls, shadows and sight all follow by themselves.
   - Spikes hurt once each time they come out, not in every frame; who steps on them while they are out is hurt at once.
   - The scripts' Python has no `dict(other)`: `other.copy()`.
-  - What falls out of a chest at a hero's feet does not notice him: gap 24.
+  - What falls out of a chest at a hero's feet did not notice him: gap 24, closed since.
   - **One upright picture cannot follow a wall that runs away from the viewer.** The first `gate_side` was one: away from the middle of the screen the wall
     slants, and the gate stood straight beside it. Now it is five single bars, and each stands where the perspective puts its foot.
   - **An object and its children are sorted as one, at the root.** The nearest bar was drawn over the wall in front of it, until the gate's *Floor Pivot* lay at its near end.
-  - The side doors have the same flaw. They are boards and not bars, so the trick does not help them: gap 25.
+  - The side doors have the same flaw. They are boards and not bars, so the trick does not help them: gap 25, closed in the next part.
 - **Try:** `late` of every second row of spikes at 2; `most` of the quiver at 9.
+
+## Step 7, third part: doors that follow their wall
+
+- **Goal:** a door in a wall from north to south runs along the wall, wherever it is on the screen.
+- **Did:**
+  - *Engine:* sprites have a *Ground Depth* ([perspective](../../../docs/perspective.md)). We first wanted to build the doors of blocks; you had the
+    simpler idea, a picture drawn as a trapezoid.
+  - *Art:* the two pictures were drawn for a wall lower than ours. In `door-side.meta` and `door-wide-side.meta` the pivot lies now at 24 and 32
+    pixels from the top, half the door's length and the wall's 16: so the top of the door is as high as the wall. It is the importer's
+    option [`pivot`](../../../docs/importing.md), and the door is imported anew by itself.
+  - *Prefabs* `door_side` and `door_wide_side`: open the prefab, Inspector, Sprite, *Ground*, *Ground Depth* 16 and 32, save.
+- **Why:** only these two. In a door from west to east all lines along the wall stay level, so it needs nothing.
+- **Check:** two cells of the left outer wall taken out, with a door in the gap. Left as it was, right as it is: ![](images/21_side_door.png)
+- **Learned:**
+  - The *Floor Pivot* stays in the middle of the door, where its body and its *Occluder* are.
+  - What falls out of a chest at a hero's feet is his at once (gap 24): the test no longer has to walk away and back.
+  - A test that plays must not count on luck. `traps` failed now and then: he slid past the edge of a chest, or a goblin had left food and he was
+    whole before he came to the potion. Now he takes his place in front of the chest, and steps on the spikes first.
+  - **A picture has no side.** One sees the door's top and its near end. Only blocks would show the boards between them.
+- **Try:** *Ground Depth* 0, and walk to the far side of the room.
 
 ## Engine gaps
 
@@ -372,8 +392,8 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 21 | A test, or an agent, that asks if an object is shown | MCP's `get_object` leaves out *Visible* (and all fields that the Inspector shows in its header row) | `tests/play.py ... below` asked if the hero on the stairs is hidden and got no answer; the picture shows he is | closed in the engine: `visible` and `visible_in_tree` |
 | 22 | A script that is stopped only for its own fault | The scripts of a frame share 50 ms. Who runs when they are used up is stopped for good, even if it took little itself | `horde` while another test suite ran: a rat stopped in the middle of a line, `watchdog timeout`, next to `frame script budget (50 ms) exhausted`. Then read `entry::entry()` in `src/scripting/script_vm.cpp` | closed in the engine, in general: 20 and 50 ms are the pace scripts should keep, only an endless loop is stopped |
 | 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | closed in the engine. The game stays with *Density*: a hero can push his way out of a crowd |
-| 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | open |
-| 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | open |
+| 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | closed in the engine: what happens to a new object waits until its `on_start` has run |
+| 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | closed in the engine with your idea: the sprite is drawn as a trapezoid. No door made of blocks |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

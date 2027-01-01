@@ -11,7 +11,7 @@
       ],
       "pivot": [
         14,
-        41
+        32
       ],
       "animations": [
         "door-wide-side/open"
@@ -35,7 +35,7 @@
       "image": "door-wide-side",
       "pivot_px": [
         14.0,
-        41.0
+        32.0
       ]
     }
   ]

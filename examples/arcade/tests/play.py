@@ -629,13 +629,15 @@ def traps(game):
         time.sleep(0.1)
         game.until(lambda: not game.all('Shot1'), 'the weapon to land')
 
-    def line_up(y):
-        """Stands on that height within a few pixels: a walk ends up to half a cell away from where it should."""
+    def line_up(at, axis=1):
+        """Stands on that height, or with axis 0 in that column, within a few pixels: a walk ends up to half a cell
+        away from where it should."""
         for _ in range(30):
-            off = y - game.place(1)[1]
+            off = at - game.place(1)[axis]
             if abs(off) < 0.15:
                 return
-            push(game, 1, 0, 0.5 if off > 0 else -0.5, 40)
+            step = 0.5 if off > 0 else -0.5
+            push(game, 1, step * (1 - axis), step * axis, 40)
         raise Failure('the hero does not find his place')
 
     def points():
@@ -672,9 +674,8 @@ def traps(game):
     HALL = 20, 11, 26, 13
     before, _ = game.look('traps_2_unknown', *HALL)
     game.walk(1, (5.5, 12.6), (3.5, 12.6))
+    line_up(3.5, 0)                             # or he slides along the chest, and misses what falls out
     push(game, 1, 0, -1, 300)
-    game.until(lambda: game.all('map'), 'the chest to open')
-    game.walk(1, (1.9, 12.6), (3.5, 12.6))      # what appears on his feet does not notice him (gap 24)
     game.until(lambda: not game.all('map') and
                game.look('traps_3_map', *HALL)[0] > before + 2, 'the map from the chest to show the next room')
     check(True, 'a chest opens at a touch, and the map in it shows the whole level')
@@ -720,13 +721,16 @@ def traps(game):
     game.walk(1, (32, 4), (34.3, 6.7))
     time.sleep(0.8)
     game.walk(1, (32, 7), (32, 10), (29.7, 10.5), (29.7, 12.6), (31.5, 12.6))
+    line_up(31.5, 0)
     push(game, 1, 0, -1, 300)
-    game.until(lambda: game.all('potion-blue'), 'the iron chest to open')
-    game.walk(1, (29.7, 12.6), (31.5, 12.6))
     game.until(lambda: 'potion-blue' in things(), 'the potion in the iron chest')
     game.look('traps_8_iron_chest', 0, 0, 36, 14)
+    game.walk(1, (29.7, 12.6), (29.7, 10.5), (32, 10), (32, 4), (20, 4), (19.5, 9.5))
+    # A goblin may have left food, and who is whole does not take the potion.
+    game.until(lambda: game.health(1) < 100, 'the spikes to hurt him again', 5)
+    game.walk(1, (19.5, 6.5))
     hurt = game.health(1)
-    game.walk(1, (29.7, 12.6), (29.7, 10.5), (32, 10), (32, 4), (20, 4), (15.5, 7), (11, 7), (4.5, 6.5))
+    game.walk(1, (15.5, 7), (11, 7), (4.5, 6.5))
     game.until(lambda: not game.all('potion-red') and game.health(1) > hurt, 'the red potion to heal him')
     check(True, 'the red potion is still there, and heals him')
 

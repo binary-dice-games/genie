@@ -96,7 +96,7 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | `spell` | as `fireball`, on the layer of the monsters' shots | `Shot`, *Hits* `hero` | |
 | `ember` | A small orange Light. Scripts hang it on fire monsters and on the shrine | | |
 | `key`, `pickup` | Trigger, Sight Target. `drop()` in `pickup.py` makes a `pickup` and tells it what it is, so one prefab is enough | `Pickup` | |
-| `door`, `door_wide`, `door_side`, `door_wide_side` | Rigidbody `Kinematic`, Nav Blocking, Occluder | `Door` | `door` |
+| `door`, `door_wide`, `door_side`, `door_wide_side` | Rigidbody `Kinematic`, Nav Blocking, Occluder. The side doors have a *Ground Depth*, 16 and 32 | `Door` | `door` |
 | `gate`, `gate_side` | The same without an Occluder. Two cells wide. Its name, such as `Gate1`, is what a lever opens | `Gate` | `gate` |
 | `crate` | Rigidbody `Kinematic` on the layer `Building`, Nav Blocking. Also the pot | `Crate` | `target` until it is broken |
 | `chest` | Rigidbody `Static`. Of wood or iron | `Chest` | `chest` |
@@ -154,7 +154,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5, 12 to 15 and 17 to 23 are closed** in the engine, 6 to 11 and 16 wait, 24 and 25 are open.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5, 12 to 15 and 17 to 25 are closed** in the engine, 6 to 11 and 16 wait.
 
 **Closed**
 
@@ -176,6 +176,8 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 21 | A test that asks if an object is shown | MCP's `get_object` left out *Visible* | It [tells it](../../../docs/mcp.md), also when an object above is hidden |
 | 22 | A script that is stopped only for its own fault | All scripts shared 50 ms a frame. Who ran when they were used up was stopped *for good*, however little it took itself | 20 ms a call and 50 ms a frame are what scripts [should take](../../../docs/scripting.md#the-sandbox), and stop nobody. Only an endless loop does, after 2 seconds |
 | 23 | A body that changes between `Dynamic` and `Kinematic` while playing | *Body Type* of a living body could be set, but nothing happened | It applies to the next step, and the body keeps its motion |
+| 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` came before there was a script, and was lost | Such events [wait](../../../docs/scripting.md) until `on_start` has run, as messages do |
+| 25 | Doors that stand in the perspective of their wall | A side door was one upright picture: away from the middle of the screen it stood straight, while its wall slanted | Your idea, a trapezoid: a sprite has a [*Ground Depth*](../../../docs/perspective.md), its length on the ground, and the perspective slants it like a wall. It stays a sprite, with its art and its animation. On the way the engine also learned to order the blocks of several maps right |
 
 **Open, for later**
 
@@ -187,8 +189,6 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 9 | Relief on walls from flat art | The kit has no normal maps, and no tool makes any | An option of importers and atlases that makes them from brightness | nothing; better light |
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Measured with 80 monsters and two heroes: all scripts 2.4 ms a step, physics 0.3 ms, no path had to wait | Flow fields are not needed for 80 (`spec/59` has them as later) | nothing |
-| 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` comes before there is a script, and is lost. He has to leave and come back. It depends on who makes the object: in an answer to a message it works, in `on_tick`, a coroutine or the end of an animation not | Hold such events back until `on_start` has run, as is done with messages | a chest opened from the front |
-| 25 | Doors that stand in the perspective of their wall | A side door is one upright picture: it does not slant with the wall, and has no top | A door is a small Tilemap of its own with blocks, in a prefab. Blocks have all sides, and stop light, sight and bodies already; they also switch with the map's page. Missing: (1) the draw order counts the cells of every map from the corner of the *first*, so a second map's blocks are drawn too early; (2) a shape for a thin board in the *middle* of its cell, as `panel` lies at its side. Open and closed would be two pages | doors stand straight away from the middle of the screen |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
@@ -223,8 +223,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 5. ~~**The party:** camera, joining, keys, doors, taking the stairs, gravestones and coming back.~~ Done: the scenes
    `party` and `below`. *You try it with several players.*
 6. ~~**All monsters, strains, buildings;** 80 at once, measured.~~ Done: the scenes `strains` and `horde`.
-7. ~~**Pickups, chests, traps, levers.**~~ Done: the scenes `torch` and `traps`. One flaw until gap 24 is closed: what falls out of a
-   chest onto a hero's feet is his only after he has stepped aside and back.
+7. ~~**Pickups, chests, traps, levers.**~~ Done: the scenes `torch` and `traps`.
 8. **Levels 1 to 3**, HUD, result. *First playable version, for your review.*
 9. Menus, hero selection, scores, saving.
 10. Sounds and music.
