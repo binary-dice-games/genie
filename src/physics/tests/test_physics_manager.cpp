@@ -1473,6 +1473,62 @@ TEST_F(PhysicsManagerTest, AOneWayPlatformDoesNotPushSideways) {
   EXPECT_GT(pose->position().x, 5.0f);
 }
 
+TEST_F(PhysicsManagerTest, ACastStaysInTheDepthRowOfItsCaster) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  const auto place = [&, lyr = lyr](const char* name, float depth, float height) {
+    auto obj = make_object_with_pose(name, 0.5f, depth);
+    dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key))->set_z(height);
+    add_rigidbody(*obj, "Static"_key);
+    lyr->add_object(obj->id(), dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return obj;
+  };
+  auto hero = place("Hero", 0.5f, 9.0f);
+  auto scenery = place("Scenery", -2.5f, 6.0f); // behind the hero, in a row of its own
+  auto ground = place("Ground", 0.5f, 2.0f);
+  physics->debug_step(*sc, kFixedDt);
+
+  genie::ray_cast_options options;
+  const genie::vec2 from{0.5f, -9.0f}, to{0.5f, 0.0f};
+  auto hit = physics->ray_cast(*sc, from, to, options);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, scenery->id()) << "without a caster, every row";
+  options.ignore_object = hero->id();
+  hit = physics->ray_cast(*sc, from, to, options);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, ground->id());
+  auto circle = physics->circle_cast(*sc, from, to, 0.25f, options);
+  ASSERT_TRUE(circle);
+  EXPECT_EQ(circle->object_id, ground->id());
+  options.all_slices = true;
+  hit = physics->ray_cast(*sc, from, to, options);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, scenery->id());
+  options.all_slices = false;
+  options.slice = -3; // named: the caster's own does not matter
+  hit = physics->ray_cast(*sc, from, to, options);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id, scenery->id());
+}
+
+TEST_F(PhysicsManagerTest, GravityThatComesBackWakesASleepingBody) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  auto box = make_object_with_pose("Box", 0.5f, 0.5f);
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_z(5.0f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  (*rb)["gravity_scale"_key] = 0.0f;
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 120; ++i) // long enough to fall asleep
+    physics->debug_step(*sc, kFixedDt);
+  ASSERT_FLOAT_EQ(pose->z(), 5.0f);
+  (*rb)["gravity_scale"_key] = 1.0f;
+  for (int i = 0; i < 30; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_LT(pose->z(), 4.5f);
+}
+
 TEST_F(PhysicsManagerTest, ABodyPushedAgainstAWallSlidesPastTheSeamsOfItsTiles) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};

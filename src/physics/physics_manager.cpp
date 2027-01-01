@@ -876,8 +876,11 @@ void resync_body(world_state& state, tracked_body& tb, const object& obj, rigidb
     b2Shape_SetRestitution(tb.shape, now.restitution);
   if (changed(&m::restitution_combine))
     b2Shape_SetUserMaterial(tb.shape, combine_of(now.restitution_combine));
-  if (changed(&m::gravity_scale))
+  if (changed(&m::gravity_scale)) {
     b2Body_SetGravityScale(tb.body, now.gravity_scale);
+    if (tb.type == b2_dynamicBody)
+      b2Body_SetAwake(tb.body, true); // it may sleep in mid-air, held by nothing
+  }
   if (changed(&m::linear_damping))
     b2Body_SetLinearDamping(tb.body, now.linear_damping);
   if (changed(&m::angular_damping))
@@ -2444,6 +2447,19 @@ static b2QueryFilter query_filter(collision_layers& layers, const ray_cast_optio
   return filter;
 }
 
+/// @brief The one world a cast looks in; `std::nullopt` for every one.
+static std::optional<int32_t> cast_slice(const world_state& state, const ray_cast_options& options) {
+  if (options.all_slices)
+    return std::nullopt;
+  if (options.slice)
+    return options.slice;
+  if (const auto body = state.bodies.find(options.ignore_object); body != state.bodies.end())
+    return body->second.slice;
+  if (const auto trigger = state.triggers.find(options.ignore_object); trigger != state.triggers.end())
+    return trigger->second.slice;
+  return std::nullopt;
+}
+
 std::optional<ray_cast_hit> physics_manager::ray_cast(
     scene& sc, vec2 from, vec2 to, const ray_cast_options& options) const {
   // A requested reset_worlds() makes the existing worlds stale.
@@ -2458,10 +2474,11 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
   ray_query query;
   query.options = &options;
   const b2QueryFilter filter = query_filter(impl_->current_layers(), options);
+  const std::optional<int32_t> only = cast_slice(world_it->second, options);
   // The closest hit over the requested slice, or every slice (ray_callback()
   // keeps only hits closer than the best so far).
   for (const auto& [slice, sw] : world_it->second.slices)
-    if (!options.slice || *options.slice == slice)
+    if (!only || *only == slice)
       b2World_CastRay(sw.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, filter, ray_callback, &query);
   if (query.hit)
     query.hit->distance = query.fraction * length;
@@ -2485,8 +2502,9 @@ std::optional<circle_cast_hit> physics_manager::circle_cast(
   query.radius = radius;
   const b2Vec2 centre{0.0f, 0.0f};
   const b2ShapeProxy proxy = b2MakeProxy(&centre, 1, radius);
+  const std::optional<int32_t> only = cast_slice(world_it->second, options);
   for (const auto& [slice, sw] : world_it->second.slices)
-    if (!options.slice || *options.slice == slice)
+    if (!only || *only == slice)
       b2World_CastShape(
           sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, filter, circle_callback, &query);
   if (query.hit) {
@@ -2528,6 +2546,7 @@ static ray_cast_options cast_options(const dynamic& p) {
   options.layers = p.get_as<std::string>("layers"_key, "");
   if (p.findField("level"_key))
     options.slice = p.get_as<int32_t>("level"_key, 0);
+  options.all_slices = p.get_as<bool>("all_levels"_key, false);
   return options;
 }
 
@@ -2575,8 +2594,9 @@ void register_physics_manager() {
           attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
                             "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object), "
                             "\"include_triggers\" (bool), \"layers\" (string: only shapes on these collision "
-                            "layers, comma-separated) and \"level\" (int: a floor-plane scene's level or "
-                            "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
+                            "layers, comma-separated), \"level\" (int: a floor-plane scene's level or "
+                            "depth row; default the one of \"ignore\"'s body, without one every one) and "
+                            "\"all_levels\" (bool: every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
   proto->addMethod(
       "circle_cast"_rkey,

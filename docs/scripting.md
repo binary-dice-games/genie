@@ -364,8 +364,13 @@ physics shape on the segment: `hit`, `object` (`None` without a hit) and its
 `object_id`, `x`, `y`, `normal_x`, `normal_y`,
 `distance`. Optional keywords: `ignore` (an object, usually the caster),
 `include_triggers`, `level` (the level, or a side-scroller's depth row, to cast
-in; every one by default) and `layers` (a string: only shapes on these
+in), `all_levels` and `layers` (a string: only shapes on these
 [collision layers](#collision-layers), e.g. `'Default, Enemy'`). A shape the ray starts inside is not reported.
+
+Bodies in different levels or depth rows never touch, and a cast follows that: with
+`ignore`, it sees what that object's body could touch, in the same level or row. Without
+`ignore` and `level`, or with `all_levels=True`, it sees every one: the ground a hero in front
+finds may then be scenery far behind.
 
 `genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
 circle instead of a point: the path of a ball. It takes the same keywords and
