@@ -377,13 +377,17 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
+                "curve_time": "Life",
                 "image": "textures/fx.atlas#smoke-2",
                 "initial_direction_spread_degrees": 30.0,
                 "initial_speed": [10.0, 25.0],
                 "life": [1.5, 3.0],
-                "size": [10.0, 24.0],
+                "rotation_degrees": [0.0, 360.0],
+                "size": [10.0, 14.0],
+                "size_curve": [0.0, 0.5, 1.0, 2.6],
                 "spawn_rate": 8.0,
-                "tint_curve": [0.0, 0.5, 0.5, 0.5, 0.0, 0.2, 0.45, 0.45, 0.45, 0.5, 1.0, 0.4, 0.4, 0.4, 0.0]
+                "spin_degrees": [-40.0, 40.0],
+                "tint_curve": [0.0, 0.5, 0.5, 0.5, 0.0, 0.15, 0.45, 0.45, 0.45, 0.5, 1.0, 0.4, 0.4, 0.4, 0.0]
               }
             },
             {
@@ -522,18 +526,29 @@
               "class": "ParticleEmitterComponent",
               "fields": {
                 "bounds": [-340.0, -190.0, 340.0, 0.0],
-                "image": "textures/fx.atlas#leaf-1",
+                "curve_time": "Life",
+                "drag": 0.3,
+                "height": 40.0,
+                "image": "textures/fx.atlas#leaf-2",
                 "initial_direction_spread_degrees": 90.0,
                 "initial_speed": [10.0, 30.0],
                 "life": [4.0, 7.0],
-                "size": [6.0, 8.0],
-                "spawn_rate": 6.0
+                "rotation_degrees": [0.0, 360.0],
+                "shape": "Box",
+                "size": [8.0, 11.0],
+                "spawn_rate": 12.0,
+                "spin_degrees": [-220.0, 220.0],
+                "tint_curve": [
+                  0.0, 1.0, 1.0, 1.0, 0.0, 0.1, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0, 1.0, 1.0, 1.0, 1.0,
+                  1.0, 1.0, 1.0, 0.0
+                ],
+                "width": 560.0
               }
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [-330.0, -130.0, 0.0]
+                "position": [-80.0, -150.0, 0.0]
               }
             }
           ],
@@ -551,15 +566,20 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
+                "align_to_velocity": true,
                 "bounds": [100.0, -190.0, 330.0, 180.0],
                 "collide_with_geometry": true,
                 "collision_bounce": 0.3,
+                "force_influence": 0.5,
                 "image": "textures/fx.atlas#raindrop",
-                "initial_direction_spread_degrees": 20.0,
+                "initial_direction_spread_degrees": 4.0,
                 "initial_speed": [180.0, 220.0],
                 "life": [1.2, 1.6],
-                "size": [4.0, 6.0],
-                "spawn_rate": 50.0
+                "points": [0.0, -112.0, 0.0, 112.0],
+                "rotation_degrees": [-90.0, -90.0],
+                "shape": "Line",
+                "size": [4.0, 7.0],
+                "spawn_rate": 90.0
               }
             },
             {
@@ -794,7 +814,7 @@
                 "gravity_scale": 0.0,
                 "linear_damping": 8.0,
                 "radius": 9.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             },
             {
@@ -876,6 +896,165 @@
           },
           "id": "#23ea8f7c",
           "key": "BurstController"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Sparkles from the edge of a circle, moving inwards."
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "curve_time": "Life",
+                "emissive": 1.0,
+                "emit_direction": "Outward",
+                "emit_from": "Edge",
+                "force_influence": 0.0,
+                "image": "textures/fx.atlas#sparkle",
+                "initial_speed": [-26.0, -8.0],
+                "life": [0.8, 1.6],
+                "radius": 38.0,
+                "shape": "Circle",
+                "size": [8.0, 13.0],
+                "size_curve": [0.0, 0.3, 0.3, 1.0, 1.0, 0.0],
+                "spawn_rate": 110.0,
+                "spin_degrees": [60.0, 180.0],
+                "tint_max": [0.9, 0.5, 1.0, 1.0],
+                "tint_min": [0.5, 0.6, 1.0, 1.0]
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [70.0, -70.0, 0.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Magic Circle",
+            "sibling_order": 28
+          },
+          "id": "#974639ab",
+          "key": "#37fde44a"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "The pot the steam comes from."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-40.0, 40.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "image": "textures/environment.atlas#pot",
+                "pivot_source": "Image"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Vent Pot",
+            "sibling_order": 29
+          },
+          "id": "#9930a3bb",
+          "key": "#6959b5b4"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Steam; what lifts it is the Vent."
+              }
+            },
+            {
+              "class": "ParticleEmitterComponent",
+              "fields": {
+                "curve_time": "Life",
+                "drag": 1.5,
+                "emissive": 0.5,
+                "height": 4.0,
+                "image": "textures/fx.atlas#smoke-1",
+                "initial_direction_spread_degrees": 360.0,
+                "initial_speed": [2.0, 8.0],
+                "life": [1.4, 2.4],
+                "shape": "Box",
+                "size": [7.0, 10.0],
+                "size_curve": [0.0, 0.6, 1.0, 2.0],
+                "spawn_rate": 22.0,
+                "tint_curve": [0.0, 1.0, 1.0, 1.0, 0.0, 0.2, 1.0, 1.0, 1.0, 0.7, 1.0, 0.9, 0.95, 1.0, 0.0],
+                "width": 16.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-40.0, 14.0, 0.0],
+                "sort_offset": [0.0, 27.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Steam",
+            "sibling_order": 30
+          },
+          "id": "#178de0bc",
+          "key": "#30851c1b"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Lifts only what is in its box."
+              }
+            },
+            {
+              "class": "ParticleForceFieldComponent",
+              "fields": {
+                "direction": [0.0, -1.0],
+                "falloff": 10.0,
+                "height": 80.0,
+                "shape": "Box",
+                "strength": 170.0,
+                "width": 44.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-40.0, -20.0, 0.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Vent",
+            "sibling_order": 31
+          },
+          "id": "#8dae150a",
+          "key": "#6eb85f81"
         }
       ]
     }

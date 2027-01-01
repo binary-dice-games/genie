@@ -99,7 +99,7 @@
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 6.6666665,
                     "height": 20.0,
-                    "text": "WASD: walk onto the plates and the gems   H: help   Esc: hub",
+                    "text": "WASD: walk onto the plates and the gems   Tab: shapes   H: help   Esc: hub",
                     "width": 413.33334
                   }
                 }
@@ -166,6 +166,45 @@
               },
               "id": "#3113c8de",
               "key": "Status"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "ScriptComponent",
+                  "fields": {
+                    "slots": {
+                      "$obj": {
+                        "fields": {
+                          "0": {
+                            "$obj": {
+                              "fields": {
+                                "class_name": "",
+                                "enabled": true,
+                                "params": {
+                                  "$obj": {
+                                    "fields": {
+                                      "next_scene": "scenes/shapes.scene"
+                                    }
+                                  }
+                                },
+                                "script": "scripts/demos/tile_tour.py"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "fields": {
+                "name": "TileTour",
+                "sibling_order": 8
+              },
+              "id": "#e9d20875",
+              "key": "#608fd1d5"
             }
           ],
           "class": "Object",
@@ -802,7 +841,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -871,7 +910,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -940,7 +979,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -1009,7 +1048,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -1078,7 +1117,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -1147,7 +1186,7 @@
               "class": "TriggerComponent",
               "fields": {
                 "radius": 8.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             }
           ],
@@ -1399,7 +1438,7 @@
                 "gravity_scale": 0.0,
                 "linear_damping": 8.0,
                 "radius": 9.0,
-                "shape": "#812746a9"
+                "shape": "Circle"
               }
             },
             {

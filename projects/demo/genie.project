@@ -16,6 +16,9 @@
     "render": {
       "fps": 60
     },
+    "physics": {
+      "units_per_meter": 32
+    },
     "controls": {
       "sticks": {
         "move": { "action": "Player/Move" }

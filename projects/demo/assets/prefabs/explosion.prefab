@@ -1,0 +1,64 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A burst of sparks with a flash; goes away by itself."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "burst",
+          "frame_rate": 14.0,
+          "image": "textures/fx.atlas#explosion",
+          "loop": false
+        }
+      },
+      {
+        "class": "ParticleEmitterComponent",
+        "fields": {
+          "burst_count": [50.0, 65.0],
+          "curve_time": "Life",
+          "destroy_when_done": true,
+          "drag": 2.0,
+          "emissive": 1.0,
+          "image": "textures/fx.atlas#spark",
+          "initial_direction_spread_degrees": 360.0,
+          "initial_speed": [60.0, 200.0],
+          "life": [0.4, 0.9],
+          "loop": false,
+          "max_particles": 120,
+          "size": [6.0, 10.0],
+          "spawn_rate": 0.0,
+          "tint_curve": [0.0, 1.0, 0.9, 0.5, 1.0, 1.0, 1.0, 0.3, 0.1, 0.0]
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "sort_order": 100
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "emissive": 1.0,
+          "height": 64.0,
+          "size_mode": "Manual",
+          "width": 64.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Explosion",
+      "sibling_order": 32
+    },
+    "node": "#a7c77c68"
+  }
+}
