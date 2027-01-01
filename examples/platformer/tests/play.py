@@ -227,8 +227,9 @@ def moves(game):
                 picture = False
         return top - 4
 
-    for number in range(3):
-        high = rise(0, 0.45, picture=number == 0)
+    rise(0, 0.45, picture=True)         # not measured: the picture takes as long as the top of the jump
+    for _ in range(3):
+        high = rise(0, 0.45)
         check(6.3 < high < 8, 'a second jump in the air: %.2f' % high)
     high = rise(0, 0.45, 0.9)
     check(high < 8, 'there is no third one: %.2f' % high)
