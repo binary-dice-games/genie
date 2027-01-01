@@ -117,7 +117,7 @@ Possible, with no fundamental blocker. A survey of every dependency of the
 | civetweb | `web_renderer`/`web_deferred_renderer` HTTP+WS server | No server sockets in a browser | exclude, like `ANDROID` already does |
 | libcurl | `net::http_get` (`file_service::resolve_or_fetch`) | Needs real sockets and OpenSSL | exclude; stub or `emscripten_fetch` |
 | miniz, stb | resources zip, image codecs | Portable | none |
-| miniaudio | `audio_manager` | Has a Web Audio backend | use it |
+| miniaudio | `audio_manager` | Mixes without a device | genie plays the mix through an AudioWorklet |
 | Box2D v3 | `physics_manager` | Portable C17 | build without x86 SIMD flags |
 | PocketPy v2 (added later, spec/23_scripting) | `script_manager` | Portable C11, Emscripten is an upstream-tested platform | none (scripts run on the browser main thread under the per-frame budget) |
 | `glslc` / SPIR-V, SDL_GPU | `sdl3_gpu_renderer` | SDL_GPU has no WebGL backend | `GENIE_ENABLE_SDL3_GPU=OFF` |
@@ -319,16 +319,11 @@ The baked `resources/` tree is packaged with
 - **Input.** SDL3's Emscripten port delivers keyboard, mouse, touch and
   Gamepad API events, so `input_manager`'s SDL polling path works as on
   desktop.
-- **Audio.** miniaudio's Web Audio backend. Its JavaScript side only
-  exists on the browser main thread, but `audio_manager` is created on an
-  RMI worker, so `ma_engine_init()`/teardown are proxied to the main thread
-  with `emscripten_proxy_sync()` (`spec/10_audio/DESIGN.md`, "Browser
-  (WebAssembly) build"). The `AudioContext` starts suspended; miniaudio
-  resumes it on the first click or key press (verified by the smoke test).
-  Mixing uses the main-thread `ScriptProcessorNode` path; miniaudio's
-  AudioWorklet mode (`MA_ENABLE_AUDIO_WORKLETS`, `-sAUDIO_WORKLET
-  -sWASM_WORKERS`) would keep audio from glitching when the main thread is
-  busy and is a follow-up. miniaudio has no null backend on Emscripten.
+- **Audio.** A thread mixes into shared memory and an AudioWorklet plays it, so
+  a busy main thread does not interrupt the sound (`spec/10_audio/DESIGN.md`,
+  "Browser (WebAssembly) build"). The `AudioContext` starts suspended and is
+  resumed by the first click or key press (verified by the smoke test).
+  miniaudio has no null backend on Emscripten.
 - **Physics.** Box2D builds unchanged (its AVX2 option is off by default);
   wasm SIMD (`-msimd128`) is a later optimisation.
 - **Video.** Originally off (FFmpeg). Since spec/16_video replaced FFmpeg
@@ -350,7 +345,7 @@ The baked `resources/` tree is packaged with
   through `SDL_GL_GetProcAddress()`), `-sALLOW_MEMORY_GROWTH` with
   `-sINITIAL_MEMORY=256MB`, 1 MB main and pthread stacks,
   `-sPTHREAD_POOL_SIZE=32` (`GENIE_WASM_PTHREAD_POOL_SIZE`; the app starts
-  about 9 threads before its first frame, and a scene load adds up to 8, so a
+  about 10 threads before its first frame, and a scene load adds up to 8, so a
   pool of 16 ran out),
   `-sEXIT_RUNTIME=0`, `-sFETCH` (from wish, for `http_get`), the page
   shell `app/wasm/shell.html` and `--preload-file resources@/resources`.
@@ -376,7 +371,8 @@ The baked `resources/` tree is packaged with
   SwiftShader), waits for the app client's `[genie] project ready`
   console line, checks cross-origin isolation, that the canvas is not
   blank, that a click resumes Web Audio and a key press is harmless, and
-  that nothing aborted. Test executables link with `-sPROXY_TO_PTHREAD
+  that nothing aborted. `tests/wasm/audio_test.cjs` records the sound while
+  the main thread is kept busy and fails on dropouts. Test executables link with `-sPROXY_TO_PTHREAD
   -sNODERAWFS` so they may block and see the real filesystem.
 - Native builds must be unaffected: the existing suite still passes with
   default options after every step.
@@ -419,7 +415,6 @@ in the browser build at first. Exposing `genie_automation_*` through
 
 Open follow-ups after implementation:
 
-- miniaudio's AudioWorklet mode instead of `ScriptProcessorNode`.
 - Exposing automation (`get_tree`/`screenshot`/input) to Playwright, so
   browser tests can assert on the widget tree (e.g. click-to-select).
 - The deferred lighting in the demo lights different quads on

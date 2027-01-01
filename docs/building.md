@@ -352,6 +352,8 @@ node tests/wasm/smoke_test.cjs build-wasm/app   # needs demo.data, see above
 
 It serves the bundle, waits for the project's startup scene, checks the canvas
 is not blank, clicks and types into it, and fails on any abort or page error.
+`tests/wasm/audio_test.cjs <app dir> [package]` records the sound of a project
+with music while the page is kept busy, and fails on dropouts.
 
 **Not in the browser build:** the editor and overlay, automation (`get_tree`/`screenshot`), remote RMI transports,
 and `--renderer sdl3_gpu`.
