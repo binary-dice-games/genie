@@ -300,7 +300,8 @@ side they rise toward.
 navigation volume: level 0 is open within the bounds as before, other levels
 only where a floor or ramp is. A ramp is entered and left only along its
 slope, from its low end on its own level or from the level above at its top
-end, so its sides are closed and no path cuts across it. `find_path` takes
+end, so its sides are closed and no path cuts across it. The scene's **Nav Agent
+Radius** narrows a ramp beside walls, but the wall it leads onto does not close it. `find_path` takes
 `start_level` and `end_level` and returns each point's `level`; the nav
 overlay shows the active Level, with a tick on ramp cells. A floor directly
 above a ramp is ignored. Static bodies, terrain zones,
@@ -411,7 +412,9 @@ them: [overview](../spec/71_block_shapes/reference_tiles/overview.png).
 **Collision** setting changes that: *From its tiles* (solid if one of its tiles
 is), *None* for decoration. A [floor agent](#walls-ramps-and-levels) steps on tops up
 to 1/4 of a level above it, so it climbs stairs and low slabs, and walks ramps and
-wedges between levels; navigation does the same. A cone's or a column's shadow,
+wedges between levels; navigation does the same. A ramp may also be a row of blocks,
+such as a Low wedge and then a High wedge. It must reach the next level, or paths
+treat it as a wall. A cone's or a column's shadow,
 its [blocked light](#blocking-light) and its lit side follow its form. Blocks cast
 shadows only if the map's `cast_shadows` is on.
 

@@ -336,7 +336,10 @@ flipped one a sloped ceiling.
 ### 6.2 Navigation
 
 Footprints are rasterized into the level's grid like any polygon. Ramps, Wedges
-and Stairs connect levels through `set_ramp`. Walkable tops at part of a level's
+and Stairs connect levels through `set_ramp`. Blocks that rise a part of a level
+(Low and High wedge) do so only in a row that leads from the floor to the next
+level in steps of at most 1/4 level (`reaches_next_level()`); otherwise they
+block, since a body could not get up there. Walkable tops at part of a level's
 height come later (section 9).
 
 ## 7. Editor

@@ -195,7 +195,9 @@ volume; see the last section for drops and flight). Level 0 is open within bound
 higher levels are walkable only where a floor or ramp face is. A ramp cell
 belongs to level `L`, is entered only through its ends (or from a parallel
 ramp cell at the same run position), and its top end neighbours level
-`L + 1`. No diagonal step starts or ends on a ramp.
+`L + 1`. No diagonal step starts or ends on a ramp. Blocked cells grow by the
+agent radius, but never from uphill into a ramp: what lies there is the wall the
+ramp climbs, and growing it would close every ramp.
 
 `find_path(scene, start, end, allow_flight, start_level = 0, end_level = 0)`
 keeps returning world points; `find_path_3d` returns `{x, y, level}`.
