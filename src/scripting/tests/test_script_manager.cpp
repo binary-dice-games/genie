@@ -1976,6 +1976,112 @@ class Minter(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "missing_error"));
 }
 
+TEST_F(ScriptManagerTest, ANewObjectStartsInTheFrameThatMadeIt) {
+  // Each makes the next: in on_tick, in on_start, for a message, in a handler.
+  const auto prefab = [&](const std::string& name) {
+    write("prefabs/" + name + ".prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "New"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/)" + name + R"(.py", "enabled": true}}}}}}}}]}})"));
+  };
+  for (const char* name : {"first", "second", "third", "fourth"})
+    prefab(name);
+  write("scripts/first.py", R"(
+import genie
+from genie import Behaviour
+class First(Behaviour):
+    def on_start(self):
+        self.object.name = 'first'
+        genie.send(genie.scene.instantiate('prefabs/second.prefab'), 'make')
+    def on_tick(self, dt):
+        self.object.name = 'first ticked'
+)");
+  write("scripts/second.py", R"(
+import genie
+from genie import Behaviour
+class Second(Behaviour):
+    def on_start(self):
+        self.object.name = 'second'
+        self.subscribe('more', lambda e: genie.scene.instantiate('prefabs/fourth.prefab'))
+    def make(self):
+        genie.scene.instantiate('prefabs/third.prefab')
+        genie.publish('more')
+)");
+  for (const char* name : {"third", "fourth"})
+    write("scripts/" + std::string{name} + ".py", "from genie import Behaviour\nclass Last(Behaviour):\n"
+        "    def on_start(self):\n        self.object.name = '" + std::string{name} + "'\n");
+  write("scripts/maker.py", R"(
+import genie
+from genie import Behaviour
+class Maker(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks == 2:
+            genie.scene.instantiate('prefabs/first.prefab')
+)");
+  for (const char* name : {"first", "second", "third", "fourth"}) // as the start of a scene loads them
+    assets_->load("scripts/" + std::string{name} + ".py", "ScriptAsset"_key);
+  const auto named = [&](const std::string& name) {
+    bool found = false;
+    (*layer_->findField<dynamic_ptr>("objects"_key))->forEach([&](bdg::bison::key_t, const bdg::bison::field& f) {
+      if (f.is<dynamic_ptr>())
+        found = found || f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "") == name;
+    });
+    return found;
+  };
+  auto obj = add_object("Maker", 0, 0, {"scripts/maker.py"});
+  frames(1);
+  EXPECT_FALSE(named("first"));
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  for (const char* name : {"first", "second", "third", "fourth"})
+    EXPECT_TRUE(named(name)) << name;
+  frames(1);
+  EXPECT_TRUE(named("first ticked")) << "on_tick follows in the next frame";
+}
+
+// An event of the input comes before the scripts' tick, e.g. player_joined.
+TEST_F(ScriptManagerTest, AnObjectMadeByAnEventGetsItsMessagesBeforeItsFirstTick) {
+  write("prefabs/hero.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Hero"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/hero.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/hero.py", R"(
+import genie
+from genie import Behaviour
+class Hero(Behaviour):
+    def on_create(self):
+        self.did = ''
+    def on_start(self):
+        self.did += 'start '
+    def become(self):
+        self.did += 'become '
+    def on_tick(self, dt):
+        genie.publish('hero_ticked', did=self.did)
+)");
+  write("scripts/choose.py", R"(
+import genie
+from genie import Behaviour
+class Choose(Behaviour):
+    seen: str = ''
+    def on_start(self):
+        self.subscribe('player_joined', self.on_joined)
+        self.subscribe('hero_ticked', self.on_ticked)
+    def on_joined(self, event):
+        genie.send(genie.scene.instantiate('prefabs/hero.prefab'), 'become')
+    def on_ticked(self, event):
+        self.seen = event['params']['did']
+)");
+  assets_->load("scripts/hero.py", "ScriptAsset"_key);
+  auto obj = add_object("Choose", 0, 0, {"scripts/choose.py"});
+  frames(1);
+  events_->send("player_joined"_key, bdg::bison::key_t{}, dynamic_ptr{std::make_shared<dynamic>()});
+  events_->dispatch();
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "seen"), "start become ");
+}
+
 TEST_F(ScriptManagerTest, MessagesToANewObjectWaitUntilItsScriptsStarted) {
   write("prefabs/shell.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Shell"},
       "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {

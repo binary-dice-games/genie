@@ -401,6 +401,7 @@ struct script_runtime::impl
   /// the last reconcile, or a script asset is loading. Messages to them wait
   /// for on_start() instead of getting lost.
   std::unordered_set<std::uint32_t> awaiting_scripts;
+  bool spawned = false; ///< a script made objects whose scripts have not started
   std::unordered_map<std::uint32_t, object_entry> objects;
   std::vector<std::uint32_t> object_order;
   /// The objects of the walked scenes that have a ScriptComponent, so a tick
@@ -1609,6 +1610,7 @@ struct script_runtime::impl
 
   void reconcile() {
     awaiting_scripts.clear();
+    spawned = false;
     std::vector<desired_slot> desired = desired_slots();
     if (desired.empty() && instances.empty())
       return;
@@ -1990,6 +1992,29 @@ struct script_runtime::impl
 
   // ── frame ────────────────────────────────────────────────────────────────
 
+  void start_instances() {
+    std::vector<std::shared_ptr<instance_rec>> fresh; // an on_start may remove instances
+    for (auto& [k, inst] : instances)
+      if (inst->state == inst_state::ok && inst->enabled && !inst->started)
+        fresh.push_back(inst);
+    for (auto& inst : fresh) {
+      if (inst->state != inst_state::ok || inst->started)
+        continue;
+      inst->started = true;
+      invoke0(*inst, "on_start");
+    }
+  }
+
+  /// @brief Start the scripts of the objects that scripts made this frame, so
+  ///        none is drawn before its on_start. What an on_start makes starts
+  ///        too, a few levels deep; the rest starts in the next tick.
+  void start_spawned() {
+    for (int round = 0; round < 4 && spawned; ++round) {
+      reconcile();
+      start_instances();
+    }
+  }
+
   void tick(float step) {
     dt = step;
     time += step;
@@ -1998,6 +2023,7 @@ struct script_runtime::impl
     if (vm)
       vm->begin_frame();
     hook_net();
+    const bool made = spawned; // by handlers of events since the last late_tick()
     reconcile();
     // What the Viewport and the services queued since the last tick (DESIGN 8.6).
     static const channel_set kQueuedInput{
@@ -2029,12 +2055,9 @@ struct script_runtime::impl
       if (inst->state == inst_state::ok && inst->enabled)
         live.push_back(inst);
     }
-    for (auto& inst : live) {
-      if (!inst->started) {
-        inst->started = true;
-        invoke0(*inst, "on_start");
-      }
-    }
+    start_instances();
+    if (made)
+      deliver_messages(); // a new object gets its messages before its first on_tick
     if (!pending_restore.empty()) {
       for (auto& inst : live)
         if (pending_restore.count(inst->object_id))
@@ -2069,6 +2092,8 @@ struct script_runtime::impl
       svc.events->dispatch(channels);
     }
     poll_requests();
+    if (spawned)
+      deliver_messages();
     apply_destroys();
     apply_loads();
     update_snapshots();
@@ -2080,6 +2105,7 @@ struct script_runtime::impl
 
   void deliver_messages() {
     std::vector<pending_message> later;
+    start_spawned();
     for (int round = 0; round < 4 && !messages.empty(); ++round) {
       auto batch = std::move(messages);
       messages.clear();
@@ -2116,6 +2142,7 @@ struct script_runtime::impl
           }
         }
       }
+      start_spawned();
     }
     messages.insert(messages.begin(), std::make_move_iterator(later.begin()), std::make_move_iterator(later.end()));
   }
@@ -3724,6 +3751,7 @@ struct script_runtime::impl
     const size_t walked = object_order.size();
     walk_object(as_dyn, scene_name); // appends the subtree's ids
     awaiting_scripts.insert(object_order.begin() + static_cast<std::ptrdiff_t>(walked), object_order.end());
+    spawned = true;
     if (svc.scenes)
       if (auto sc = svc.scenes->find(scene_name))
         sc->index_subtree(*obj);

@@ -644,6 +644,14 @@ with no instance:
    first `Update`, so every instance created in the same frame has had
    `on_create` before any of them runs `on_start`.
 
+Objects that scripts make do not wait for the next tick: `late_tick()` does
+these steps for them after `on_late_tick`, before `genie.send` messages are
+delivered. So an object is never drawn before its `on_start` and the messages
+sent to it, and its first `on_tick` is in the next frame. One that a handler
+makes before the tick (`player_joined`, a collision) gets its messages in that
+tick, before its first `on_tick`. What an `on_start` makes starts too, at most
+four levels deep: a script that makes itself again must not hang the frame.
+
 When a slot is disabled: `on_disable()`. When it is re-enabled:
 `on_enable()`. When the object, slot or scene goes away: `on_disable()`
 (if enabled), then `on_destroy()`. The manager then stops the instance's
@@ -665,7 +673,7 @@ coroutine_manager.tick()       # also resumes script generators (8.3)
 animation / particle / video
 physics_manager.tick()         # publishes + dispatches trigger/collision -> script events
 nav / audio
-script_manager.late_tick()     # on_late_tick(dt)                   <- new
+script_manager.late_tick()     # on_late_tick(dt); start new objects <- new
 event_manager.dispatch(script channels)   # genie.send / custom channels  <- new
 ```
 
