@@ -425,7 +425,10 @@ class tile_reader {
  */
 class tilemap_places {
  public:
-  tilemap_places(const tilemap_component& map, view_heading heading);
+  /// @param frame When several maps are ordered together, the one whose
+  ///        `volume_rows_of()` orders them: wall items then name the cells and
+  ///        levels of its grid. Null: @p map itself.
+  tilemap_places(const tilemap_component& map, view_heading heading, const tilemap_component* frame = nullptr);
   /// @brief World sort point of the tile at @p cell: its cell's bounding-box
   ///        bottom-centre plus the tile's `sort_offset` property (spec/30
   ///        DESIGN 4.4). In a turned view an upright tile sorts where its
@@ -444,9 +447,18 @@ class tilemap_places {
   bool offsets_ = false; ///< The tileset declares `sort_offset`.
   tilemap_component::page_ref page_; ///< The page this heading shows.
   mutable std::unordered_map<int32_t, vec2> offset_by_id_;
-  bool blocks_ = false; ///< The map holds blocks.
+  bool blocks_ = false; ///< The map, or the one it is ordered with, holds blocks.
   float base_ = 0.0f; ///< `placed_height()` of the owner.
+  /// Of the frame: from the world to its cells, and its `base_`.
+  struct other_frame {
+    transform2d to_local;
+    tile_grid grid;
+    float base = 0.0f;
+  };
+  std::optional<other_frame> frame_;
   tile_reader tiles_;
+
+  volume_item own_wall_item(tile_coord cell, face_ref at) const;
 };
 
 /// @brief Draw order (indices into @p items, back to front): row by row from

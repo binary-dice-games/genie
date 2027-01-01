@@ -261,6 +261,11 @@ an object and a block on the same screen columns:
 A card that cuts into a block has no right order; collision normally keeps
 bodies out.
 
+Several maps of a layer, such as a lift or a bridge beside the level, are ordered
+together on the grid of one of them, the first with blocks: `tilemap_places` gives
+the items of the others the cells and levels they have there. All maps share the
+scene grid, so this is a whole number of cells.
+
 ### 4.3 Cost
 
 Emission is as today for cubes. Round shapes have a fixed number of segments.

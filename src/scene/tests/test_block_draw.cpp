@@ -8,6 +8,7 @@
 #include "src/scene/block_shape.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/tilemap_ao.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -367,6 +368,31 @@ TEST_F(BlockDraw, ObjectsAreInFrontBehindOrOnTop) {
   put({2, 2}, 0, "stairs");
   const auto steps = walls();
   EXPECT_EQ(place_of(order(steps, {object_at({80.0f, 90.0f}, 6.0f)}), 1), 1u); // on the low steps
+}
+
+TEST_F(BlockDraw, BlocksOfASecondMapAreOrderedOnTheGridOfTheFirst) {
+  // A wall of three cells from north to south, whose middle is another map's.
+  put({2, 2}, 0, "cube");
+  put({2, 4}, 0, "cube");
+  auto other = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto door = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*door)["cell_size"_key] = std::vector<float>{kCell, kCell};
+  other->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(2.0f * kCell, 3.0f * kCell);
+  other->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  door->bind_owner(*other);
+  door->set_blocks({{0, 0}}, 0, {*genie::parse_block_shape("panel"), 1, false, {}, 3});
+  const genie::tilemap_places own(*map_, view_heading::north), its(*door, view_heading::north, map_.get());
+  const genie::volume_item item = its.wall_item({0, 0}, {tile_face::block, 0});
+  EXPECT_EQ(item.cell, (tile_coord{2, 3}));
+  EXPECT_EQ(item.level, 0);
+  const auto rows = genie::volume_rows_of(*map_, view_heading::north, {});
+  const std::vector<size_t> back_to_front{1, 2, 0};
+  EXPECT_EQ(genie::volume_draw_order({own.wall_item({2, 4}, {tile_face::block, 0}),
+                own.wall_item({2, 2}, {tile_face::block, 0}), item}, rows), back_to_front);
+  EXPECT_EQ(genie::tilemap_places(*door, view_heading::north).wall_item({0, 0}, {tile_face::block, 0}).cell,
+      (tile_coord{0, 0}));
 }
 
 TEST_F(BlockDraw, AMapWithoutBlocksKeepsItsOrder) {

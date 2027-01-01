@@ -326,12 +326,16 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   };
   bool any_ground = false;
   const tilemap_component* volume = nullptr;
+  bool blocks = false;                        // `volume` holds blocks
   const tilemap_component* checked = nullptr; // tiles of one map come in runs
   for (const item& it : items) {
     if (const tilemap_component* map = ground_map(it)) {
       any_ground = true;
-      if (!volume && map != checked && map->has_structure())
+      // One map's rows order them all: one with blocks, if there is any.
+      if (map != checked && map->has_structure() && (!volume || (!blocks && !map->block_levels().empty()))) {
         volume = map;
+        blocks = !map->block_levels().empty();
+      }
       checked = map;
     }
   }
@@ -355,6 +359,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   };
   std::map<int32_t, order_group> by_order;
   std::vector<volume_item> volume_items(items.size());
+  std::unordered_map<const tilemap_component*, tilemap_places> solids; // placed on the grid of `volume`
   for (size_t i = 0; i < items.size(); ++i) {
     const item& it = items[i];
     const int32_t order = it.key.order;
@@ -370,7 +375,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     tilemap_component* map = it.map;
     volume_item& v = volume_items[i];
     if (map && it.cell.cell_index == kTilemapWallCell) {
-      v = places_of(*map).wall_item(
+      v = solids.try_emplace(map, *map, heading, volume).first->second.wall_item(
           {it.cell.tile_x, it.cell.tile_y}, {static_cast<tile_face>(it.cell.face), it.cell.level});
     } else if (map) {
       v.point = it.own_key ? it.point

@@ -445,7 +445,7 @@ vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_headin
   return {x, tile_floor_y(map, cell, page)};
 }
 
-tilemap_places::tilemap_places(const tilemap_component& map, view_heading heading)
+tilemap_places::tilemap_places(const tilemap_component& map, view_heading heading, const tilemap_component* frame)
     : map_(map),
       heading_(heading),
       tileset_(loaded(map.cached_tileset()) ? map.cached_tileset() : nullptr),
@@ -455,7 +455,13 @@ tilemap_places::tilemap_places(const tilemap_component& map, view_heading headin
       page_(map.shown_page(heading)),
       blocks_(!map.block_levels().empty()),
       base_(map.owner() ? placed_height(*map.owner()) : 0.0f),
-      tiles_(map) {}
+      tiles_(map) {
+  if (!frame || frame == &map)
+    return;
+  frame_ = other_frame{inverse_transform(frame->world_transform()), frame->grid(frame->cached_tileset()),
+      frame->owner() ? placed_height(*frame->owner()) : 0.0f};
+  blocks_ = blocks_ || !frame->block_levels().empty();
+}
 
 vec2 tilemap_places::sort_point(tile_coord cell) const {
   if (heading_ != view_heading::north && !map_.flat_on_ground())
@@ -480,6 +486,18 @@ vec2 tilemap_places::sort_point(tile_coord cell) const {
 }
 
 volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
+  volume_item item = own_wall_item(cell, at);
+  if (frame_) {
+    const rect bounds = grid_.cell_bounds(cell);
+    item.cell = frame_->grid.local_to_cell(frame_->to_local.apply(world_.apply((bounds.min + bounds.max) * 0.5f)));
+    const float unit = grid_.cell_size().y * std::abs(world_.m11);
+    if (unit > 0.0f)
+      item.level += static_cast<int32_t>(std::lround((base_ - frame_->base) / unit));
+  }
+  return item;
+}
+
+volume_item tilemap_places::own_wall_item(tile_coord cell, face_ref at) const {
   const rect bounds = grid_.cell_bounds(cell);
   const auto [from, to] = tile_face_segment(bounds, at.face);
   view_2d view;
