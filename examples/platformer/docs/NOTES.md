@@ -165,11 +165,12 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 
 The user played it on a phone. Seven remarks, and one cause behind three of them.
 
-- **The cause:** the scenery was solid. Depth rows do not touch each other, but
-  [a cast](../../../docs/scripting.md#ray-casting) meets **every** row unless it names one. So walkers turned at pillars far
+- **The cause:** what the scripts see and what bodies touch were not the same. Bodies in different depth rows never touch,
+  but a [cast](../../../docs/scripting.md#ray-casting) looked through **every** row. So walkers turned at pillars far
   behind them until they stood trembling in one place, the first crusher took a far platform for the ground and never
-  fell, and the hero could jump in the air wherever scenery was behind it: the "double jump that does not always work".
-  Now the *Collision* of the scenery is off.
+  fell, and the check for ground below the hero found scenery behind it: in mid-air, touching nothing, it could jump
+  again. That was the "double jump that does not always work". There were about 400 such places in each level.
+  Casts now stay in the row of their caster (gap 26), and the scenery is not solid.
 - **Flat:** tops and sides did not suit the kit, so *Perspective* is 0 and our own tiles are gone. Each slice of scenery
   is a map of its own in a layer with a *Camera Distance*.
 - **Filter:** `render.texture_filter` `PixelArt`, in `genie.project`.
@@ -182,7 +183,7 @@ The user played it on a phone. Seven remarks, and one cause behind three of them
   the Sprite does not show while an animation is chosen.
 - **Grates:** gap 23.
 - **By hand:** *Layers > +* for `Hills`, `Far` and `Front`, drag them into place, set *Camera Distance*; drag the prefabs in
-  and turn *Collision* off in their Tilemap. Select an enemy and drag the end of its line.
+  (in Tiled, their layers have `collision` off). Select an enemy and drag the end of its line.
 - **Check:** `tests/play.py` with `moves`, `patrol` and `traps`; the routes of all enemies of both levels watched for 20
   seconds; the grates walked over both ways.
 
@@ -215,9 +216,10 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
 | 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script could not ask how much: *Follow* stopped the camera too late, and the picture showed what lies past the end of the level | The left end of level 1 on a screen of 874 x 393 | Approved, done: `genie.camera.view_size` |
 | 22 | An ordinary button under a second finger | Only the first finger was the pointer: while the stick was held, the HUD's pause button did nothing | The third finger in `tests/play.py ... touch` | Approved, done: the next finger is the pointer |
-| 23 | A hero that walks over planks and grates and jumps past them | A one-way platform also pushed **sideways** with its thin ends, and the seam between a block and a plank in line with it stopped who walked on. The hero stood still in the middle of a walkway, and a jump beside a plank rose 1.3 tiles instead of 4.2 | The user, on a phone; level 2, the walkway at tile 49, height 13 | Asked for with the feedback; fixed in the branch, to be looked at |
-| 24 | Gravity after a pause without it | Setting *Gravity Scale* does not wake a body that fell asleep: the hero that comes back stands 1 unit above the ground until it moves | `hero.py`, `come_back()`; the height read while it stands | Open |
-| 25 | Scenery from Tiled that is only a picture | A layer with `thickness` 0 is "only pictures" in `docs/importing.md`, but its tiles collide. *Collision* has to be turned off in each scene, three times in ten scenes | The imported prefabs | Open. Suggestion: the importer reads a layer property `collision` |
+| 23 | A hero that walks over planks and grates and jumps past them | A one-way platform also pushed **sideways** with its thin ends, and the seam between a block and a plank in line with it stopped who walked on. The hero stood still in the middle of a walkway, and a jump beside a plank rose 1.3 tiles instead of 4.2 | The user, on a phone; level 2, the walkway at tile 49, height 13 | Approved, done |
+| 24 | Gravity after a pause without it | Setting *Gravity Scale* does not wake a body that fell asleep: the hero that comes back stands 1 unit above the ground until it moves | `hero.py`, `come_back()`; the height read while it stands | Approved, done |
+| 25 | Scenery from Tiled that is only a picture | A layer with `thickness` 0 is "only pictures" in `docs/importing.md`, but its tiles collide. *Collision* has to be turned off in each scene, three times in ten scenes | The imported prefabs | Approved, done: `thickness` 0 is not solid; the layer property `collision` decides otherwise |
+| 26 | A script that looks for ground, walls and edges in a level with depth rows | A cast met every depth row unless it named one with `level`, though the caster's body only touches its own | The user's doubt about the double jump; the old version scanned: 391 places in level 1 and 402 in level 2 where only scenery behind counted as ground | Approved, done: a cast with `ignore` stays in that object's row; `all_levels=True` for every one |
 
 ## After shapes and particle areas (spec/73, spec/74)
 

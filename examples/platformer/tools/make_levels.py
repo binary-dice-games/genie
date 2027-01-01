@@ -82,6 +82,7 @@ class Slice:
 
     def __init__(self, name, beside=0, below=0, opacity=1.0, tint=None):
         self.name = name
+        self.solid = name == "Ground"       # the rest is scenery
         self.beside, self.below = beside, below
         self.opacity, self.tint = opacity, tint
         self.cells = {}  # (x, height) -> material
@@ -146,6 +147,7 @@ def write_map(name, slice_):
              'tilewidth="16" tileheight="16" infinite="0">',
              f' <tileset firstgid="{KIT_ID}" source="kit.tsx"/>', f' <tileset firstgid="{FRAME_ID}" source="frames.tsx"/>',
              f' <layer id="1" name="{slice_.name}" width="{width}" height="{height}"{look}>', '  <properties>',
+             f'   <property name="collision" type="bool" value="{str(slice_.solid).lower()}"/>',
              '   <property name="thickness" type="int" value="0"/>', '  </properties>',
              '  <data encoding="csv">', ",\n".join(rows), '</data>', ' </layer>', '</map>\n']
     with open(os.path.join(OUT, name + ".tmx"), "w") as f:

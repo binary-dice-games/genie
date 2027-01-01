@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "Scenery of the Meadow levels: faint hills, for the layer Hills. Turn Collision off in its Tilemap.",
+  "description": "Scenery of the Meadow levels: faint hills, for the layer Hills.",
   "tags": [
     "kind:prefab",
     "imported:tiled"

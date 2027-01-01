@@ -68,7 +68,7 @@ All stay below 400 units a second, where Box2D cuts speeds (measured).
 
 - A farther layer also looks smaller and shows more of itself: its maps reach past the ends of the level
   and below it (`tools/make_levels.py`).
-- **Scenery is not solid:** the *Collision* of its tilemaps is off, in the scenes.
+- **Scenery is not solid:** its layers in Tiled have the property `collision` off.
 - Front blocks stay below the lowest path and away from pits, so they never hide the hero.
 
 ## 4. Import pipeline
@@ -131,8 +131,7 @@ Positions are the feet. Bodies are `Box`, *Fixed Rotation*, friction 0.
 
 **On the ground?** `genie.physics.circle_cast` moves a circle of the hero's width a little
 down from the feet; ground is a hit whose normal points up. Two timers add coyote time and
-the jump buffer. Only the ground may be solid: a cast meets every depth row unless it names one, so solid scenery
-would be ground too.
+the jump buffer. With `ignore=self.object` a cast sees what the hero's body can touch: its own depth row.
 
 **A stomp** is a contact whose normal points up, out of the enemy's top; anything else hurts.
 It is decided in one place, `Hero.on_contact`.
@@ -161,7 +160,7 @@ that its Sprite shows its own image. Stopping with *Playing* would keep the fram
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building found (9 to 22) are closed; 8 comes later, 23 to 25 are new. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building and playing found (9 to 26) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |

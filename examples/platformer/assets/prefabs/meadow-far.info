@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "Scenery of the Meadow levels: pale pillars and platforms, for the layer Far. Turn Collision off in its Tilemap.",
+  "description": "Scenery of the Meadow levels: pale pillars and platforms, for the layer Far.",
   "tags": [
     "kind:prefab",
     "imported:tiled"

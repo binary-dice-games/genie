@@ -4,6 +4,7 @@
  <tileset firstgid="201" source="frames.tsx"/>
  <layer id="1" name="Far" width="152" height="26" opacity="0.4" offsetx="-192" offsety="128">
   <properties>
+   <property name="collision" type="bool" value="false"/>
    <property name="thickness" type="int" value="0"/>
   </properties>
   <data encoding="csv">

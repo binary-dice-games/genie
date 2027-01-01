@@ -4,6 +4,7 @@
  <tileset firstgid="201" source="frames.tsx"/>
  <layer id="1" name="Ground" width="128" height="18">
   <properties>
+   <property name="collision" type="bool" value="true"/>
    <property name="thickness" type="int" value="0"/>
   </properties>
   <data encoding="csv">

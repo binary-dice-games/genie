@@ -4,6 +4,7 @@
  <tileset firstgid="201" source="frames.tsx"/>
  <layer id="1" name="Hills" width="172" height="30" opacity="0.25" offsetx="-352" offsety="192">
   <properties>
+   <property name="collision" type="bool" value="false"/>
    <property name="thickness" type="int" value="0"/>
   </properties>
   <data encoding="csv">

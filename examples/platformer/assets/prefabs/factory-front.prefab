@@ -46,6 +46,7 @@
                 0.18823529411764706,
                 1.0
               ],
+              "collision": false,
               "chunks": {
                 "$list": [
                   {
