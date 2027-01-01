@@ -1276,6 +1276,38 @@ TEST_F(RenderViewportDeferredTest, PerspectiveTextStandsUpOrLiesInTheGround) {
   EXPECT_NEAR(aspect[1] / aspect[0], 0.83f, 0.04f);
 }
 
+TEST_F(RenderViewportDeferredTest, TextIsDrawnWhereItsPivotPutsTheBox) {
+  for (const float perspective : {0.0f, 0.4f}) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    build_text_test_scene(*gs, perspective, false);
+    genie::text_component* text = nullptr;
+    gs->scene_manager->find("TextScene"_key)->for_each_component<genie::text_component>(
+        "TextComponent"_key, [&](genie::layer&, genie::object&, genie::text_component& t) { text = &t; });
+    ASSERT_NE(text, nullptr);
+    auto vp = make_text_viewport();
+    (*vp)["game_view"_key] = true;
+    auto first_glyph = [&](genie::vec2 pivot) -> genie::vec2 {
+      text->set_pivot(pivot);
+      mock_deferred_renderer renderer;
+      in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+      const auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+      return quads.empty() ? genie::vec2{} : genie::vec2{quads.front().center.x, quads.front().center.y};
+    };
+    const genie::vec2 middle = first_glyph({0.5f, 0.5f});
+    const genie::vec2 left = first_glyph({0.0f, 0.5f});
+    const genie::vec2 right = first_glyph({1.0f, 0.5f});
+    const genie::vec2 top = first_glyph({0.5f, 0.0f});
+    EXPECT_GT(left.x, middle.x + 1.0f); // the box starts at the object
+    EXPECT_NEAR(left.x - middle.x, middle.x - right.x, 0.05f);
+    EXPECT_NEAR(left.y, middle.y, 0.05f);
+    // The box is 40 x 20: half its height is half of half its width.
+    EXPECT_NEAR((top.y - middle.y) / (left.x - middle.x), 0.5f, 0.02f);
+    sa.stop();
+  }
+}
+
 // ── Texture filtering (spec/26_genie_app_and_demos G1) ───────────────────────
 
 TEST_F(RenderViewportDeferredTest, NearestAtlasPagesAreRegisteredNearestForTheGeometryPass) {
