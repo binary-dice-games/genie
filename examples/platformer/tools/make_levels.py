@@ -78,13 +78,13 @@ class Slice:
     scene, whose *Camera Distance* moves it at its own speed.
 
     The ground is WIDTH cells long. A farther slice shows more of itself and needs more cells: @p beside more to the
-    left and right, @p below more under the level. @p opacity lets the sky through."""
+    left and right, @p below more under the level. What makes it look far is the *Haze* of its layer in the scene."""
 
-    def __init__(self, name, beside=0, below=0, opacity=1.0, tint=None):
+    def __init__(self, name, beside=0, below=0, tint=None):
         self.name = name
         self.solid = name == "Ground"       # the rest is scenery
         self.beside, self.below = beside, below
-        self.opacity, self.tint = opacity, tint
+        self.tint = tint
         self.cells = {}  # (x, height) -> material
         self.tiles = {}  # (x, height) -> gid, single tiles
 
@@ -136,8 +136,6 @@ class Slice:
 def write_map(name, slice_):
     width, height = WIDTH + 2 * slice_.beside, HEIGHT + slice_.below
     look = f' tintcolor="{slice_.tint}"' if slice_.tint else ""
-    if slice_.opacity < 1:
-        look += f' opacity="{slice_.opacity}"'
     if slice_.beside or slice_.below:  # cell (0, 0) of the level stays at the prefab's position
         look += f' offsetx="{-16 * slice_.beside}" offsety="{16 * slice_.below}"'
     rows = [",".join(str(slice_.tile(x, h)) for x in range(-slice_.beside, WIDTH + slice_.beside))
@@ -155,11 +153,11 @@ def write_map(name, slice_):
 
 
 def far_slice():
-    return Slice("Far", beside=12, below=8, opacity=0.4)
+    return Slice("Far", beside=12, below=8)
 
 
 def hills_slice():
-    return Slice("Hills", beside=22, below=12, opacity=0.25)
+    return Slice("Hills", beside=22, below=12)
 
 
 def front_slice(tint):

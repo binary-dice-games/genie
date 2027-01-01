@@ -2,7 +2,7 @@
 <map version="1.10" orientation="orthogonal" renderorder="right-down" width="152" height="26" tilewidth="16" tileheight="16" infinite="0">
  <tileset firstgid="1" source="kit.tsx"/>
  <tileset firstgid="201" source="frames.tsx"/>
- <layer id="1" name="Far" width="152" height="26" opacity="0.4" offsetx="-192" offsety="128">
+ <layer id="1" name="Far" width="152" height="26" offsetx="-192" offsety="128">
   <properties>
    <property name="collision" type="bool" value="false"/>
    <property name="thickness" type="int" value="0"/>

@@ -58,6 +58,7 @@
       "fields": {
         "camera_distance": 2.25,
         "description": "Far away, pale: moves slowest",
+        "haze": [0.702, 0.765, 0.824, 0.75],
         "name": "Hills",
         "order": 1
       },
@@ -342,7 +343,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [1.0, 1.0, 1.0, 0.25],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -367,7 +367,7 @@
                 "overrides": "#a072e885 TilemapComponent collision\n",
                 "prefab": "prefabs/factory-hills.prefab",
                 "synced_nodes": "#a072e885",
-                "synced_revision": "a80bb74e01c13378"
+                "synced_revision": "fbd1ea2d90ca73ca"
               }
             }
           ],
@@ -384,6 +384,7 @@
       "fields": {
         "camera_distance": 1.5,
         "description": "Behind the level: moves slower",
+        "haze": [0.702, 0.765, 0.824, 0.55],
         "name": "Far",
         "order": 2
       },
@@ -596,7 +597,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [1.0, 1.0, 1.0, 0.4],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -621,7 +621,7 @@
                 "overrides": "#943d254c TilemapComponent collision\n",
                 "prefab": "prefabs/factory-far.prefab",
                 "synced_nodes": "#943d254c",
-                "synced_revision": "a45ddfd72119358b"
+                "synced_revision": "1316630c4a29a166"
               }
             }
           ],
@@ -4525,7 +4525,7 @@
                 "overrides": "#d5f0544e TilemapComponent collision\n",
                 "prefab": "prefabs/factory-front.prefab",
                 "synced_nodes": "#d5f0544e",
-                "synced_revision": "c49d78f0dadbf211"
+                "synced_revision": "d9ef608e27b17b2b"
               }
             }
           ],
@@ -4564,7 +4564,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [-298.07632, -159.95708, 0.0]
+                        "position": [-326.992, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4608,7 +4608,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [-258.07632, -159.95708, 0.0]
+                        "position": [-286.992, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4656,7 +4656,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [-22.0, -159.95708, 0.0]
+                        "position": [-22.0, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4702,7 +4702,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -159.95708, 0.0]
+                        "position": [0.0, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4748,7 +4748,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [22.0, -159.95708, 0.0]
+                        "position": [22.0, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4794,7 +4794,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [228.07632, -159.95708, 0.0]
+                        "position": [256.992, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4839,7 +4839,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [258.07632, -159.95708, 0.0]
+                        "position": [286.992, -145.04675, 0.0]
                       }
                     },
                     {
@@ -4887,7 +4887,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [298.07632, -159.95708, 0.0]
+                        "position": [326.992, -145.04675, 0.0]
                       }
                     },
                     {
@@ -6856,7 +6856,8 @@
               ],
               "fields": {
                 "name": "GameOverPanel",
-                "sibling_order": 3
+                "sibling_order": 3,
+                "visible": false
               },
               "id": "#20360531",
               "key": "#861f8c74",
@@ -7770,7 +7771,8 @@
               ],
               "fields": {
                 "name": "SettingsPanel",
-                "sibling_order": 4
+                "sibling_order": 4,
+                "visible": false
               },
               "id": "#a1d1beee",
               "key": "SettingsPanel",
@@ -8084,7 +8086,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "scale": [0.72795135, 0.72795135]
+                "scale": [0.79371446, 0.79371446]
               }
             },
             {

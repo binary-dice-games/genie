@@ -173,6 +173,8 @@ The user played it on a phone. Seven remarks, and one cause behind three of them
   Casts now stay in the row of their caster (gap 26), and the scenery is not solid.
 - **Flat:** tops and sides did not suit the kit, so *Perspective* is 0 and our own tiles are gone. Each slice of scenery
   is a map of its own in a layer with a *Camera Distance*.
+- **Haze:** the scenery was first see-through, 40 % and 25 % opaque, and the user saw it at once: pillars showed
+  through hills. A layer's new *Haze* (gap 27) mixes it with the color of the wallpaper and keeps it solid.
 - **Filter:** `render.texture_filter` `PixelArt`, in `genie.project`.
 - **Second jump:** there was none. Now there is, with the kit's frames. A press also counts when a frame takes longer than the
   0.1 seconds it is kept: before, a slow phone could lose it.
@@ -220,6 +222,7 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 24 | Gravity after a pause without it | Setting *Gravity Scale* does not wake a body that fell asleep: the hero that comes back stands 1 unit above the ground until it moves | `hero.py`, `come_back()`; the height read while it stands | Approved, done |
 | 25 | Scenery from Tiled that is only a picture | A layer with `thickness` 0 is "only pictures" in `docs/importing.md`, but its tiles collide. *Collision* has to be turned off in each scene, three times in ten scenes | The imported prefabs | Approved, done: `thickness` 0 is not solid; the layer property `collision` decides otherwise |
 | 26 | A script that looks for ground, walls and edges in a level with depth rows | A cast met every depth row unless it named one with `level`, though the caster's body only touches its own | The user's doubt about the double jump; the old version scanned: 391 places in level 1 and 402 in level 2 where only scenery behind counted as ground | Approved, done: a cast with `ignore` stays in that object's row; `all_levels=True` for every one |
+| 27 | Far scenery that is pale and solid | A *Color* multiplies: it darkens, or makes see-through. Nothing mixes a layer with a color | The first parallax layers of this game; the user's remark | The user's idea, done: *Haze* of a layer, a color with a strength |
 
 ## After shapes and particle areas (spec/73, spec/74)
 

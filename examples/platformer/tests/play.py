@@ -308,6 +308,7 @@ def touch(game):
     check(game.place()[0] < x - 1, 'the stick runs to the left')
     game.send(finger(2, PAUSE), {'type': 'touch_up', 'finger': 2}, keep=True)
     game.until(lambda: not game.shown('TouchControls'), 'the pause to hide the controls')
+    time.sleep(0.2)         # the last steps before the pause
     x = game.place()
     game.send({'type': 'wait', 'ms': 300}, keep=True)
     check(game.place() == x, 'a third finger presses an ordinary button, the pause')

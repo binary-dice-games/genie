@@ -68,7 +68,9 @@ All stay below 400 units a second, where Box2D cuts speeds (measured).
 
 - A farther layer also looks smaller and shows more of itself: its maps reach past the ends of the level
   and below it (`tools/make_levels.py`).
-- **Scenery is not solid:** its layers in Tiled have the property `collision` off.
+- **Far looks far:** the *Haze* of `Hills` and `Far` mixes them with the color of the wallpaper
+  ([art guide](ART_GUIDE.md)). Solid, nothing shows through.
+- **Scenery is not solid ground:** its layers in Tiled have the property `collision` off.
 - Front blocks stay below the lowest path and away from pits, so they never hide the hero.
 
 ## 4. Import pipeline
@@ -160,7 +162,7 @@ that its Sprite shows its own image. Stopping with *Playing* would keep the fram
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building and playing found (9 to 26) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building and playing found (9 to 27) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |

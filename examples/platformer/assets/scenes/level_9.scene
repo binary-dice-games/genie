@@ -58,6 +58,7 @@
       "fields": {
         "camera_distance": 2.25,
         "description": "Far away, pale: moves slowest",
+        "haze": [0.6, 0.784, 0.592, 0.75],
         "name": "Hills",
         "order": 1
       },
@@ -343,7 +344,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [1.0, 1.0, 1.0, 0.25],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -368,7 +368,7 @@
                 "overrides": "#a072e885 TilemapComponent collision\n",
                 "prefab": "prefabs/meadow-hills.prefab",
                 "synced_nodes": "#a072e885",
-                "synced_revision": "018dba3cd6e2f9cf"
+                "synced_revision": "de77d3dc63cc8524"
               }
             }
           ],
@@ -385,6 +385,7 @@
       "fields": {
         "camera_distance": 1.5,
         "description": "Behind the level: moves slower",
+        "haze": [0.6, 0.784, 0.592, 0.55],
         "name": "Far",
         "order": 2
       },
@@ -598,7 +599,6 @@
                       ]
                     },
                     "collision": false,
-                    "color": [1.0, 1.0, 1.0, 0.4],
                     "tileset": "tilesets/levels.tileset"
                   }
                 }
@@ -623,7 +623,7 @@
                 "overrides": "#943d254c TilemapComponent collision\n",
                 "prefab": "prefabs/meadow-far.prefab",
                 "synced_nodes": "#943d254c",
-                "synced_revision": "ad15cfdc6e3a7bc9"
+                "synced_revision": "5ab3dbe49d0c8907"
               }
             }
           ],
@@ -5187,7 +5187,7 @@
                 "overrides": "#d5f0544e TilemapComponent collision\n",
                 "prefab": "prefabs/meadow-front.prefab",
                 "synced_nodes": "#d5f0544e",
-                "synced_revision": "eb572e296f732f88"
+                "synced_revision": "b7ea791aff40b3e2"
               }
             }
           ],
