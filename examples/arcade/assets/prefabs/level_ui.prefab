@@ -8,7 +8,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [-265.992, -151.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -36,7 +38,7 @@
           "name": "Player1"
         },
         "key": "#a35193a8",
-        "node": "#703bd218"
+        "node": "#a3daaf7f"
       },
       {
         "children": [],
@@ -44,7 +46,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [-109.992004, -151.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -73,7 +77,7 @@
           "sibling_order": 1
         },
         "key": "#86c141a4",
-        "node": "#d2589aea"
+        "node": "#762de4ff"
       },
       {
         "children": [],
@@ -81,7 +85,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [46.007996, -151.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -110,7 +116,7 @@
           "sibling_order": 2
         },
         "key": "#0d552f24",
-        "node": "#049af841"
+        "node": "#3fd9d1ea"
       },
       {
         "children": [],
@@ -118,7 +124,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [202.008, -151.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -147,7 +155,7 @@
           "sibling_order": 3
         },
         "key": "#173d7908",
-        "node": "#a3dbbcbf"
+        "node": "#79a21db0"
       },
       {
         "children": [],
@@ -155,7 +163,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [325.992, -129.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -185,7 +195,7 @@
           "sibling_order": 4
         },
         "key": "#72472bc9",
-        "node": "#22bb1c2a"
+        "node": "#eff7ea45"
       },
       {
         "children": [],
@@ -193,13 +203,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [296.992, -129.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/ui.atlas#icon-key"
+              "height": 20.0,
+              "image": "textures/ui.atlas#icon-key",
+              "size_mode": "#f819f303",
+              "width": 20.0
             }
           },
           {
@@ -217,7 +232,7 @@
           "sibling_order": 5
         },
         "key": "#669ccd80",
-        "node": "#632e14ee"
+        "node": "#657ba544"
       },
       {
         "children": [],
@@ -225,42 +240,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
-          },
-          {
-            "class": "TextComponent",
             "fields": {
-              "align": "Center",
-              "font_name": "fonts/tiny.otf",
-              "font_size": 32.0,
-              "height": 32.0,
-              "shadow_color": [0.0, 0.0, 0.0, 0.8],
-              "shadow_offset": [1.0, 1.0],
-              "width": 400.0
+              "position": [-295.992, -125.04675, 0.0]
             }
-          },
-          {
-            "class": "UiRectComponent",
-            "fields": {
-              "offset_max": [200.0, -28.0],
-              "offset_min": [-200.0, -60.0]
-            }
-          }
-        ],
-        "fields": {
-          "name": "Message",
-          "sibling_order": 6
-        },
-        "key": "#3d39de68",
-        "node": "#90394f44"
-      },
-      {
-        "children": [],
-        "class": "Object",
-        "components": [
-          {
-            "class": "PoseComponent",
-            "fields": {}
           },
           {
             "class": "TextComponent",
@@ -278,8 +260,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [98.0, 40.0],
-              "offset_min": [8.0, 24.0]
+              "offset_max": [98.0, 48.0],
+              "offset_min": [8.0, 32.0]
             }
           }
         ],
@@ -288,7 +270,7 @@
           "sibling_order": 7
         },
         "key": "#b05769ff",
-        "node": "#ff1a2fe8"
+        "node": "#da59b304"
       },
       {
         "children": [],
@@ -296,7 +278,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [-139.992, -125.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -314,8 +298,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [254.0, 40.0],
-              "offset_min": [164.0, 24.0]
+              "offset_max": [254.0, 48.0],
+              "offset_min": [164.0, 32.0]
             }
           }
         ],
@@ -324,7 +308,7 @@
           "sibling_order": 8
         },
         "key": "#412cae1b",
-        "node": "#01bc7a22"
+        "node": "#6829ddff"
       },
       {
         "children": [],
@@ -332,7 +316,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [16.007996, -125.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -350,8 +336,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [410.0, 40.0],
-              "offset_min": [320.0, 24.0]
+              "offset_max": [410.0, 48.0],
+              "offset_min": [320.0, 32.0]
             }
           }
         ],
@@ -360,7 +346,7 @@
           "sibling_order": 9
         },
         "key": "#afd7cea6",
-        "node": "#b75a2336"
+        "node": "#ebe46be5"
       },
       {
         "children": [],
@@ -368,7 +354,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [172.008, -125.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -386,8 +374,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [566.0, 40.0],
-              "offset_min": [476.0, 24.0]
+              "offset_max": [566.0, 48.0],
+              "offset_min": [476.0, 32.0]
             }
           }
         ],
@@ -396,7 +384,7 @@
           "sibling_order": 10
         },
         "key": "#ecb6ee87",
-        "node": "#e8ffc689"
+        "node": "#692abeee"
       },
       {
         "children": [],
@@ -404,7 +392,9 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [330.992, -109.04675, 0.0]
+            }
           },
           {
             "class": "TextComponent",
@@ -433,7 +423,7 @@
           "sibling_order": 11
         },
         "key": "#e4113af6",
-        "node": "#1923e8c4"
+        "node": "#51b34646"
       },
       {
         "children": [],
@@ -441,13 +431,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [296.992, -109.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/things.atlas#spare-torch"
+              "height": 20.0,
+              "image": "textures/things.atlas#spare-torch",
+              "size_mode": "#f819f303",
+              "width": 20.0
             }
           },
           {
@@ -465,7 +460,7 @@
           "sibling_order": 12
         },
         "key": "#1b5cb65a",
-        "node": "#65983dab"
+        "node": "#13b239c9"
       },
       {
         "children": [],
@@ -474,7 +469,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-332.992, -115.04675, 0.0]
+              "position": [-332.992, -107.04675, 0.0]
             }
           },
           {
@@ -492,8 +487,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [24.0, 58.0],
-              "offset_min": [8.0, 42.0]
+              "offset_max": [24.0, 66.0],
+              "offset_min": [8.0, 50.0]
             }
           }
         ],
@@ -502,7 +497,7 @@
           "sibling_order": 13
         },
         "key": "#d397ab23",
-        "node": "#0246eb62"
+        "node": "#e2beae4d"
       },
       {
         "children": [],
@@ -511,7 +506,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-316.992, -115.04675, 0.0]
+              "position": [-316.992, -107.04675, 0.0]
             }
           },
           {
@@ -529,8 +524,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [40.0, 58.0],
-              "offset_min": [24.0, 42.0]
+              "offset_max": [40.0, 66.0],
+              "offset_min": [24.0, 50.0]
             }
           }
         ],
@@ -539,7 +534,7 @@
           "sibling_order": 14
         },
         "key": "#61043c93",
-        "node": "#56d47fba"
+        "node": "#e09c6155"
       },
       {
         "children": [],
@@ -548,7 +543,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-300.992, -115.04675, 0.0]
+              "position": [-300.992, -107.04675, 0.0]
             }
           },
           {
@@ -566,8 +561,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [56.0, 58.0],
-              "offset_min": [40.0, 42.0]
+              "offset_max": [56.0, 66.0],
+              "offset_min": [40.0, 50.0]
             }
           }
         ],
@@ -576,7 +571,7 @@
           "sibling_order": 15
         },
         "key": "#d5c53063",
-        "node": "#006f6135"
+        "node": "#f72ed947"
       },
       {
         "children": [],
@@ -585,7 +580,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-284.992, -115.04675, 0.0]
+              "position": [-284.992, -107.04675, 0.0]
             }
           },
           {
@@ -603,8 +598,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [72.0, 58.0],
-              "offset_min": [56.0, 42.0]
+              "offset_max": [72.0, 66.0],
+              "offset_min": [56.0, 50.0]
             }
           }
         ],
@@ -613,7 +608,7 @@
           "sibling_order": 16
         },
         "key": "#fbf55b0f",
-        "node": "#983091d3"
+        "node": "#4ba6aeb5"
       },
       {
         "children": [],
@@ -622,7 +617,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-268.992, -115.04675, 0.0]
+              "position": [-268.992, -107.04675, 0.0]
             }
           },
           {
@@ -640,8 +635,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [88.0, 58.0],
-              "offset_min": [72.0, 42.0]
+              "offset_max": [88.0, 66.0],
+              "offset_min": [72.0, 50.0]
             }
           }
         ],
@@ -650,7 +645,7 @@
           "sibling_order": 17
         },
         "key": "#304f0da9",
-        "node": "#9e08558a"
+        "node": "#a256f2b7"
       },
       {
         "children": [],
@@ -659,7 +654,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-252.992, -115.04675, 0.0]
+              "position": [-252.992, -107.04675, 0.0]
             }
           },
           {
@@ -677,8 +672,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [104.0, 58.0],
-              "offset_min": [88.0, 42.0]
+              "offset_max": [104.0, 66.0],
+              "offset_min": [88.0, 50.0]
             }
           }
         ],
@@ -687,7 +682,7 @@
           "sibling_order": 18
         },
         "key": "#00b9191e",
-        "node": "#53847afb"
+        "node": "#b260f74f"
       },
       {
         "children": [],
@@ -696,7 +691,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-236.992, -115.04675, 0.0]
+              "position": [-236.992, -107.04675, 0.0]
             }
           },
           {
@@ -714,8 +709,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [120.0, 58.0],
-              "offset_min": [104.0, 42.0]
+              "offset_max": [120.0, 66.0],
+              "offset_min": [104.0, 50.0]
             }
           }
         ],
@@ -724,7 +719,7 @@
           "sibling_order": 19
         },
         "key": "#63cc585e",
-        "node": "#4bc1c0d7"
+        "node": "#ff8ac7b9"
       },
       {
         "children": [],
@@ -733,7 +728,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-220.992, -115.04675, 0.0]
+              "position": [-220.992, -107.04675, 0.0]
             }
           },
           {
@@ -751,8 +746,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [136.0, 58.0],
-              "offset_min": [120.0, 42.0]
+              "offset_max": [136.0, 66.0],
+              "offset_min": [120.0, 50.0]
             }
           }
         ],
@@ -761,7 +756,7 @@
           "sibling_order": 20
         },
         "key": "#fa50bc19",
-        "node": "#afec8ba9"
+        "node": "#ea53d181"
       },
       {
         "children": [],
@@ -770,7 +765,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-204.992, -115.04675, 0.0]
+              "position": [-204.992, -107.04675, 0.0]
             }
           },
           {
@@ -788,8 +783,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [152.0, 58.0],
-              "offset_min": [136.0, 42.0]
+              "offset_max": [152.0, 66.0],
+              "offset_min": [136.0, 50.0]
             }
           }
         ],
@@ -798,7 +793,7 @@
           "sibling_order": 21
         },
         "key": "#3d3dedd4",
-        "node": "#31adc1d0"
+        "node": "#4dc2b591"
       },
       {
         "children": [],
@@ -807,7 +802,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-176.992, -115.04675, 0.0]
+              "position": [-176.992, -107.04675, 0.0]
             }
           },
           {
@@ -825,8 +820,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [180.0, 58.0],
-              "offset_min": [164.0, 42.0]
+              "offset_max": [180.0, 66.0],
+              "offset_min": [164.0, 50.0]
             }
           }
         ],
@@ -835,7 +830,7 @@
           "sibling_order": 22
         },
         "key": "#7334a874",
-        "node": "#77344bf9"
+        "node": "#b6796cfb"
       },
       {
         "children": [],
@@ -844,7 +839,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-160.992, -115.04675, 0.0]
+              "position": [-160.992, -107.04675, 0.0]
             }
           },
           {
@@ -862,8 +857,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [196.0, 58.0],
-              "offset_min": [180.0, 42.0]
+              "offset_max": [196.0, 66.0],
+              "offset_min": [180.0, 50.0]
             }
           }
         ],
@@ -872,7 +867,7 @@
           "sibling_order": 23
         },
         "key": "#e5f89813",
-        "node": "#ac956891"
+        "node": "#16cab81b"
       },
       {
         "children": [],
@@ -881,7 +876,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-144.992, -115.04675, 0.0]
+              "position": [-144.992, -107.04675, 0.0]
             }
           },
           {
@@ -899,8 +894,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [212.0, 58.0],
-              "offset_min": [196.0, 42.0]
+              "offset_max": [212.0, 66.0],
+              "offset_min": [196.0, 50.0]
             }
           }
         ],
@@ -909,7 +904,7 @@
           "sibling_order": 24
         },
         "key": "#b19ca311",
-        "node": "#bdca94c1"
+        "node": "#267c41d9"
       },
       {
         "children": [],
@@ -918,7 +913,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-128.992, -115.04675, 0.0]
+              "position": [-128.992, -107.04675, 0.0]
             }
           },
           {
@@ -936,8 +931,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [228.0, 58.0],
-              "offset_min": [212.0, 42.0]
+              "offset_max": [228.0, 66.0],
+              "offset_min": [212.0, 50.0]
             }
           }
         ],
@@ -946,7 +941,7 @@
           "sibling_order": 25
         },
         "key": "#ed70b97e",
-        "node": "#b5a88d1a"
+        "node": "#518ff45e"
       },
       {
         "children": [],
@@ -955,7 +950,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-112.992004, -115.04675, 0.0]
+              "position": [-112.992004, -107.04675, 0.0]
             }
           },
           {
@@ -973,8 +968,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [244.0, 58.0],
-              "offset_min": [228.0, 42.0]
+              "offset_max": [244.0, 66.0],
+              "offset_min": [228.0, 50.0]
             }
           }
         ],
@@ -983,7 +978,7 @@
           "sibling_order": 26
         },
         "key": "#be013db0",
-        "node": "#42f915a2"
+        "node": "#8da50661"
       },
       {
         "children": [],
@@ -992,7 +987,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-96.992004, -115.04675, 0.0]
+              "position": [-96.992004, -107.04675, 0.0]
             }
           },
           {
@@ -1010,8 +1005,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [260.0, 58.0],
-              "offset_min": [244.0, 42.0]
+              "offset_max": [260.0, 66.0],
+              "offset_min": [244.0, 50.0]
             }
           }
         ],
@@ -1020,7 +1015,7 @@
           "sibling_order": 27
         },
         "key": "#a4bd606b",
-        "node": "#32f5bcb7"
+        "node": "#b1145c73"
       },
       {
         "children": [],
@@ -1029,7 +1024,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-80.992004, -115.04675, 0.0]
+              "position": [-80.992004, -107.04675, 0.0]
             }
           },
           {
@@ -1047,8 +1042,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [276.0, 58.0],
-              "offset_min": [260.0, 42.0]
+              "offset_max": [276.0, 66.0],
+              "offset_min": [260.0, 50.0]
             }
           }
         ],
@@ -1057,7 +1052,7 @@
           "sibling_order": 28
         },
         "key": "#64c89429",
-        "node": "#94a33422"
+        "node": "#d4b998ac"
       },
       {
         "children": [],
@@ -1066,7 +1061,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-64.992004, -115.04675, 0.0]
+              "position": [-64.992004, -107.04675, 0.0]
             }
           },
           {
@@ -1084,8 +1079,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [292.0, 58.0],
-              "offset_min": [276.0, 42.0]
+              "offset_max": [292.0, 66.0],
+              "offset_min": [276.0, 50.0]
             }
           }
         ],
@@ -1094,7 +1089,7 @@
           "sibling_order": 29
         },
         "key": "#8a7bf4a6",
-        "node": "#36a26f47"
+        "node": "#5fce3bf3"
       },
       {
         "children": [],
@@ -1103,7 +1098,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-48.992004, -115.04675, 0.0]
+              "position": [-48.992004, -107.04675, 0.0]
             }
           },
           {
@@ -1121,8 +1116,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [308.0, 58.0],
-              "offset_min": [292.0, 42.0]
+              "offset_max": [308.0, 66.0],
+              "offset_min": [292.0, 50.0]
             }
           }
         ],
@@ -1131,7 +1126,7 @@
           "sibling_order": 30
         },
         "key": "#5eec4b02",
-        "node": "#5b4b7d0b"
+        "node": "#971545b9"
       },
       {
         "children": [],
@@ -1140,7 +1135,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-20.992004, -115.04675, 0.0]
+              "position": [-20.992004, -107.04675, 0.0]
             }
           },
           {
@@ -1158,8 +1153,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [336.0, 58.0],
-              "offset_min": [320.0, 42.0]
+              "offset_max": [336.0, 66.0],
+              "offset_min": [320.0, 50.0]
             }
           }
         ],
@@ -1168,7 +1163,7 @@
           "sibling_order": 31
         },
         "key": "#f1d0ad22",
-        "node": "#9d103615"
+        "node": "#f9ae7157"
       },
       {
         "children": [],
@@ -1177,7 +1172,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [-4.9920044, -115.04675, 0.0]
+              "position": [-4.9920044, -107.04675, 0.0]
             }
           },
           {
@@ -1195,8 +1190,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [352.0, 58.0],
-              "offset_min": [336.0, 42.0]
+              "offset_max": [352.0, 66.0],
+              "offset_min": [336.0, 50.0]
             }
           }
         ],
@@ -1205,7 +1200,7 @@
           "sibling_order": 32
         },
         "key": "#c931df56",
-        "node": "#2049469b"
+        "node": "#e6a1c9d0"
       },
       {
         "children": [],
@@ -1214,7 +1209,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [11.007996, -115.04675, 0.0]
+              "position": [11.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1232,8 +1227,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [368.0, 58.0],
-              "offset_min": [352.0, 42.0]
+              "offset_max": [368.0, 66.0],
+              "offset_min": [352.0, 50.0]
             }
           }
         ],
@@ -1242,7 +1237,7 @@
           "sibling_order": 33
         },
         "key": "#389517a3",
-        "node": "#7f425735"
+        "node": "#3a56806d"
       },
       {
         "children": [],
@@ -1251,7 +1246,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [27.007996, -115.04675, 0.0]
+              "position": [27.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1269,8 +1264,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [384.0, 58.0],
-              "offset_min": [368.0, 42.0]
+              "offset_max": [384.0, 66.0],
+              "offset_min": [368.0, 50.0]
             }
           }
         ],
@@ -1279,7 +1274,7 @@
           "sibling_order": 34
         },
         "key": "#5033a238",
-        "node": "#91c109c9"
+        "node": "#b5828076"
       },
       {
         "children": [],
@@ -1288,7 +1283,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [43.007996, -115.04675, 0.0]
+              "position": [43.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1306,8 +1301,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [400.0, 58.0],
-              "offset_min": [384.0, 42.0]
+              "offset_max": [400.0, 66.0],
+              "offset_min": [384.0, 50.0]
             }
           }
         ],
@@ -1316,7 +1311,7 @@
           "sibling_order": 35
         },
         "key": "#4c013628",
-        "node": "#d67f6b14"
+        "node": "#0a4d171b"
       },
       {
         "children": [],
@@ -1325,7 +1320,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [59.007996, -115.04675, 0.0]
+              "position": [59.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1343,8 +1338,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [416.0, 58.0],
-              "offset_min": [400.0, 42.0]
+              "offset_max": [416.0, 66.0],
+              "offset_min": [400.0, 50.0]
             }
           }
         ],
@@ -1353,7 +1348,7 @@
           "sibling_order": 36
         },
         "key": "#40d2dc30",
-        "node": "#b14e34b8"
+        "node": "#9de1791a"
       },
       {
         "children": [],
@@ -1362,7 +1357,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [75.007996, -115.04675, 0.0]
+              "position": [75.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1380,8 +1375,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [432.0, 58.0],
-              "offset_min": [416.0, 42.0]
+              "offset_max": [432.0, 66.0],
+              "offset_min": [416.0, 50.0]
             }
           }
         ],
@@ -1390,7 +1385,7 @@
           "sibling_order": 37
         },
         "key": "#3ca351cd",
-        "node": "#edba70da"
+        "node": "#6a72e1ef"
       },
       {
         "children": [],
@@ -1399,7 +1394,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [91.007996, -115.04675, 0.0]
+              "position": [91.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1417,8 +1412,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [448.0, 58.0],
-              "offset_min": [432.0, 42.0]
+              "offset_max": [448.0, 66.0],
+              "offset_min": [432.0, 50.0]
             }
           }
         ],
@@ -1427,7 +1422,7 @@
           "sibling_order": 38
         },
         "key": "#6203ada2",
-        "node": "#2339011c"
+        "node": "#90594be8"
       },
       {
         "children": [],
@@ -1436,7 +1431,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [107.007996, -115.04675, 0.0]
+              "position": [107.007996, -107.04675, 0.0]
             }
           },
           {
@@ -1454,8 +1449,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [464.0, 58.0],
-              "offset_min": [448.0, 42.0]
+              "offset_max": [464.0, 66.0],
+              "offset_min": [448.0, 50.0]
             }
           }
         ],
@@ -1464,7 +1459,7 @@
           "sibling_order": 39
         },
         "key": "#46d866cf",
-        "node": "#5a678782"
+        "node": "#8b2d6e0c"
       },
       {
         "children": [],
@@ -1473,7 +1468,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [135.008, -115.04675, 0.0]
+              "position": [135.008, -107.04675, 0.0]
             }
           },
           {
@@ -1491,8 +1486,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [492.0, 58.0],
-              "offset_min": [476.0, 42.0]
+              "offset_max": [492.0, 66.0],
+              "offset_min": [476.0, 50.0]
             }
           }
         ],
@@ -1501,7 +1496,7 @@
           "sibling_order": 40
         },
         "key": "#3b82edc6",
-        "node": "#db1e2527"
+        "node": "#d1b926fe"
       },
       {
         "children": [],
@@ -1510,7 +1505,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [151.008, -115.04675, 0.0]
+              "position": [151.008, -107.04675, 0.0]
             }
           },
           {
@@ -1528,8 +1523,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [508.0, 58.0],
-              "offset_min": [492.0, 42.0]
+              "offset_max": [508.0, 66.0],
+              "offset_min": [492.0, 50.0]
             }
           }
         ],
@@ -1538,7 +1533,7 @@
           "sibling_order": 41
         },
         "key": "#42b6e223",
-        "node": "#556aa6a2"
+        "node": "#ff1ed4e7"
       },
       {
         "children": [],
@@ -1547,7 +1542,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [167.008, -115.04675, 0.0]
+              "position": [167.008, -107.04675, 0.0]
             }
           },
           {
@@ -1565,8 +1560,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [524.0, 58.0],
-              "offset_min": [508.0, 42.0]
+              "offset_max": [524.0, 66.0],
+              "offset_min": [508.0, 50.0]
             }
           }
         ],
@@ -1575,7 +1570,7 @@
           "sibling_order": 42
         },
         "key": "#9a5c6c66",
-        "node": "#f1adae93"
+        "node": "#a257348c"
       },
       {
         "children": [],
@@ -1584,7 +1579,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [183.008, -115.04675, 0.0]
+              "position": [183.008, -107.04675, 0.0]
             }
           },
           {
@@ -1602,8 +1597,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [540.0, 58.0],
-              "offset_min": [524.0, 42.0]
+              "offset_max": [540.0, 66.0],
+              "offset_min": [524.0, 50.0]
             }
           }
         ],
@@ -1612,7 +1607,7 @@
           "sibling_order": 43
         },
         "key": "#21367771",
-        "node": "#803a091d"
+        "node": "#50aceab2"
       },
       {
         "children": [],
@@ -1620,13 +1615,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [199.008, -107.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/things.atlas#potion-blue"
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
             }
           },
           {
@@ -1634,8 +1634,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [556.0, 58.0],
-              "offset_min": [540.0, 42.0]
+              "offset_max": [556.0, 66.0],
+              "offset_min": [540.0, 50.0]
             }
           }
         ],
@@ -1644,7 +1644,7 @@
           "sibling_order": 44
         },
         "key": "#0eb47604",
-        "node": "#b5843022"
+        "node": "#34a49287"
       },
       {
         "children": [],
@@ -1652,13 +1652,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [215.008, -107.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/things.atlas#potion-blue"
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
             }
           },
           {
@@ -1666,8 +1671,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [572.0, 58.0],
-              "offset_min": [556.0, 42.0]
+              "offset_max": [572.0, 66.0],
+              "offset_min": [556.0, 50.0]
             }
           }
         ],
@@ -1676,7 +1681,7 @@
           "sibling_order": 45
         },
         "key": "#ecf53481",
-        "node": "#919676c6"
+        "node": "#8b7215b1"
       },
       {
         "children": [],
@@ -1684,13 +1689,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [231.008, -107.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/things.atlas#potion-blue"
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
             }
           },
           {
@@ -1698,8 +1708,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [588.0, 58.0],
-              "offset_min": [572.0, 42.0]
+              "offset_max": [588.0, 66.0],
+              "offset_min": [572.0, 50.0]
             }
           }
         ],
@@ -1708,7 +1718,7 @@
           "sibling_order": 46
         },
         "key": "#3a2ab86e",
-        "node": "#ef17475e"
+        "node": "#6a3d2f2e"
       },
       {
         "children": [],
@@ -1716,13 +1726,18 @@
         "components": [
           {
             "class": "PoseComponent",
-            "fields": {}
+            "fields": {
+              "position": [247.008, -107.04675, 0.0]
+            }
           },
           {
             "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
-              "image": "textures/things.atlas#potion-blue"
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
             }
           },
           {
@@ -1730,8 +1745,8 @@
             "fields": {
               "anchor_max": [0.0, 0.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [604.0, 58.0],
-              "offset_min": [588.0, 42.0]
+              "offset_max": [604.0, 66.0],
+              "offset_min": [588.0, 50.0]
             }
           }
         ],
@@ -1740,7 +1755,1269 @@
           "sibling_order": 47
         },
         "key": "#7f3ac896",
-        "node": "#4678a1b5"
+        "node": "#bd748a3e"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [263.008, -107.04675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 16.0,
+              "image": "textures/things.atlas#potion-blue",
+              "size_mode": "#f819f303",
+              "width": 16.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [620.0, 66.0],
+              "offset_min": [604.0, 50.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Icon49",
+          "sibling_order": 48
+        },
+        "key": "#e66eaa84",
+        "node": "#b7ea0620"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Lost"
+            },
+            "id": "#ff2c2a7b",
+            "key": "#120440c1",
+            "node": "#5ff39d62"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.894, 0.231, 0.267, 1.0],
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Fill",
+              "sibling_order": 1
+            },
+            "id": "#0140f7cd",
+            "key": "#37b6a229",
+            "node": "#dc86e7bc"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-288.992, -138.54675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "color": [0.05, 0.05, 0.08, 1.0],
+              "emissive": 1.0,
+              "height": 7.0,
+              "size_mode": "#f819f303",
+              "width": 104.0
+            }
+          },
+          {
+            "class": "UiProgressBarComponent",
+            "fields": {
+              "catch_up_speed": 1.5,
+              "delay": 0.3,
+              "delayed_fill": "#ff2c2a7b",
+              "fill": "#0140f7cd",
+              "max": 100.0,
+              "value": 100.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [112.0, 30.0],
+              "offset_min": [8.0, 23.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar1",
+          "sibling_order": 49
+        },
+        "key": "#d7ecda9f",
+        "node": "#0b48a7fd"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Lost"
+            },
+            "id": "#c987883f",
+            "key": "#5a42418b",
+            "node": "#73683792"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.0, 0.6, 0.859, 1.0],
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Fill",
+              "sibling_order": 1
+            },
+            "id": "#8e43224d",
+            "key": "#4c36154d",
+            "node": "#d408bc31"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [-132.992, -138.54675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "color": [0.05, 0.05, 0.08, 1.0],
+              "emissive": 1.0,
+              "height": 7.0,
+              "size_mode": "#f819f303",
+              "width": 104.0
+            }
+          },
+          {
+            "class": "UiProgressBarComponent",
+            "fields": {
+              "catch_up_speed": 1.5,
+              "delay": 0.3,
+              "delayed_fill": "#c987883f",
+              "fill": "#8e43224d",
+              "max": 100.0,
+              "value": 100.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [268.0, 30.0],
+              "offset_min": [164.0, 23.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar2",
+          "sibling_order": 50
+        },
+        "key": "#fa9cd46a",
+        "node": "#04ce3ef2"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Lost"
+            },
+            "id": "#89a17a6c",
+            "key": "#aa257b5b",
+            "node": "#9a6611ea"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Fill",
+              "sibling_order": 1
+            },
+            "id": "#7c5b7023",
+            "key": "#cf8379fd",
+            "node": "#7b9ae685"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [23.007996, -138.54675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "color": [0.05, 0.05, 0.08, 1.0],
+              "emissive": 1.0,
+              "height": 7.0,
+              "size_mode": "#f819f303",
+              "width": 104.0
+            }
+          },
+          {
+            "class": "UiProgressBarComponent",
+            "fields": {
+              "catch_up_speed": 1.5,
+              "delay": 0.3,
+              "delayed_fill": "#89a17a6c",
+              "fill": "#7c5b7023",
+              "max": 100.0,
+              "value": 100.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [424.0, 30.0],
+              "offset_min": [320.0, 23.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar3",
+          "sibling_order": 51
+        },
+        "key": "#5c28c06a",
+        "node": "#932aa3c5"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Lost"
+            },
+            "id": "#d981dfc9",
+            "key": "#966fbddd",
+            "node": "#647bec16"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.388, 0.78, 0.302, 1.0],
+                  "emissive": 1.0,
+                  "height": 5.0,
+                  "size_mode": "#f819f303",
+                  "width": 102.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 1.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-1.0, -1.0],
+                  "offset_min": [1.0, 1.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Fill",
+              "sibling_order": 1
+            },
+            "id": "#5ba91082",
+            "key": "#8202d867",
+            "node": "#45a84dfe"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [179.008, -138.54675, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "color": [0.05, 0.05, 0.08, 1.0],
+              "emissive": 1.0,
+              "height": 7.0,
+              "size_mode": "#f819f303",
+              "width": 104.0
+            }
+          },
+          {
+            "class": "UiProgressBarComponent",
+            "fields": {
+              "catch_up_speed": 1.5,
+              "delay": 0.3,
+              "delayed_fill": "#d981dfc9",
+              "fill": "#5ba91082",
+              "max": 100.0,
+              "value": 100.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [580.0, 30.0],
+              "offset_min": [476.0, 23.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar4",
+          "sibling_order": 52
+        },
+        "key": "#24abee47",
+        "node": "#27aab598"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [0.0, -75.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 32.0,
+                  "height": 32.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 320.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 0.0],
+                  "anchor_min": [0.5, 0.0],
+                  "offset_max": [160.0, 46.0],
+                  "offset_min": [-160.0, 14.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultText"
+            },
+            "key": "#f0ad7737",
+            "node": "#c1ff4cd4"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [15.0, -48.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.75, 0.78, 0.85, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "HERE",
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [230.0, 66.0],
+                  "offset_min": [150.0, 50.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "HeadF",
+              "sibling_order": 1
+            },
+            "key": "#dc202070",
+            "node": "#232cb671"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [112.5, -48.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.75, 0.78, 0.85, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "ALL",
+                  "width": 85.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [325.0, 66.0],
+                  "offset_min": [240.0, 50.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "HeadI",
+              "sibling_order": 2
+            },
+            "key": "#73919b6a",
+            "node": "#eea62cd9"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-87.0, -31.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 130.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [148.0, 86.0],
+                  "offset_min": [18.0, 70.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHero1",
+              "sibling_order": 3
+            },
+            "key": "#fa781b04",
+            "node": "#14a05c3d"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [20.0, -31.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [230.0, 86.0],
+                  "offset_min": [150.0, 70.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHere1",
+              "sibling_order": 4
+            },
+            "key": "#c74ebab2",
+            "node": "#921d6e29"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [112.5, -31.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 85.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [325.0, 86.0],
+                  "offset_min": [240.0, 70.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultAll1",
+              "sibling_order": 5
+            },
+            "key": "#5e2664ca",
+            "node": "#479a8033"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-87.0, -11.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 130.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [148.0, 104.0],
+                  "offset_min": [18.0, 88.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHero2",
+              "sibling_order": 6
+            },
+            "key": "#6f6b08af",
+            "node": "#9d37426a"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [20.0, -11.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [230.0, 104.0],
+                  "offset_min": [150.0, 88.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHere2",
+              "sibling_order": 7
+            },
+            "key": "#92498891",
+            "node": "#912ce8b6"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [112.5, -11.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 85.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [325.0, 104.0],
+                  "offset_min": [240.0, 88.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultAll2",
+              "sibling_order": 8
+            },
+            "key": "#c5ef7a15",
+            "node": "#6f89ac02"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-87.0, 9.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 130.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [148.0, 122.0],
+                  "offset_min": [18.0, 106.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHero3",
+              "sibling_order": 9
+            },
+            "key": "#d80174e9",
+            "node": "#10745581"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [20.0, 9.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [230.0, 122.0],
+                  "offset_min": [150.0, 106.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHere3",
+              "sibling_order": 10
+            },
+            "key": "#a87459aa",
+            "node": "#b6320616"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [112.5, 9.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 85.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [325.0, 122.0],
+                  "offset_min": [240.0, 106.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultAll3",
+              "sibling_order": 11
+            },
+            "key": "#8ab14998",
+            "node": "#c018e67e"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-87.0, 29.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 130.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [148.0, 140.0],
+                  "offset_min": [18.0, 124.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHero4",
+              "sibling_order": 12
+            },
+            "key": "#7a54592a",
+            "node": "#6ff24d32"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [20.0, 29.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [230.0, 140.0],
+                  "offset_min": [150.0, 124.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHere4",
+              "sibling_order": 13
+            },
+            "key": "#0836104a",
+            "node": "#e91adf27"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [112.5, 29.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 85.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [325.0, 140.0],
+                  "offset_min": [240.0, 124.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultAll4",
+              "sibling_order": 14
+            },
+            "key": "#da62226a",
+            "node": "#7ea6a129"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [-56.0, 55.0, 0.0]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "height": 20.0,
+                  "image": "textures/things.atlas#spare-torch",
+                  "size_mode": "#f819f303",
+                  "width": 20.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [124.0, 168.0],
+                  "offset_min": [104.0, 148.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultTorchIcon",
+              "sibling_order": 15
+            },
+            "key": "#c75f0a8f",
+            "node": "#1824470d"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [44.0, 55.0, 0.0]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "width": 172.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [300.0, 166.0],
+                  "offset_min": [128.0, 150.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultTorch",
+              "sibling_order": 16
+            },
+            "key": "#eaafc664",
+            "node": "#f2149d1e"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [0.75, 0.78, 0.85, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "THROW TO GO ON",
+                  "width": 320.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 0.0],
+                  "anchor_min": [0.5, 0.0],
+                  "offset_max": [160.0, 194.0],
+                  "offset_min": [-160.0, 178.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "ResultHint",
+              "sibling_order": 17
+            },
+            "key": "#bc8821e8",
+            "node": "#cf5bcfec"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "Shown at the end of a level: hud.py fills it."
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 5.0, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "color": [0.36, 0.38, 0.5, 1.0],
+              "draw_mode": "Sliced",
+              "emissive": 1.0,
+              "height": 210.0,
+              "image": "textures/ui.atlas#window",
+              "size_mode": "#f819f303",
+              "width": 340.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [170.0, 110.0],
+              "offset_min": [-170.0, -100.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Result",
+          "sibling_order": 53,
+          "visible": false
+        },
+        "key": "#93d59faa",
+        "node": "#a9dd018c"
       },
       {
         "children": [],
@@ -1753,26 +3030,66 @@
           {
             "class": "SpriteComponent",
             "fields": {
+              "color": [0.0, 0.0, 0.0, 1.0],
               "emissive": 1.0,
-              "image": "textures/things.atlas#potion-blue"
+              "height": 330.0935,
+              "size_mode": "#f819f303",
+              "width": 697.984
             }
           },
           {
             "class": "UiRectComponent",
             "fields": {
-              "anchor_max": [0.0, 0.0],
+              "anchor_max": [1.0, 1.0],
               "anchor_min": [0.0, 0.0],
-              "offset_max": [620.0, 58.0],
-              "offset_min": [604.0, 42.0]
+              "offset_max": [0.0, 0.0],
+              "offset_min": [0.0, 0.0]
             }
           }
         ],
         "fields": {
-          "name": "Icon49",
-          "sibling_order": 48
+          "name": "Curtain",
+          "sibling_order": 54,
+          "visible": false
         },
-        "key": "#e66eaa84",
-        "node": "#ddd715a1"
+        "key": "#3dc507fb",
+        "node": "#5025b015"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/tiny.otf",
+              "font_size": 32.0,
+              "height": 32.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 600.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [300.0, 16.0],
+              "offset_min": [-300.0, -16.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Title",
+          "sibling_order": 55,
+          "visible": false
+        },
+        "key": "#45cb2860",
+        "node": "#5fcf2794"
       }
     ],
     "class": "Object",
@@ -1786,7 +3103,9 @@
       },
       {
         "class": "PoseComponent",
-        "fields": {}
+        "fields": {
+          "scale": [0.79371446, 0.79371446]
+        }
       },
       {
         "class": "ScriptComponent",
@@ -1821,6 +3140,6 @@
     "fields": {
       "name": "LevelUi"
     },
-    "node": "#7f8efc25"
+    "node": "#e150a549"
   }
 }

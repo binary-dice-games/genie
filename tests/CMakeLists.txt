@@ -445,15 +445,18 @@ endif()
 # The arcade example: four devices join, and each moves its own hero; one explores the dark room, takes
 # its stairs, fights, and is hunted; a party opens doors, loses a hero and goes on below;
 # and all kinds of monsters, 80 at once;
-# and what they drop gives points until the torch is dead; and one finds powers, chests, gates and spikes.
+# and what they drop gives points until the torch is dead; and one finds powers, chests, gates and spikes;
+# and one runs through each level from its start to its stairs.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  add_test(NAME example_arcade_plans
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/check_levels.py)
   add_custom_target(genie_arcade_assets ALL
       COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/arcade/resources
       COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/arcade/assets
           --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
       VERBATIM)
   add_dependencies(genie_arcade_assets genie_asset_processor)
-  foreach(game join dark stairs fight hunt party below strains horde torch traps)
+  foreach(game join dark stairs fight hunt party below strains horde torch traps level_1 level_2 level_3)
     add_test(NAME example_arcade_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/arcade ${game})

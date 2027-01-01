@@ -21,7 +21,7 @@ paint once, then go on in the editor.
 
     Below the plan, a line `12,5 word` says more about a cell, counted from 0 in the upper left:
     the strain of a monster or building (`K` with the strain king is the King), what lies there or is in a
-    crate or chest (a picture of things.atlas such as food, or `treasure:200` with its points), or the name
+    crate or chest or on a platform (a picture of things.atlas such as food, or `treasure:200` with its points), or the name
     of the gate a lever opens. Without one, the first lever opens the first gate, and so on.
 
 LEVELS has what is special about a level, such as the scene its stairs lead to.
@@ -40,6 +40,9 @@ CONTENTS = 'xucC*'                  # these hold something, or are it
 DOORS = {'-': 'door', '=': 'door_wide', '|': 'door_side', '$': 'door_wide_side'}
 HORDE = ['horde']                   # levels to see many monsters: the buildings are busy
 LEVELS = {                          # parameters of level.py; levels to try something have no end
+    'level_1': {'title': '1 - THE CELLAR', 'next': 'scenes/level_2.scene', 'more': 60.0},
+    'level_2': {'title': '2 - GOBLIN MARKET', 'next': 'scenes/level_3.scene', 'more': 75.0},
+    'level_3': {'title': '3 - THE BALCONY', 'next': '', 'more': 90.0},
     'party': {'next': 'scenes/below.scene'},
     'torch': {'starts': 45.0},
     'dark_room': {'burns': False}, 'fight': {'burns': False}, 'strains': {'burns': False},
@@ -74,7 +77,7 @@ class Plan:
                 cell, word = line.split()
                 self.words[tuple(int(n) for n in cell.split(','))] = word
         for x, y in self.words:
-            if self.at(x, y) not in 'rgksRGKS1234l' + CONTENTS:
+            if self.at(x, y) not in 'rgksRGKS1234lP' + CONTENTS:
                 sys.exit('nothing at %d,%d that needs a word' % (x, y))
         for x, y in self.cells('*'):
             if (x, y) not in self.words:
@@ -168,8 +171,11 @@ def script(path, name, **params):
                                           'enabled': True, 'params': params}]}
 
 
-def place(prefab, name, x, y):
-    return call('instantiate_prefab', prefab='prefabs/%s.prefab' % prefab, name=name, layer='World', position=[x, y])
+def place(prefab, name, x, y, z=0):
+    made = call('instantiate_prefab', prefab='prefabs/%s.prefab' % prefab, name=name, layer='World', position=[x, y])
+    if z:
+        adjust(made, 'PoseComponent', {'position': [x, y, z]})
+    return made
 
 
 def adjust(made, component, fields):
@@ -196,6 +202,11 @@ def furnish_more(plan):
             elif prefab == 'chest':
                 params['iron'] = kind == 'C'
             adjust(made, 'ScriptComponent', {'slots.0.params.' + key: value for key, value in params.items()})
+    for x, y in plan.cells('P'):                # what lies up on a platform
+        if (x, y) in plan.words:
+            holds, _, points = plan.words[x, y].partition(':')
+            made = place('pickup', holds, (x + 0.5) * CELL, (y + 0.75) * CELL, CELL)
+            adjust(made, 'ScriptComponent', {'slots.0.params.kind': holds, 'slots.0.params.points': int(points or 0)})
     for x, y in plan.cells('^'):
         place('spikes', 'Spikes', (x + 0.5) * CELL, (y + 0.5) * CELL)
     gates = sorted([(y, x, 'gate') for x, y in middles(plan, '+')] + [(y, x, 'gate_side') for x, y in middles(plan, '!')])

@@ -266,7 +266,7 @@ others: food when he is whole, a fourth blue potion, a power he has three times.
 - **HUD, at the top:** for each player the color, hero and health, **and the points below the name**; potions and power-ups;
   at the right the party's keys and how long the torch still burns, red in the last 30 seconds. An empty place says *join*: a player can **join at any time**.
 - **Camera:** all heroes share one picture. It follows their middle, and nobody can walk out of it.
-- **Level done:** for each hero the points, and the time the torch gains; then the next level.
+- **Level done:** for each hero the points of this level and in all, and the time the torch gains. *Throw* goes on to the next level, or ten seconds do.
 - **Game over / You did it:** the score; who is among the best ten enters three letters with the stick.
 - **Scores:** the ten best heroes: letters, hero, level reached, points.
 - **Pause:** Resume, Settings, Give Up. **Settings:** music and effects volume, brightness, fullscreen.
@@ -280,7 +280,7 @@ The kit has no sounds; they are made for this game.
 | Throw | attack frames | a swish, one for each weapon |
 | Hit, monster falls | white flash; its death frames, blood | thud, squeak or grunt |
 | Building hit, destroyed | dust; stones fly, the picture shakes | crack; crash |
-| Hero hurt, fallen | red flash, health bar shakes; gravestone | grunt; a low bell |
+| Hero hurt, fallen | red flash, the lost part of the bar is white for a moment; gravestone | grunt; a low bell |
 | Health under 25 | the bar blinks, the hero's light flickers | heartbeat |
 | Food, power-up, key, coin | sparkle, its name rises | a chime for each kind |
 | Door, gate | swings open, the light spreads | creak, chain |

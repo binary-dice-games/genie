@@ -363,6 +363,35 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - **A picture has no side.** One sees the door's top and its near end. Only blocks would show the boards between them.
 - **Try:** *Ground Depth* 0, and walk to the far side of the room.
 
+## Step 8: levels 1 to 3, title and result
+
+- **Goal:** a first version one can play from the cellar to the stairs of the third level.
+- **Did:**
+  - *Plans* `art/levels/level_1.txt` to `level_3.txt`, one sign a cell. Each level shows its new thing alone first: rats in a narrow way, then
+    a burrow; a few goblins, then two huts; a ramp, then a pit one drops into and leaves by another ramp. `tools/paint_level.py level_1`
+    makes the scene of each. By hand you paint the same with the *Tilemap* panel, as in step 3, and drag the prefabs in.
+  - *Checked before painting:* `tests/check_levels.py` walks through the plans, with every order of keys and doors.
+  - *Things on a platform:* drop the prefab `pickup` there and set its *Position* Z to 16.
+  - *Level:* Hierarchy, `Level`, Inspector, Script: *Title* `1 - THE CELLAR`, *Next Level* `scenes/level_2.scene`, *Torch For Finishing* 60.
+    An empty *Next Level* ends the run: YOU DID IT.
+  - *Prefab* `level_ui`, all with *Create > UI > Image* and *Text*:
+    - `Result`: image `textures/ui.atlas#window`, *Draw Mode* `Sliced`, *Color* 0.36, 0.38, 0.5, *Emissive* 1, 340 x 210 in the middle, *Visible* off.
+      In it four lines `ResultHero1`, `ResultHere1`, `ResultAll1` and so on, and `ResultTorch`.
+    - `Title`: a Text, size 32, in the middle, *Visible* off.
+    - `Bar1` to `Bar4`: *UI Progress Bar*, *Max* 100, with the children `Fill` in the player's color and `Lost` in white as *Delayed Fill*.
+    - `Curtain`: black, stretched over the whole canvas.
+  - *Project Settings*, *Startup Scene*: `scenes/level_1.scene`.
+- **Why:** who stood on the stairs pressed *Throw* a moment ago. So the result listens only after a second, and only once all have let go.
+- **Check:** `tests/play.py` with `level_1`, `level_2` and `level_3`, each on both renderers:
+  ![](images/22_the_balcony.png) ![](images/23_result.png)
+- **Learned:**
+  - **The plan check earned its place at once.** It found a treasure room without a way in, and torches that hung in a doorway.
+  - **The bars and the curtain are not seen** (gap 26). They are in the prefab as they should be; until then the health stays a number, and
+    the title stands over the dark level.
+  - **Level 3 was too hard.** A strong hut stood in the pit, where one should learn to drop and climb in peace. It guards the second key now.
+  - A hero who only runs is through a level in half a minute, and the torch gains a minute. How much time a level should give, a real party must tell.
+- **Try:** a second key in level 1 and no door for it; then run the check.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -394,6 +423,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | closed in the engine. The game stays with *Density*: a hero can push his way out of a crowd |
 | 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | closed in the engine: what happens to a new object waits until its `on_start` has run |
 | 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | closed in the engine with your idea: the sprite is drawn as a trapezoid. No door made of blocks |
+| 26 | Health bars and a black curtain: areas of one color | A Sprite without an *Image* is never drawn, in the game or the editor, and no message says so. But the docs of the game UI say that all widgets of *Create > UI* are made of such plain, tinted sprites, so a new Panel, Button or Progress Bar shows at most its text | The bars of `level_ui` had the right size and color and were not in the picture. Then read `scene_walk::image_of()` in `src/imgui/scene_geometry.cpp` | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

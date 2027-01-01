@@ -5,10 +5,13 @@ from genie import Behaviour, Param
 import scripts.arcade.data as data
 import scripts.arcade.run as run
 
+OPENING = 2.0                       # seconds the title of a level stays
+
 
 class Level(Behaviour):
-    next: str = Param('scenes/party.scene', 'Next Level', hint='The scene its stairs lead to')
-    pause: float = Param(2.0, hint='Seconds between its end and the next level')
+    title: str = Param('', hint='Shown on black while the level begins; empty: it begins at once')
+    next: str = Param('scenes/party.scene', 'Next Level', hint='The scene its stairs lead to; empty: the run is won')
+    pause: float = Param(10.0, hint='Seconds the result stays, if nobody presses Throw')
     more: float = Param(60.0, 'Torch For Finishing', hint='Seconds the torch burns longer after this level')
     burns: bool = Param(True, 'Torch Burns', hint='Off: no end and no dimming, to try a level')
     starts: float = Param(0.0, 'Torch At Start', hint='Seconds, to try a level; 0: what the last level left')
@@ -19,6 +22,7 @@ class Level(Behaviour):
         if self.starts > 0:
             run.torch = self.starts
         self.told = 0               # the seconds last told
+        self.opening = OPENING if self.title else 0.0
         self.keys = 0
         self.unlocked = []          # the doors that took one
         self.below = 0              # so many heroes took the stairs
@@ -31,8 +35,13 @@ class Level(Behaviour):
         genie.nav.bake_async(self.scene)
         self.tell_keys()
         self.tell_time()
+        if self.title:
+            genie.publish('level_begins', title=self.title, seconds=OPENING)
 
     def on_tick(self, dt):
+        if self.opening > 0:        # the torch waits for the light to come
+            self.opening -= dt
+            return
         if self.over or not self.burns or not genie.scene.find_by_tag('hero'):
             return
         run.torch = max(0.0, run.torch - dt)
@@ -98,15 +107,26 @@ class Level(Behaviour):
             return
         self.over = True
         if self.below:
-            self.start(self.leave('LEVEL DONE', True))
+            self.start(self.leave('LEVEL DONE' if self.next else 'YOU DID IT', True))
         else:
             self.start(self.leave('GAME OVER', False))
 
     def leave(self, text, won):
-        genie.publish('message', text=text)
-        yield genie.wait_seconds(self.pause if won else 2 * self.pause)     # time to compare the points
-        if won:
+        """Shows the result until somebody presses Throw, then goes on or begins a new run."""
+        on = won and self.next != ''
+        genie.publish('level_result', text=text, more=self.more if on else 0.0)
+        yield genie.wait_seconds(1.0)                   # who still throws does not skip it
+        yield genie.wait_while(self.pressed)
+        end = genie.time.time + self.pause
+        yield genie.wait_until(lambda: self.pressed() or genie.time.time > end)
+        if on:
             run.next_level(self.more)
         else:
             run.again()
-        genie.scene.load(self.next if won else run.FIRST)
+        genie.scene.load(self.next if on else run.FIRST)
+
+    def pressed(self):
+        for player in run.players.keys():
+            if genie.input.action_pressed('Throw', player):
+                return True
+        return False

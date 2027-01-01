@@ -76,11 +76,12 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
 - **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
   So a room with a platform has walls one level taller than the platform (`H` in a plan), or its hero looks into the next room.
-  The validator checks it.
+  `tests/check_levels.py` checks it.
 - **UI:** screen space, *After Post-Processing* (or the fog dims it), *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
 - Levels are painted over MCP by `tools/paint_level.py` from a plan in text (`art/levels/`, one character a
   cell, with characters for platforms and ramps); afterwards they are edited by hand like any map. Lines below the plan
-  such as `12,5 giant` give the monster or building in that cell its strain.
+  such as `12,5 giant` give the monster or building in that cell its strain, and tell what lies or is hidden there.
+  Title, next level and the time a level gives are in `LEVELS` of the tool, and then *Title*, *Next Level* and *Torch For Finishing* of its `Level`.
 
 ## 5. Objects and prefabs
 
@@ -178,6 +179,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 23 | A body that changes between `Dynamic` and `Kinematic` while playing | *Body Type* of a living body could be set, but nothing happened | It applies to the next step, and the body keeps its motion |
 | 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` came before there was a script, and was lost | Such events [wait](../../../docs/scripting.md) until `on_start` has run, as messages do |
 | 25 | Doors that stand in the perspective of their wall | A side door was one upright picture: away from the middle of the screen it stood straight, while its wall slanted | Your idea, a trapezoid: a sprite has a [*Ground Depth*](../../../docs/perspective.md), its length on the ground, and the perspective slants it like a wall. It stays a sprite, with its art and its animation. On the way the engine also learned to order the blocks of several maps right |
+| 26 | Health bars, a black curtain: areas of one color | A Sprite without an *Image* is not drawn, and nothing says so. The docs promise plain widgets in *Create > UI* made of such sprites | **Open.** Proposal: draw it as an area in its *Color*, as the docs say |
 
 **Open, for later**
 
@@ -224,7 +226,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
    `party` and `below`. *You try it with several players.*
 6. ~~**All monsters, strains, buildings;** 80 at once, measured.~~ Done: the scenes `strains` and `horde`.
 7. ~~**Pickups, chests, traps, levers.**~~ Done: the scenes `torch` and `traps`.
-8. **Levels 1 to 3**, HUD, result. *First playable version, for your review.*
+8. ~~**Levels 1 to 3**, HUD, result.~~ Done: the scenes `level_1` to `level_3`; only the health bars and the black behind the
+   title wait for gap 26. *First playable version, for your review.*
 9. Menus, hero selection, scores, saving.
 10. Sounds and music.
 11. **Levels 4 to 9**, the King.
@@ -234,7 +237,9 @@ Note how the light passes over the low walls of the room: that is why rooms with
 
 - **With real input** (`tests/play.py` over MCP, by ctest): join, walk, throw, open a door, take the stairs; a building
   never exceeds its limit; points add up; four players move apart, with simulated gamepads.
-- **Every level, by a script on its plan:** all keys, levers and stairs can be reached in every order; at most 8 torches in a view.
+- **Every level, by a script on its plan** (`tests/check_levels.py`): whatever is opened first and wherever one drops down, the stairs can
+  still be reached, and so can every key, lever and thing; ways are two cells wide; at most 8 torches in a view; tall walls around platforms.
+- **Every level, from its start to its stairs** (`tests/play.py ... level_1`), by a hero who runs and throws ahead.
 - **By eye:** screenshots on both renderers, in the dark, at a door, on a platform.
 - **By hand:** feel, difficulty and a game with four, by you.
 

@@ -148,8 +148,8 @@ class Game:
             time.sleep(0.05)
         raise Failure('waited in vain for ' + what)
 
-    def walk(self, player, *stops):
-        """Walks the hero of a gamepad from cell to cell, slower where it is nearly there."""
+    def walk(self, player, *stops, throw=False):
+        """Walks the hero of a gamepad from cell to cell, slower where it is nearly there, and may throw ahead."""
         for x, y in stops:
             last, moved = None, time.time()
             while True:
@@ -163,7 +163,8 @@ class Game:
                     raise Failure('no way to cell %s, %s: stuck at %.1f, %.1f' % (x, y, here[0], here[1]))
                 push = min(1, 0.35 + math.hypot(dx, dy) / 3) / math.hypot(dx, dy)
                 self.send(pad(player, 'left_stick_x', value=dx * push, hold=True),
-                          pad(player, 'left_stick_y', value=dy * push, hold=True), keep=True)
+                          pad(player, 'left_stick_y', value=dy * push, hold=True),
+                          *([pad(player, 'button_south', hold=True)] if throw else []), keep=True)
             self.send({'type': 'release_all'})
 
     def look(self, name, x0, y0, x1, y1):
@@ -382,7 +383,8 @@ def hunt(game):
     check(game.health(1) == 0, 'who does not fight back falls')
     check(most == 8, 'two huts have four goblins each at most (%d)' % most)
     game.look('hunt_2_fallen', 22, 9, 26, 13)
-    check(game.field('Message', 'TextComponent', 'text') == 'GAME OVER', 'he was the last: the game is over')
+    check(game.field('ResultText', 'TextComponent', 'text') == 'GAME OVER', 'he was the last: the game is over')
+    go_on(game, 1)
     game.until(lambda: game.find('Door') and game.find('Hero1'), 'a new run')
     check(game.health(1) == 100, 'a new run begins at the first level, with all his health')
 
@@ -393,6 +395,16 @@ def joins(game, number, *press):
         return game.find('Hero%d' % number)
     game.until(press_again, 'hero %d' % number)
     game.send({'type': 'release_all'})
+
+
+def shown(game, name):
+    return game.call('get_object', object=game.find(name))['visible']
+
+
+def go_on(game, player):
+    """Leaves the result of a level with Throw, which counts a second after it came."""
+    time.sleep(1.3)
+    game.send(pad(player, 'button_south', hold=True), {'type': 'wait', 'ms': 150}, {'type': 'release_all'})
 
 
 def keys(game):
@@ -472,13 +484,14 @@ def below(game):
     time.sleep(0.5)
     first = game.call('get_object', object=game.find('Hero1'))
     check(first['fields']['tags'] == 'below' and not first['visible'], 'the first is down the stairs, out of sight')
-    check(not game.field('Message', 'TextComponent', 'text'), 'and waits there for the other')
+    check(not shown(game, 'Result'), 'and waits there for the other')
     game.look('below_2_waiting', 0, 0, 40, 22)
     game.walk(3, (31.5, 18))
     push(game, 3, 1, 0, 500)
-    check(game.field('Message', 'TextComponent', 'text') == 'LEVEL DONE', 'the last one ends the level')
+    check(game.field('ResultText', 'TextComponent', 'text') == 'LEVEL DONE', 'the last one ends the level')
     last = game.health(3)
     game.look('below_3_done', 0, 0, 40, 22)
+    go_on(game, 3)
     game.until(lambda: not game.find('Door') and game.find('Hero3'), 'the next level')     # it has no doors
     time.sleep(0.5)
     game.look('below_4_next', 0, 0, 30, 16)
@@ -539,12 +552,13 @@ def torch(game):
     game.look('torch_2_late', 0, 0, 30, 14)
     check(late[0] < lamp * 0.8 and late[1] < eyes * 0.8, 'light and view shrink (%d, then %d)' % (lamp, late[0]))
     points = text('Points1')
-    game.until(lambda: text('Message') == 'THE TORCH IS DEAD', 'the torch to die', 20)
+    game.until(lambda: text('ResultText') == 'THE TORCH IS DEAD', 'the torch to die', 20)
     check(text('Points1') == points, 'the points are still shown')
     game.look('torch_3_dead', 0, 0, 30, 14)
 
     def again():
-        return game.find('Door') and game.find('Hero1') and not game.find('Message') is None and left() > 60
+        return game.find('Door') and game.find('Hero1') and left() > 60
+    go_on(game, 1)
     game.until(again, 'a new run', 15)
     check(text('Points1') == '0', 'which begins without points and with a fresh torch')
 
@@ -735,7 +749,87 @@ def traps(game):
     check(True, 'the red potion is still there, and heals him')
 
 
-SCENES = {'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
+def begin(game, title):
+    """The title of a level stands there for two seconds; until then the torch does not burn."""
+    check(game.field('Title', 'TextComponent', 'text') == title and shown(game, 'Title'), 'the title of the level')
+    joins(game, 1, pad(1, 'button_south'))
+    check(game.field('Time', 'TextComponent', 'text') == '2:00', 'the torch waits for the light')
+    game.until(lambda: not shown(game, 'Title'), 'the title to go')
+
+
+def done(game, level, text, gains):
+    """The result after the stairs of a level: the points of each, and the time the torch gains."""
+    def text_of(name):
+        return game.field(name, 'TextComponent', 'text')
+    game.until(lambda: shown(game, 'Result'), 'the result', 3)
+    check(text_of('ResultText') == text, 'it says ' + text)
+    check(text_of('ResultHero1') == '1 KNIGHT' and not text_of('ResultHero2'), 'one line for each who plays')
+    check(text_of('ResultAll1') == text_of('Points1') and text_of('ResultHere1') == '+' + text_of('Points1'),
+          'with his points (%s)' % text_of('ResultAll1'))
+    check(text_of('ResultTorch').endswith(gains), 'and what the torch gains (%s)' % text_of('ResultTorch'))
+    game.look(level + '_done', 0, 0, 40, 20)
+    points, health = text_of('Points1'), game.health(1)
+    go_on(game, 1)
+    game.until(lambda: game.find('Title') and shown(game, 'Title'), 'the next level')
+    return points, health
+
+
+def level_1(game):
+    begin(game, '1 - THE CELLAR')
+    game.look('level_1_start', 0, 0, 40, 20)
+    game.walk(1, (5.5, 20), (6.5, 15), (17.5, 15.5), (20.5, 14), (20.5, 9.7), (22, 7), (22.5, 4), throw=True)
+    game.until(lambda: keys(game) == 1, 'the key')
+    game.walk(1, (22, 7), (20.5, 9.7), (20.5, 14), (28, 14), throw=True)
+    push(game, 1, 1, 0, 900)
+    check(keys(game) == 0, 'it opens the door')
+    game.walk(1, (33, 14), (33, 24), throw=True)
+    push(game, 1, 1, 0, 900)
+    points, health = done(game, 'level_1', 'LEVEL DONE', ' + 1:00')
+    check(game.field('Title', 'TextComponent', 'text') == '2 - GOBLIN MARKET', 'the second level follows')
+    check(game.field('Points1', 'TextComponent', 'text') == points and game.health(1) == health, 'he keeps what he has')
+
+
+def level_2(game):
+    begin(game, '2 - GOBLIN MARKET')
+    game.walk(1, (11, 18.5), (15, 18.5), (15, 24), (21.5, 25.5), (21.5, 31), (28.5, 32.5), throw=True)
+    game.until(lambda: keys(game) == 1, 'the key')
+    game.look('level_2_key', 0, 0, 44, 36)
+    game.walk(1, (21.5, 31), (21.5, 28), (24, 25), (30, 24), throw=True)
+    push(game, 1, 1, 0, 900)
+    check(keys(game) == 0, 'it opens the door')
+    game.walk(1, (34, 26), (36.5, 30), throw=True)
+    push(game, 1, 1, 0, 900)
+    done(game, 'level_2', 'LEVEL DONE', ' + 1:15')
+    check(game.field('Title', 'TextComponent', 'text') == '3 - THE BALCONY', 'the third level follows')
+
+
+def level_3(game):
+    def height():
+        return game.call('get_object', object=game.find('Hero1'))['components']['PoseComponent']['position'][2]
+
+    begin(game, '3 - THE BALCONY')
+    game.walk(1, (5.5, 33), (5.5, 25), (10, 22.7), (14.5, 22.7), (14.5, 16.5), (14.8, 10.5), throw=True)
+    game.look('level_3_ramp', 0, 0, 44, 36)
+    game.walk(1, (24.5, 10.6), (31, 12), throw=True)
+    check(height() == 16, 'a ramp leads up to the balcony')
+    game.walk(1, (31.5, 20.5), (27.6, 20.5), throw=True)
+    game.until(lambda: keys(game) == 1, 'the key')
+    check(height() == 0, 'he dropped down to it')
+    game.look('level_3_pit', 0, 0, 44, 36)
+    game.walk(1, (24.6, 18.6), (26.5, 17.5), (31.5, 17.5), throw=True)
+    check(height() == 16, 'another ramp leads out')
+    game.walk(1, (31.5, 27), (26, 30), (26.5, 33.7), throw=True)
+    push(game, 1, 0, 1, 900)
+    check(keys(game) == 0 and height() == 0, 'the key opens the door to the stairs')
+    game.walk(1, (26, 38), (33, 40), (36.5, 40), throw=True)
+    push(game, 1, 1, 0, 900)
+    done(game, 'level_3', 'YOU DID IT', '')
+    check(game.field('Title', 'TextComponent', 'text') == '1 - THE CELLAR', 'after the last level a new run begins')
+    check(game.field('Points1', 'TextComponent', 'text') == '0', 'without points')
+
+
+SCENES = {'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
+          'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
           'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
@@ -745,7 +839,7 @@ def main():
     try:
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
          'strains': strains, 'horde': horde, 'torch': torch,
-         'traps': traps}[what](game)
+         'traps': traps, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

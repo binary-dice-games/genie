@@ -1,7 +1,7 @@
 """The run: what lasts longer than a level. Values of a module outlive a change of scene."""
 import scripts.arcade.data as data
 
-FIRST = 'scenes/party.scene'        # where a new run begins
+FIRST = 'scenes/level_1.scene'      # where a new run begins
 BACK = 50                           # health of a fallen hero in the next level
 
 unhurt = False                      # set by a level that is only for trying
@@ -18,6 +18,7 @@ def fresh(hero):
     """What a hero begins a run with."""
     hero['health'] = 100
     hero['points'] = 0
+    hero['before'] = 0              # the points when the level began
     hero['potions'] = 0             # blue ones, to use later
     hero['powers'] = {}             # how many of each of data.POWERS
 
@@ -35,6 +36,7 @@ def next_level(more):
     global torch
     torch += more
     for hero in players.values():
+        hero['before'] = hero['points']
         if hero['health'] <= 0:
             hero['health'] = BACK
 
