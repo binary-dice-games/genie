@@ -357,11 +357,11 @@ void register_particle_emitter_component() {
   proto->addField(
       "bounds"_rkey,
       field{
-          std::vector<float>{-1000.0f, -1000.0f, 1000.0f, 1000.0f},
+          std::vector<float>{0.0f, 0.0f, 0.0f, 0.0f},
           attr<DisplayName>("Bounds"),
-          attr<Description>("World-space play area a particle's position is checked against every "
-                            "tick; see Bounds Mode for what happens on exit. Particles born outside are "
-                            "lost at once. In a scene with a vertical physics plane y is minus the height."),
+          attr<Description>("World-space play area the particles are kept to: left, top, right, bottom. "
+                            "Without width or height, as at first, there is no limit. See Bounds Mode for "
+                            "what happens on exit; by \"Kill\", particles born outside are lost at once. In a scene with a vertical physics plane y is minus the height."),
           attr<Category>("Bounds"), attr<Order>(13)});
   proto->addField(
       "bounds_mode"_rkey,

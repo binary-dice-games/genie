@@ -164,9 +164,8 @@ only at the assertions.
 **Status: done.** `ParticlesSceneShowsTheCampfireFlames` also checks the rain
 along its line and the circle; the PNGs were looked at. Moving the platformer's
 confetti showed that it had never been visible: the goals stand at x 1970,
-outside the default `"bounds"` of 1000 units around the origin. Both prefabs
-have wide bounds now, and `docs/particles.md` names the trap; the default is
-unchanged.
+outside the default `"bounds"` of 1000 units around the origin. `"bounds"` is
+therefore off by default now (spec/19_particles/DESIGN.md).
 
 ## Completion Criteria
 

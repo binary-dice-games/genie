@@ -60,7 +60,7 @@ All kinds, `Point` by default. Added to them:
   `Forward`.
 - `"initial_direction_spread_degrees"` turns the direction as before. There is
   no "inward": a negative `"initial_speed"` gives it.
-- Particles born outside `"bounds"` are lost at once; the field says so.
+- Particles born outside `"bounds"`, where it is set, are lost at once; the field says so.
 
 | Effect | Settings |
 |---|---|

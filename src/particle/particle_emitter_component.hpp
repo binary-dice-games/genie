@@ -196,7 +196,8 @@ class particle_emitter_component : public shaped_component {
   std::span<const vec2> frame_curve() const;
   /// @brief Cached read of `"tint_curve"` via `as_array<color_curve_key>`.
   std::span<const color_curve_key> tint_curve() const;
-  /// @brief Cached read of `"bounds"` via `as_vector<rect>`.
+  /// @brief Cached read of `"bounds"` via `as_vector<rect>`. Without width
+  ///        or height there is no limit.
   rect bounds() const;
   /// @brief Cached `get_as<key_t>("bounds_mode"_key, "Kill"_key)`.
   bison::key_t bounds_mode() const {

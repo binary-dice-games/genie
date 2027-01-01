@@ -88,10 +88,9 @@ particle is gone.
 
 ## Limits
 
-- **Bounds** loses particles outside it: 1000 units around the scene's origin,
-  not the emitter, until you change it. Widen it in larger levels, or an effect
-  far from the origin shows nothing. In a vertical scene its y is minus the
-  height.
+- **Bounds** is off until you give it a size. Then it is a fixed area of the
+  world: *Bounds Mode* `Kill` removes particles that leave it, `Clamp` stops
+  them at its edge. In a vertical scene its y is minus the height.
 - All particles of an emitter are sorted at its object's place.
 - Particles neither cast nor receive shadows, and a turned particle does not
   turn its normal map.

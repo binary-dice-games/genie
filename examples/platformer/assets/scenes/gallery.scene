@@ -2631,7 +2631,6 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
-                "bounds": [-100000.0, -100000.0, 100000.0, 100000.0],
                 "burst_count": [60.0, 70.0],
                 "curve_time": "Life",
                 "destroy_when_done": true,
@@ -2661,7 +2660,7 @@
               "class": "PrefabInstanceComponent",
               "fields": {
                 "prefab": "prefabs/confetti.prefab",
-                "synced_revision": "9f7eda1567815502"
+                "synced_revision": "ec6f84c4acdb64c3"
               }
             }
           ],
@@ -2688,7 +2687,6 @@
             {
               "class": "ParticleEmitterComponent",
               "fields": {
-                "bounds": [-100000.0, -100000.0, 100000.0, 100000.0],
                 "burst_count": [6.0, 8.0],
                 "curve_time": "Life",
                 "destroy_when_done": true,
@@ -2717,7 +2715,7 @@
               "class": "PrefabInstanceComponent",
               "fields": {
                 "prefab": "prefabs/dust.prefab",
-                "synced_revision": "4b39f88b10f9e271"
+                "synced_revision": "99f8c2c9771ae1cf"
               }
             }
           ],

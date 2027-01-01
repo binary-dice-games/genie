@@ -110,10 +110,12 @@ default) reproduces milestone (a)'s exact fixed behavior:
   unchanged; spread is opt-in.
 - `"playing"` (`bool`) — whether spawning is active. `false` stops new
   spawns; already-live particles keep simulating until they expire.
-- `"bounds"` (`rect` via the new `rect_field_view`, default
-  `{{-1000,-1000},{1000,1000}}`) — world-space play area a particle's
-  position is checked against every tick; a generous default "play area",
-  not the engine's own unrelated `layer.hpp` world extent.
+- `"bounds"` (`rect` via `rect_field_view`, default all 0) — a world-space
+  play area the particles are kept to. Without width or height there is no
+  limit. It used to default to 1000 units around the origin, which silently
+  hid every effect further out; it does not follow the camera, since the
+  simulation must not depend on who looks. "Off" is an empty rectangle and
+  not a `"bounds_mode"`, because scenes omit `"Kill"`, the default mode.
 - `"bounds_mode"` (`key_t`, default `"Kill"_key`) — `"Kill"_key` removes a
   particle the tick it leaves `"bounds"`; `"Clamp"_key` keeps it at the
   boundary instead, zeroing the outward component of its velocity. `Wrap`/

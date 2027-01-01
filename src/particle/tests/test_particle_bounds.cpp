@@ -148,6 +148,28 @@ TEST_F(ParticleBoundsTest, BoundsClampKeepsParticleInsideRectAndZerosOutwardVelo
   EXPECT_FLOAT_EQ(live_particles(*particle_mgr, id)[0].world_position.x, 10.0f);
 }
 
+TEST_F(ParticleBoundsTest, WithoutBoundsThereIsNoLimit) {
+  const genie::rect unset =
+      dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key)->bounds();
+  const genie::rect no_height{{-10.0f, 0.0f}, {10.0f, 0.0f}};
+  for (const genie::rect& bounds : {unset, no_height})
+    for (const bison::key_t mode : {"Kill"_key, "Clamp"_key}) {
+      auto [sc, lyr] = make_scene();
+      auto obj = genie::object::create("Emitter");
+      set_position(*obj, 50000.0f, -50000.0f);
+      auto comp = add_emitter(*obj, /*speed=*/100.0f, bounds, mode);
+      lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+      const auto id = obj->get_as<bison::key_t>("id"_key);
+      particle_mgr->debug_step(*sc, 0.001f);
+      (*comp)["playing"_key] = false;
+      particle_mgr->debug_step(*sc, 1.0f);
+      const auto live = live_particles(*particle_mgr, id);
+      ASSERT_EQ(live.size(), 1u);
+      EXPECT_NEAR(live[0].world_position.x, 50100.0f, 1.0f);
+      EXPECT_NEAR(live[0].world_position.y, -50000.0f, 1.0f);
+    }
+}
+
 // ── collision ─────────────────────────────────────────────────────────────────
 
 TEST_F(ParticleBoundsTest, CollisionBounceReflectsVelocityOffStaticBody) {

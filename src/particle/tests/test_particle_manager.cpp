@@ -518,7 +518,7 @@ TEST_F(ParticleManagerTest, EmitterCachedAccessorsMatchTheirRegisteredDefaults) 
   EXPECT_EQ(comp->sprite_animation(), "");
   EXPECT_TRUE(comp->frame_curve().empty());
   EXPECT_TRUE(comp->tint_curve().empty());
-  EXPECT_FLOAT_EQ(comp->bounds().min.x, -1000.0f);
+  EXPECT_FLOAT_EQ(comp->bounds().min.x, 0.0f);
   EXPECT_EQ(comp->bounds_mode().id, "Kill"_key.id);
   EXPECT_FALSE(comp->collide_with_geometry());
   EXPECT_FLOAT_EQ(comp->collision_bounce(), 0.5f);

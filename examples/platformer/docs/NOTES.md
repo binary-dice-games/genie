@@ -193,8 +193,8 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 - **Did:** `saw.py` only hurts; a *Path Follower* in `saw.prefab` moves it, with *Playing* off, so the levels' saws stand
   still as before, and on in the gallery. `dust` and `confetti` are one-shot emitters with *Destroy When Done*, without
   `effect.py`, which the sprites `ring`, `sparkle` and `coin_pop` keep.
-- **Found:** nobody had seen the goal's confetti. An emitter loses particles outside its *Bounds*, 1000 units around the
-  scene's origin by default, and the goals stand at x 1970. Both prefabs have wide *Bounds* now.
+- **Found:** nobody had seen the goal's confetti. An emitter lost particles more than 1000 units from the
+  scene's origin, and the goals stand at x 1970. The engine has no such limit any more unless *Bounds* is set.
 - **By hand:** select the saw, turn *Playing* on and drag the end of its line.
 - **Check:** `tests/play.py` with every part; both effects and the saw's path looked at in the Scene view.
 

@@ -292,6 +292,7 @@ void particle_manager::move_particles(const object& obj, particle_emitter_compon
   const bool grows = !size_curve.empty();
   const bool over_life = emitter.curves_over_life();
   const rect bounds = emitter.bounds();
+  const bool limited = bounds.max.x > bounds.min.x && bounds.max.y > bounds.min.y;
   const bool kill = emitter.bounds_mode().id == "Kill"_key.id;
   // No bodies exist while previewing.
   const bool collide = emitter.collide_with_geometry() && physics_ && !previewing_;
@@ -375,10 +376,10 @@ void particle_manager::move_particles(const object& obj, particle_emitter_compon
       }
     }
 
-    if (kill) {
+    if (limited && kill) {
       if (!bounds.contains(p.position))
         continue;
-    } else { // "Clamp"_key
+    } else if (limited) { // "Clamp"_key
       if (p.position.x < bounds.min.x) {
         p.position.x = bounds.min.x;
         p.velocity.x = std::max(p.velocity.x, 0.0f);

@@ -15,7 +15,6 @@
       {
         "class": "ParticleEmitterComponent",
         "fields": {
-          "bounds": [-100000.0, -100000.0, 100000.0, 100000.0],
           "burst_count": [60.0, 70.0],
           "curve_time": "Life",
           "destroy_when_done": true,
