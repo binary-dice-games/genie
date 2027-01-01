@@ -1,0 +1,56 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 6.0,
+          "image": "textures/goblin.atlas#goblin"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "collision_layer": "Monster",
+          "radius": 5.0,
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "SightTargetComponent",
+        "fields": {
+          "hide_when_unseen": true,
+          "visible_threshold": 0.6
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Monster",
+      "sibling_order": 2,
+      "tags": "monster"
+    },
+    "node": "#d336bbe0"
+  }
+}

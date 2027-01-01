@@ -62,7 +62,7 @@ hero, the HUD panel and the name in all lists, and with the number beside it, ne
 
 The kit is drawn flat: a wall has its top and a low front in one tile. genie's world has real height, where the
 top and the four sides of a wall are separate faces. So **these faces are ours**, drawn in the kit's
-stones and colors:
+stones and colors. The sides have the property `occluder` in the tileset; a new one needs it too, or its walls let light through:
 
 | Tile, 16 x 16 | Name in the tileset | |
 |---|---|---|

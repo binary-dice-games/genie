@@ -1,11 +1,14 @@
 """Plays the game like several people: simulated gamepads and keys, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the heroes are.
 
-    python3 play.py <genie app> <project folder> <join> [renderer]
+    python3 play.py <genie app> <project folder> <join|dark> [renderer]
 
-join lets four devices join and walk. Exits with 0 when everything went as expected, 1 when
-not, and 77 when this computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
+join lets four devices join and walk; dark looks at a room before, while and after a hero is in
+it, lights a cold torch, climbs the platform and drops off. Exits with 0 when everything went as
+expected, 1 when not, and 77 when this computer cannot open the renderer. ctest runs it
+(tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
 """
+import base64
 import json
 import math
 import os
@@ -16,6 +19,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zlib
 
 SKIP = 77
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -31,6 +35,31 @@ def check(condition, text):
     print('ok: ' + text)
 
 
+def pixels(png):
+    """The rows of an 8-bit PNG without interlacing, and its bytes for each pixel."""
+    at, data = 8, b''
+    while at < len(png):
+        size, kind = int.from_bytes(png[at:at + 4], 'big'), png[at + 4:at + 8]
+        if kind == b'IHDR':
+            width, height = (int.from_bytes(png[at + i:at + i + 4], 'big') for i in (8, 12))
+            step = {2: 3, 6: 4}[png[at + 17]]
+        elif kind == b'IDAT':
+            data += png[at + 8:at + 8 + size]
+        at += size + 12
+    data, rows, above = zlib.decompress(data), [], bytes(width * step)
+    for y in range(height):
+        start = y * (width * step + 1)
+        how, row = data[start], bytearray(data[start + 1:start + 1 + width * step])
+        for i in range(len(row) if how else 0):
+            a, b = row[i - step] if i >= step else 0, above[i]
+            c = above[i - step] if i >= step else 0
+            nearest = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
+            row[i] = (row[i] + (0, a, b, (a + b) // 2, nearest)[how]) & 255
+        rows.append(row)
+        above = row
+    return rows, step
+
+
 def pad(number, control, **more):
     return dict(type='gamepad', gamepad=number, control=control, **more)
 
@@ -40,7 +69,7 @@ def key(name, **more):
 
 
 class Game:
-    def __init__(self, app, project, renderer):
+    def __init__(self, app, project, renderer, scene):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
@@ -49,9 +78,10 @@ class Game:
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         self.process = subprocess.Popen([app, '--project=' + project, '--mode=game', '--rebake=false',
+                                         '--scene=scenes/%s.scene' % scene, '--width=640', '--height=360',
                                          '--renderer=' + renderer, '--mcp_port=%d' % self.port],
                                         cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
-        self.until(lambda: self.find('Choose'), 'the hero selection', 60)
+        self.until(lambda: self.find('Choose') or self.find('Start'), 'the scene', 60)
         time.sleep(0.5)
 
     def close(self):
@@ -108,6 +138,54 @@ class Game:
             time.sleep(0.05)
         raise Failure('waited in vain for ' + what)
 
+    def walk(self, player, *stops):
+        """Walks the hero of a gamepad from cell to cell, slower where it is nearly there."""
+        for x, y in stops:
+            last, moved = None, time.time()
+            while True:
+                here = self.place(player)
+                dx, dy = x - here[0], y - here[1]
+                if math.hypot(dx, dy) < 0.4:
+                    break
+                if last is None or math.hypot(here[0] - last[0], here[1] - last[1]) > 0.05:
+                    last, moved = here, time.time()
+                if time.time() > moved + 5:
+                    raise Failure('no way to cell %s, %s: stuck at %.1f, %.1f' % (x, y, here[0], here[1]))
+                push = min(1, 0.35 + math.hypot(dx, dy) / 3) / math.hypot(dx, dy)
+                self.send(pad(player, 'left_stick_x', value=dx * push, hold=True),
+                          pad(player, 'left_stick_y', value=dy * push, hold=True), keep=True)
+            self.send({'type': 'release_all'})
+
+    def look(self, name, x0, y0, x1, y1):
+        """(brightness, colorfulness) of an area in cells on the screen, each 0 to 255."""
+        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                           'params': {'name': 'get_screenshot', 'arguments': {'target': 'game'}}}).encode()
+        request = urllib.request.Request('http://127.0.0.1:%d/mcp' % self.port, body,
+                                         {'Content-Type': 'application/json'})
+        with WEB.open(request, timeout=30) as answer:
+            content = json.load(answer)['result']['content']
+        png = base64.b64decode(next(part['data'] for part in content if part['type'] == 'image'))
+        if os.environ.get('ARCADE_SCREENSHOTS'):
+            with open(os.path.join(os.environ['ARCADE_SCREENSHOTS'], name + '.png'), 'wb') as f:
+                f.write(png)
+        rows, step = pixels(png)
+        camera = self.field('Camera', 'PoseComponent', 'position')
+        scale = len(rows) / 240                 # pixels for a unit; the perspective moves a cell or so
+        left, right = (int((x * 16 - camera[0]) * scale + len(rows[0]) / step / 2) for x in (x0, x1))
+        top, bottom = (int((y * 16 - camera[1]) * scale + len(rows) / 2) for y in (y0, y1))
+        seen = [row[x * step:x * step + 3] for row in rows[max(0, top):bottom] for x in range(max(0, left), right)]
+        return sum(sum(p) / 3 for p in seen) / len(seen), sum(max(p) - min(p) for p in seen) / len(seen)
+
+    def glow(self, number):
+        """How bright a torch burns."""
+        for child in self.call('get_object', object=self.find('Torch%d' % number))['children']:
+            components = self.call('get_object', object=child['id'])['components']
+            if 'LightComponent' in components:
+                return components['LightComponent']['intensity']
+
+    def field(self, name, component, field):
+        return self.call('get_object', object=self.find(name))['components'][component][field]
+
     def send(self, *events, keep=False):
         self.call('send_input', target='game', events=list(events), keep_held=keep)
 
@@ -146,11 +224,47 @@ def join(game):
     check(max(speeds.values()) - min(speeds.values()) < 0.01 * max(speeds.values()), 'equally fast all eight ways')
 
 
+def dark(game):
+    def joined():
+        game.send(pad(1, 'button_south'))
+        return game.find('Hero1')
+    game.until(joined, 'the hero')
+    camera = game.field('Camera', 'PoseComponent', 'position')[0]
+    cold = [n for n in range(1, 10) if game.glow(n) == 0]
+    check(len(cold) == 1, 'one torch is cold')
+    ROOM = 30, 2, 34, 4.5                       # where the rats are
+    game.walk(1, (19, 7), (19, 3), (24, 3))
+    time.sleep(1)
+    bright, _ = game.look('1_never_seen', *ROOM)
+    check(bright < 3, 'a room nobody has seen is black (%.1f)' % bright)
+    game.walk(1, (24, 7), (30, 7))
+    time.sleep(1)
+    bright, colorful = game.look('2_in_sight', *ROOM)
+    check(bright > 15 and colorful > 8, 'from inside it is lit, in color (%.1f, %.1f)' % (bright, colorful))
+    game.walk(1, (24, 7), (24, 3))
+    time.sleep(1)
+    bright, colorful = game.look('3_remembered', *ROOM)
+    check(bright > 3 and colorful < 4, 'left again, it stays as a gray memory (%.1f, %.1f)' % (bright, colorful))
+
+    game.walk(1, (24, 7), (30, 7), (30, 12.5), (33.9, 12.5), (33.9, 15.6), (30.5, 15.6))
+    check(game.glow(cold[0]) > 1, 'it burns once a hero comes')
+    check(game.field('Camera', 'PoseComponent', 'position')[0] > camera + 32, 'the camera followed')
+
+    game.walk(1, (33.9, 15.6), (33.9, 12.5), (30, 12.5), (30, 7), (5, 7), (5, 15), (10, 17), (18, 17))
+    check(game.field('Hero1', 'PoseComponent', 'position')[2] == 16, 'the ramp leads up to the platform')
+    game.walk(1, (18, 20.5))
+    time.sleep(0.5)
+    check(game.field('Hero1', 'PoseComponent', 'position')[2] == 0, 'who walks over the edge lands below')
+
+
+SCENES = {'join': 'heroes', 'dark': 'dark_room'}
+
+
 def main():
     app, project, what = sys.argv[1:4]
-    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl')
+    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
-        {'join': join}[what](game)
+        {'join': join, 'dark': dark}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

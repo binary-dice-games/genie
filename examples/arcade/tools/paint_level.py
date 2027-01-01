@@ -1,0 +1,171 @@
+"""Paints a level from its plan into a new scene, through the running editor.
+
+    genie --project=examples/arcade --mcp_port=8765        in one window
+    python3 paint_level.py dark_room                       in another
+
+The plan is art/levels/<name>.txt: one character a cell, seen from above, north up. The scene
+assets/scenes/<name>.scene is made anew each time: what was changed in it by hand is LOST. So
+paint once, then go on in the editor.
+
+    #  wall                     P  platform, one floor up     @  where the heroes start
+    H  wall, two floors high    > <  ramp up to the east or west, two cells for a floor
+    o  column                   T  burning torch, on the wall north of it     t  cold torch
+    .  floor                    r g k s  rat, goblin, orc, shaman
+"""
+import json
+import os
+import sys
+import urllib.request
+
+CELL = 16
+HERE = os.path.dirname(os.path.abspath(__file__))
+URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
+WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
+
+
+def call(tool, **arguments):
+    """One tool of the editor (docs/mcp.md)."""
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                       'params': {'name': tool, 'arguments': arguments}}).encode()
+    request = urllib.request.Request(URL, body, {'Content-Type': 'application/json'})
+    with WEB.open(request, timeout=60) as answer:
+        result = json.load(answer)['result']
+    text = next(part['text'] for part in result['content'] if part['type'] == 'text')
+    if result.get('isError'):
+        sys.exit(tool + ': ' + text)
+    return json.loads(text)
+
+
+class Plan:
+    def __init__(self, name):
+        with open(os.path.join(HERE, '..', 'art', 'levels', name + '.txt')) as f:
+            self.rows = f.read().split()
+        self.width, self.height = len(self.rows[0]), len(self.rows)
+        uneven = [i + 1 for i, row in enumerate(self.rows) if len(row) != self.width]
+        if uneven:
+            sys.exit('rows of another length: %s' % uneven)
+
+    def cells(self, kinds):
+        return [[x, y] for y, row in enumerate(self.rows) for x, kind in enumerate(row) if kind in kinds]
+
+    def at(self, x, y):
+        return self.rows[y][x]
+
+
+# ── The map ──────────────────────────────────────────────────────────────────
+
+def some(cells, every, of=(7, 13)):
+    """A few of the cells, always the same ones and not in lines."""
+    return [c for c in cells if (c[0] * of[0] + c[1] * of[1]) % every == 0]
+
+
+def paint_map(plan, tilemap):
+    def faces(where, tile, cells, **more):
+        if cells:
+            call('paint_block_faces', object=tilemap, faces=[where], tile=tile, cells=cells, **more)
+
+    def blocks(shape, cells, **more):
+        if cells:
+            call('paint_blocks', object=tilemap, shape=shape, color=0, cells=cells, collision='solid', **more)
+
+    floor = plan.cells('.oPTt@<>' + ''.join(MONSTERS))
+    for tile, cells in (('kit@2,2', floor), ('kit@3,2', some(floor, 7)), ('kit@2,3', some(floor, 11, (5, 3))),
+                        ('kit@3,3', some(floor, 23, (3, 7)))):
+        call('paint_tiles', object=tilemap, tile=tile, cells=cells)
+
+    low, high, columns, platform = (plan.cells(kind) for kind in '#HoP')
+    blocks('cube', low)
+    blocks('cube', high, height=2)
+    blocks('cube', platform)
+    blocks('cylinder', columns)
+    for cells, levels in ((low, 1), (high, 2)):
+        faces('sides', 'own@2,0', cells, level=0, height=levels)
+        faces('sides', 'own@3,0', some(cells, 9), level=0, height=levels)
+        faces('sides', 'own@4,0', some(cells, 13, (5, 3)), level=0, height=levels)
+        faces('top', 'own@0,0', cells, level=0, height=levels)
+        faces('top', 'own@1,0', some(cells, 7, (5, 3)), level=0, height=levels)
+    faces('sides', 'own@6,0', columns)
+    faces('top', 'own@5,0', columns)
+    faces('sides', 'own@2,1', platform)
+    faces('sides', 'own@3,1', some(platform, 3))
+    faces('top', 'own@0,1', platform)
+    faces('top', 'own@1,1', some(platform, 5))
+
+    # A ramp is two wedges: the low one where its walkers come from, the high one before the edge.
+    for kind, ahead, turns in (('>', 1, 1), ('<', -1, 3)):
+        ramp = plan.cells(kind)
+        blocks('wedge_low', [[x, y] for x, y in ramp if plan.at(x + ahead, y) == kind], turns=turns)
+        blocks('wedge_high', [[x, y] for x, y in ramp if plan.at(x + ahead, y) != kind], turns=turns)
+        faces('sides', 'own@2,1', ramp)
+        faces('top', 'own@4,1', ramp)
+
+
+# ── What stands in it ────────────────────────────────────────────────────────
+
+def make(name, x, y, *components, info=None):
+    more = {'info': {'description': info}} if info else {}
+    made = call('create_object', name=name, layer='World', transform={'position': [x, y]},
+                components=[{'class': kind, 'fields': fields} for kind, fields in components], **more)
+    return made.get('id') or made['object']['id']
+
+
+def script(path, name, **params):
+    return 'ScriptComponent', {'slots': [{'script': 'scripts/arcade/' + path, 'class_name': name,
+                                          'enabled': True, 'params': params}]}
+
+
+def place(prefab, name, x, y):
+    return call('instantiate_prefab', prefab='prefabs/%s.prefab' % prefab, name=name, layer='World', position=[x, y])
+
+
+def furnish(plan):
+    for i, (x, y) in enumerate(plan.cells('Tt'), 1):
+        torch = place('torch', 'Torch%d' % i, (x + 0.5) * CELL, y * CELL + 1)
+        if plan.at(x, y) == 't':
+            call('set_fields', object=torch.get('id') or torch['object']['id'], component='ScriptComponent',
+                 fields={'slots.0.params.lit': False})
+    for kind, name in MONSTERS.items():
+        for i, (x, y) in enumerate(plan.cells(kind), 1):
+            monster = place('monster', '%s%d' % (name.capitalize(), i), (x + 0.5) * CELL, (y + 0.75) * CELL)
+            call('set_fields', object=monster.get('id') or monster['object']['id'], component='AnimatedSpriteComponent',
+                 fields={'image': 'textures/%s.atlas#%s' % (name, name)})
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    name = sys.argv[1]
+    plan = Plan(name)
+    if name in call('get_editor_state')['scenes']:
+        call('unload_scene', scene=name, discard_changes=True)
+    call('create_scene', name=name, layers=['World'],
+         info={'description': 'The level of art/levels/%s.txt.' % name,
+               'notes': 'First painted by tools/paint_level.py; painting again replaces it.', 'tags': ['level']})
+    call('set_scene', fields={'cell_size': CELL, 'gravity': 400})
+    call('set_layer', layer='World', fields={'sort_mode': 'YSort'})
+
+    tilemap = make('Map', 0, 0,
+                   ('TilemapComponent', {'tileset': 'tilesets/dungeon.tileset', 'ambient_occlusion': True,
+                                         'occlusion': True}),
+                   ('VisionMapComponent', {}),
+                   info='Floors, walls, columns, platforms and ramps, all of it blocks with painted faces.')
+    paint_map(plan, tilemap)
+
+    x, y = plan.cells('@')[0]
+    start = (x + 0.5) * CELL, (y + 0.5) * CELL
+    make('Camera', *start,
+         ('CameraComponent', {'orthographic_size': 120, 'perspective': 0.15, 'background_color': [0, 0, 0, 1],
+                              'level_cull': 'All', 'hdr': True, 'tonemapper': 'ACES',
+                              'post_effects': [{'effect': 'postfx/fog_of_war.postfx', 'enabled': True, 'weight': 1.0}]}),
+         script('party_camera.py', 'PartyCamera', level=[plan.width, plan.height]),
+         info='Follows the heroes. Its effect hides what they have not seen.')
+    make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
+         info='Nearly nothing: the light comes from torches and heroes.')
+    make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')
+    furnish(plan)
+    print(call('save_scene', path='scenes/%s.scene' % name)['path'])
+
+
+if __name__ == '__main__':
+    main()

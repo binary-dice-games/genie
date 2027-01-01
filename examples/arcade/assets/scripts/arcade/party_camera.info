@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The camera: follows the middle of all heroes, inside the level.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

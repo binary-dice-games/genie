@@ -119,6 +119,38 @@ tiles; pictures are from `sdl3_gl` with software rendering.
   - Two images of one atlas cannot share a name, and a sheet counts: `logo.png` with a piece `logo` is refused.
 - **Try:** *Intensity* of the light *Ambient* from 1 to 0.1. Another *Hue* on a goblin.
 
+## Step 3: the dark room
+
+- **Goal:** light, sight, memory, torches and a platform in one level, walked by the four heroes of step 1.
+- **Did:**
+  - *Plan:* `art/levels/dark_room.txt`, one character a cell. `python tools/paint_level.py dark_room` paints it into a new scene
+    through the running editor: blocks, their faces, torches, monsters, camera, start.
+  - *By hand it is:* Create > Tilemap, *Tileset* `dungeon`, Add Component > *Vision Map*. In the Tiles panel cubes and cylinders with
+    color 0, two levels high (`H`) around the platform; then a tile on each face. Camera: *Perspective* 0.15, *HDR*, *Tonemapper*
+    `ACES`, *Post Effects* `fog_of_war`.
+  - *Prefab* `hero`: Add Component > *Floor Agent* and *Vision* (*Requires Light*); a child `Lamp` with the Light. Tag `hero`.
+  - *Prefab* `torch`: children `Holder`, `Flame` (*Emissive* 1) and `Glow` with the Light; a Trigger and `torch.py`: it flickers, and with *Lit*
+    off it stays cold until a hero touches it.
+  - *Prefab* `monster`: a stand-in for step 4, with a *Sight Target*.
+  - *Tileset:* `"occluder": "Full"` for the tiles of walls, columns and platforms.
+  - *Scripts* `torch.py`, `party_camera.py`. `choose.py` lets heroes appear around its own object.
+- **Why:** if this is not fun to walk through, or too slow, nothing built on it helps.
+- **Check:** The next room before a hero has seen it, from inside, and after he left. Its monsters are only in the second picture.
+  ![](images/05_three_states.png) On the platform: ![](images/06_on_the_platform.png) Four lights: ![](images/07_four_heroes.png)
+  `tests/play.py ... dark` walks this way and measures the three states.
+- **Learned:**
+  - **Blocks with color 0 let light and sight through** until a tile on one of their sides has the property `occluder`. Colored blocks
+    stop both by themselves. It was hard to see, as the next room was dark anyway. The test found it: the room nobody had seen was not
+    black.
+  - **A light belongs where it glows, not at the feet.** *Floor Pivot* points from there *down* to the floor. Our first light sat at the
+    feet with 24 below: the hero was lit from one and a half cells before him, and torches on the wall shone from inside the platform. Now it is a
+    child, 22 above the feet.
+  - Monsters below a hero see his light from behind and show their dark side. *Receive Shadows* stays on; the engine lights them
+    dimly (gap 14).
+  - Scenes painted from a plan are quick to change, but painting again replaces what was done by hand.
+- **Try:** *Requires Light* off on the hero. *Memory Light* of the fog at 0. A wall `H` of the platform room as `#`: from above he looks
+  over it.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -137,9 +169,10 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | later |
 | 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | later |
 | 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | closed in the engine |
-| 13 | Text that starts at its object | Ignores the *Pivot* of a Text: always centered | Labels of the page `art` were half a width too far left; then read in `src/render/text_quads.cpp` | open |
-| 14 | A figure on a platform lit as the floor under it | A light on the ground lights the platform's top, not who stands there | The archer in `images/04_art_in_the_dark.png` | open |
+| 13 | Text that starts at its object | Ignores the *Pivot* of a Text: always centered | Labels of the page `art` were half a width too far left; then read in `src/render/text_quads.cpp` | closed in the engine |
+| 14 | A figure with a torch behind it that can still be told | A light behind a standing sprite gave it nothing | The archer in `images/04_art_in_the_dark.png` was black. We first blamed the platform; you saw that we look at his unlit side | closed in the engine: dimly lit, 15 % |
 | 15 | Soft shadows around round columns | *Ambient Occlusion* drew a square one, and none where the column stands | Seen by the user in `images/03_art.png`; then a map with one of every shape | closed in the engine |
+| 16 | Light from inside a large block | The docs say that a light inside an occluder ignores it. On a tilemap it stops at the next multiple of 16 cells: outlines are made in pieces of 16 x 16 | A torch that by mistake stood inside the platform: straight edges at row 16 and column 16; then read in `src/scene/tilemap_occluder.cpp` | open; the game does not need it |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

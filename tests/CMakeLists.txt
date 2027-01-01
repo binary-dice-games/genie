@@ -442,7 +442,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   endforeach()
 endif()
 
-# The arcade example: four devices join, and each moves its own hero.
+# The arcade example: four devices join, and each moves its own hero; one explores the dark room.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   add_custom_target(genie_arcade_assets ALL
       COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/arcade/resources
@@ -450,7 +450,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
       VERBATIM)
   add_dependencies(genie_arcade_assets genie_asset_processor)
-  foreach(game join)
+  foreach(game join dark)
     add_test(NAME example_arcade_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/arcade ${game})

@@ -31,13 +31,14 @@ What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). The
 | Light, sight and fog | Setting |
 |---|---|
 | Ambient | intensity 0.06, blue |
-| Hero's light | `Point`, range 140, inner 36, *Floor Pivot* 24 down, *Occlusion*, *Cast Shadows* |
-| Torch | `Point`, range 90 to 110, *Occlusion*, no cast shadows; its sprite *Emissive* |
+| Hero's light | A child 22 above the feet: `Point`, range 140, inner 36, *Floor Pivot* 24 down, *Occlusion*, *Cast Shadows* |
+| Torch | A child 20 above its foot: `Point`, range 100, *Floor Pivot* 24 down, *Occlusion*, no cast shadows; the flame's sprite *Emissive* |
+| Walls, columns, platforms | Their side tiles have the property `occluder` `Full`: blocks with color 0 stop light and sight only with it |
 | Hero's viewer | range 260, softness 3, **Requires Light**: what is dark is not seen |
 | Map | Vision Map on the tilemap |
 | Fog | `fog_of_war` from `projects/demo/assets/postfx`, *Memory Light* 0.35: remembered places in gray, also where no light is left |
 | Monsters | *Hide When Unseen*, *Visible Threshold* 0.6: none that stands mostly in the gray |
-| Characters | *Receive Shadows* **off**: otherwise all who stand below a hero's light are black (measured) |
+| Characters | *Cast Shadows* and *Receive Shadows* on. Who stands below a light shows his dark side, lit with 15 % (`render.backlight_strength`, gap 14) |
 
 **Limits of one picture:** 16 lights and 4 that cast shadows; 4 viewers. So 4 heroes, at most 8 torches in any view of 27 x 15 cells,
 and 4 glowing shots or monsters; a validator script checks the torches of each level.
@@ -65,14 +66,15 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 | `menu.scene` | Title, scores, settings, credits | World (a piece of dungeon), UI |
 | `heroes.scene` | Joining and choosing | World, UI |
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
+| `art.scene`, `dark_room.scene` | For us: all art on one page; light and sight to walk through | World |
 
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
 - **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
-  So a room with a platform has walls one level taller than the platform, or its hero looks into the next room.
+  So a room with a platform has walls one level taller than the platform (`H` in a plan), or its hero looks into the next room.
   The validator checks it.
 - **UI:** screen space, *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
-- Levels are painted over MCP by `tools/paint_level.py` from a plan in text (one character a cell, one plan
-  for each floor); afterwards they are edited by hand like any map.
+- Levels are painted over MCP by `tools/paint_level.py` from a plan in text (`art/levels/`, one character a
+  cell, with characters for platforms and ramps); afterwards they are edited by hand like any map.
 
 ## 5. Objects and prefabs
 
@@ -135,7 +137,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5, 12 and 15 are closed** in the engine, 6 to 11 wait, 13 and 14 are new and need your decision.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 and 12 to 15 are closed** in the engine, 6 to 11 and 16 wait.
 
 **Closed**
 
@@ -147,6 +149,8 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 4 | Monsters that are never seen in gray places | Shown whole as soon as one corner of the feet was seen | *Visible Threshold* on the Sight Target |
 | 5 | Pictures out of a whole sheet | `"slices"` cut an even grid from the corner, and nothing else | `offset`, `spacing` and named `pieces` ([game UI](../../../docs/game_ui.md)) |
 | 12 | A clean log when a fresh copy is opened | The first opening baked before it had run the imports: an error for every imported atlas, `missing source file knight` | Assets whose import still has to run are counted as waiting, and the log says so ([imports](../../../spec/65_import_pipeline/DESIGN.md)) |
+| 13 | Text that starts at its object, for the HUD | *Pivot* of a Text was stored, but the text was always drawn centered | The pivot is where the text is drawn |
+| 14 | A figure with its back to a torch that can still be told | A light behind a standing sprite gave it nothing: a black shape | It gives 15 %: one sees the unlit side, dimly (`render.backlight_strength`, [shadows](../../../docs/shadows.md#lights-behind-a-sprite)). Walls still get nothing from behind |
 | 15 | Soft shadows at the foot of round columns | *Ambient Occlusion* took every painted block for a full cube: a dark square around a column, and bright floor right at its foot | It follows the outline of every [block shape](../../../docs/tilemaps.md#ambient-occlusion) |
 
 **Open, for later**
@@ -159,8 +163,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 9 | Relief on walls from flat art | The kit has no normal maps, and no tool makes any | An option of importers and atlases that makes them from brightness | nothing; better light |
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
-| 13 | Text that starts at its object | *Pivot* of a Text is stored but not used when the text is drawn: its box is always centered on the object (`append_text_quads` in `src/render/text_quads.cpp`) | Draw the text from the box's own corner | the HUD, wherever a text's pivot is not the middle |
-| 14 | Who stands on a platform is lit as its floor is | A torch on the ground lights the top of a platform, but a figure on that top stays black ([picture](images/04_art_in_the_dark.png)) | Light both, or neither | nothing: heroes carry a light, and torches by a platform can hang a level higher |
+| 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -188,7 +191,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 0. ~~Close gaps 1 to 5 in the engine.~~ Done.
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
-3. **The dark room:** light, sight, memory, torches, a platform. *You try it on your machine.*
+3. ~~**The dark room:** light, sight, memory, torches, a platform.~~ Done: the scene `dark_room`. *You try it on your machine.*
 4. **Fight:** throwing in eight directions, one monster, one building, health.
 5. **The party:** camera, joining, keys, doors, stairs, falling and coming back.
 6. **All monsters, strains, buildings;** 80 at once, measured.

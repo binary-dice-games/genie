@@ -1,4 +1,4 @@
-"""Who plays: a device joins with its own Throw button and gets a hero."""
+"""Who plays: a device joins with its own Throw button and gets a hero, near this object."""
 import genie
 from genie import Behaviour, Param
 
@@ -20,7 +20,8 @@ class Choose(Behaviour):
 
     def on_joined(self, event):
         player = event['params']['player']
-        at = genie.vec2((player - 2.5) * self.places, 0)
+        here = self.object.pose.position
+        at = genie.vec2(here.x + (player - 2.5) * self.places, here.y)
         hero = genie.scene.instantiate('prefabs/hero.prefab', at=at, name='Hero' + str(player))
         genie.send(hero, 'become', player, KINDS[player - 1])
         self.heroes[player] = hero
