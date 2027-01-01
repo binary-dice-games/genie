@@ -280,6 +280,31 @@ layer's view (`layer_view()`). The lighting pass uses the camera's strength for
 the whole frame, so layers with perspective off (HUD) should be screen-space
 or unlit/emissive content.
 
+### 3.10 Upright sprites that run away from the viewer: `"ground_depth"`
+
+A billboard has one ground row, so a door in a wall from north to south stood
+straight while its wall slanted. `SpriteComponent."ground_depth"` (world units,
+default 0; `Upright` only) is the length of such an object on the ground, with the
+floor point in its middle, where the occluder's footprint and the sort point are
+too.
+
+Art of a top view shows such a body from above at an angle: from the picture's
+bottom up its near end, as high as the body, then its top, as long as the depth.
+`receding_card` (`src/scene/receding_card.hpp`) reads the picture that way. Its
+height is what the picture has above the near foot, less the depth. The sprite is
+drawn as two quads, whose corners are projected like a wall's (a ground point and a
+height, `to_clip_raised()`), so its edges run along the wall it stands in, `lean`
+included. Without perspective both quads together are the billboard: the scene
+view, and games without perspective, show no difference.
+
+- **Art:** the picture needs the height of the wall, so its top lies `depth / 2 +
+  wall height` above the pivot. A wall's near end usually hides the door's.
+- **Shadows:** it casts that of a solid board along its depth, hides floor shadows,
+  and receives none, as side walls. Picking inverts the same mapping.
+- **Every view direction** shows the picture running away from it: give such an
+  object directional art in a view that turns. Side and isometric views ignore the
+  depth.
+
 ## 4. Public API
 
 - `view_2d::perspective`, `scale_at()`, `to_screen_upright()`,
@@ -288,7 +313,8 @@ or unlit/emissive content.
 - `view_2d::to_world_upright()`; `ui_manager::screen_to_world()` /
   `world_to_screen()` and the scripts' `genie.camera` (3.8).
 - Authors set `"perspective"` on the camera and mark objects `Flat` or
-  `Upright`. Nothing else.
+  `Upright`, and give upright sprites that run away from the viewer a
+  `"ground_depth"` (3.10). Nothing else.
 
 ## 5. Testing
 
@@ -308,6 +334,10 @@ share their row's bottom line; adjacent tiles share vertices).
 - **Per-tile upright billboards** over warping upright tiles like Diablo 2:
   warping makes a wall image shear; billboards keep art undistorted and
   connect by the row rule.
+- **A depth for single sprites** (3.10) over a door made of wall blocks in a map of
+  its own: it keeps the art, its animation and the free position. Two quads over one
+  trapezoid from foot to far top: with `lean` the near end stands outward, and one
+  trapezoid would cut the corner.
 - **Strips** over a `w` vertex attribute (3.5): no shader changes; the error is
   bounded by the strip count.
 

@@ -196,6 +196,13 @@ class sprite_component : public component {
                *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Upright"})
                .id == bison::key_t{"Flat"}.id;
   }
+  /// @brief `"ground_depth"`: how far the picture of an upright sprite runs
+  ///        away from the viewer, in world units before the object's scale
+  ///        (spec/49_fake_perspective/DESIGN.md section 3.10); 0 for `"Flat"`.
+  float ground_depth() const {
+    const float depth = cached_field_or<float>(*this, ground_depth_field_, bison::key_t{"ground_depth"}, 0.0f);
+    return depth > 0.0f && !flat_on_ground() ? depth : 0.0f;
+  }
   /// @brief The shadow card height `H` in world units, before the object's
   ///        scale (DESIGN 3.1): `"shadow_height"` when > 0, else the mesh
   ///        height above the pivot (`height() * pivot().y`); 0 for `"Flat"`.
@@ -350,6 +357,7 @@ class sprite_component : public component {
   mutable bison::field_cache receive_shadows_field_;
   mutable bison::field_cache ground_orientation_field_;
   mutable bison::field_cache shadow_height_field_;
+  mutable bison::field_cache ground_depth_field_;
   mutable bison::field_cache grid_cols_field_;
   mutable bison::field_cache grid_rows_field_;
   mutable bison::field_cache size_mode_field_;

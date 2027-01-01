@@ -49,6 +49,7 @@ item_surface read_surface(object& obj, asset_manager& assets, const view_2d& vie
   out.emissive = std::clamp(sprite.emissive(), 0.0f, 1.0f);
   out.cells = sprite.cell_count();
   out.flat = sprite.flat_on_ground();
+  out.depth = sprite.ground_depth();
   out.casts = sprite.casts_shadows();
   out.receives = sprite.receives_shadows();
   out.has_video = obj.component_as<video_component>() != nullptr;
@@ -92,7 +93,7 @@ std::string difference(const item_surface& kept, const item_surface& now) {
     return "\"color\"";
   if (kept.emissive != now.emissive)
     return "\"emissive\"";
-  if (kept.flat != now.flat || kept.casts != now.casts || kept.receives != now.receives)
+  if (kept.flat != now.flat || kept.depth != now.depth || kept.casts != now.casts || kept.receives != now.receives)
     return "how it stands or takes part in shadows";
   if (kept.custom_shader != now.custom_shader)
     return "\"shader_name\"";

@@ -18,6 +18,7 @@
 #include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/receding_card.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/shown_image.hpp"
 #include "src/scene/sort_order.hpp"
@@ -424,6 +425,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       if (lview.needs_upright() && !mesh->flat_on_ground())
         local_point = inv_turned.apply(north.to_world_upright(turned.apply(floor), screen_point));
       const shown_sprite_image shown = shown_image(*obj, *mesh, gs.asset_manager.get(), &lview);
+      if (lview.needs_upright())
+        if (const auto card = receding_card_of(*mesh, shown, turned, floor, lview))
+          local_point = inv_turned.apply(card->from_screen(north, screen_point));
       if (!shown.place(mesh->local_cell_rect(cell.cell_index)).contains(local_point))
         continue;
 

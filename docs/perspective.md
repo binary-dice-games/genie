@@ -19,6 +19,13 @@ particles share it):
 | `Flat` | Part of the ground: rug, puddle, floor tiles (the tilemap default). | Foreshortened and shrunk with distance. |
 | `Upright` | Stands on the ground: tree, character, wall tiles (the sprite default). | A billboard standing at its origin (the feet), scaled by the ground scale there. |
 
+**Ground Depth** is for upright sprites that run away from the viewer, such as a door in
+a wall from north to south. Set it to the object's length on the ground (32 for a door
+two cells of 16 long), and the picture slants like the wall. The Floor Pivot is the
+middle of that length. Draw the picture as seen without perspective: its near end at the
+bottom, then its top. It looks as if set in the wall when it is as high as the wall: the
+picture then begins half the depth plus the wall's height above the pivot.
+
 Only the **Game view** (and play mode) is tilted. The editor's Scene view stays
 orthographic so picking, gizmos and grids keep working. Screen-space layers
 (the HUD) are never tilted.

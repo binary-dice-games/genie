@@ -577,6 +577,18 @@ void register_sprite_component() {
           attr<Order>(24)});
   (void)"Flat"_rkey;
   proto->addField(
+      "ground_depth"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Ground Depth"),
+          attr<Description>("For an upright object that runs away from the viewer, such as a door in a side wall: "
+                            "its length on the ground, in world units, with the Floor Pivot in its middle. "
+                            "Perspective then slants it like the wall. 0: a card that faces the viewer."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
+          attr<Category>("Ground"),
+          attr<Order>(24)});
+  proto->addField(
       "shadow_height"_rkey,
       field{
           float{0.0f},

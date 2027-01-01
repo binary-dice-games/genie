@@ -52,6 +52,7 @@ struct item_surface {
   /// The only cell's piece as shown; of several cells ask `cell_piece()`.
   mesh_piece piece;
   bool flat = false;
+  float depth = 0.0f; ///< `sprite_component::ground_depth()`.
   bool casts = false;
   bool receives = true;
   bool custom_shader = false; ///< Names a shader: ask `resolved_shader()`.

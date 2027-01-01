@@ -3,6 +3,7 @@ genie_add_test(genie_scene_tests
   test_animated_sprite_component.cpp
   test_scene_serialization.cpp
   test_quad_tree.cpp
+  test_receding_card.cpp
   test_component_index.cpp
   test_prefab_codec.cpp
   test_default_values.cpp

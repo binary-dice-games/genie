@@ -14,6 +14,7 @@
 #include "src/render/quad_emitters.hpp"
 #include "src/render/viewport_pipelines.hpp"
 #include "src/scene/cull_volumes.hpp"
+#include "src/scene/receding_card.hpp"
 #include "src/scene/shown_image.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/sprite_component.hpp"
@@ -138,6 +139,9 @@ class scene_walk {
   sprite_program custom_program(
       shader_asset& shader, const sprite_component& sprite, const resolved_surface_image& image);
   bool awaits_shader(const item_surface& surface);
+  void add_receding(const object& obj, const receding_card& card, const quad_material& material, const view_2d& draw,
+      const vec2 (&p)[4], const vec2 (&uv)[4], const geometry_vertex& tmpl, bool mark_upright,
+      std::optional<float> judged_x);
   void receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
       const rect& uv, ImTextureID albedo);
   float object_alpha(const object& obj);
@@ -473,6 +477,20 @@ void scene_walk::add_sprite_caster(const mesh_cell_ref& c) {
       ? shadow_plane_transform(lv_, obj, lv_.lift + item.at.height)
       : lv_.view_transform(item.at.draw, true, floor);
   shadow_caster caster;
+  const auto card = surface.depth > 0.0f
+      ? receding_card_of(*surface.sprite, surface.shown, world, floor, lv_)
+      : std::nullopt;
+  if (card) {
+    // A board along its depth, whatever holes the picture has.
+    const float x = world.apply(floor).x, depth = 2.0f * (card->near_y - world.apply(floor).y);
+    if (c.cell_index == 0 &&
+        make_wall_shadow_caster({x, card->near_y}, {x, card->near_y - depth}, 0.0f, card->height, &obj, 0, 0.5f, 0.5f,
+            0.5f, 0.5f, white_, caster)) {
+      caster.alpha = alpha;
+      shadows_->casters.push_back(caster);
+    }
+    return;
+  }
   if (make_shadow_caster(
           *surface.sprite, c.cell_index, world, &obj, uv.min, uv.max, image->albedo, caster, floor, surface.shown)) {
     caster.alpha = alpha;
@@ -828,6 +846,62 @@ void scene_walk::receive_shadow(const sprite_item& item, int cell_index, const t
     receive(shadow_plane_transform(lv, obj, lv.lift));
 }
 
+/// A piece of a sprite with a ground depth, corners @p p and uvs @p uv in the
+/// order of `append_perspective_quad()`: one quad for its near end, one for
+/// its top. Like a side wall it hides floor shadows and receives none.
+void scene_walk::add_receding(const object& obj, const receding_card& card, const quad_material& material,
+    const view_2d& draw, const vec2 (&p)[4], const vec2 (&uv)[4], const geometry_vertex& tmpl, bool mark_upright,
+    std::optional<float> judged_x) {
+  const auto add = [&](const vec2(&p)[4], const vec2(&uv)[4]) {
+    geometry_vertex verts[4];
+    shadow_receiver rec;
+    rect bounds{p[0], p[0]};
+    for (int i = 0; i < 4; ++i) {
+      geometry_vertex& v = verts[i];
+      v = tmpl;
+      const receding_card::place at = card.at(p[i]);
+      const vec2 clip = card.to_clip(draw, p[i]);
+      v.x = clip.x;
+      v.y = clip.y;
+      v.w = draw.depth(at.ground.y);
+      v.u = uv[i].x;
+      v.v = uv[i].y;
+      if (mark_upright) {
+        v.height = at.z;
+        v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : tmpl.upright > 0.0f ? tmpl.upright : 1.0f;
+      }
+      bounds.min = {std::min(bounds.min.x, p[i].x), std::min(bounds.min.y, p[i].y)};
+      bounds.max = {std::max(bounds.max.x, p[i].x), std::max(bounds.max.y, p[i].y)};
+      rec.quad_clip[i] = clip;
+      rec.quad_w[i] = v.w;
+    }
+    geometry_.append_quad(material, verts);
+    if (!shadows_)
+      return;
+    rec.owner = &obj;
+    rec.receives = false;
+    rec.albedo = material.albedo;
+    rec.uv_min = uv[0];
+    rec.uv_max = uv[2];
+    rec.quad = true;
+    rec.local = bounds;
+    shadows_->receive(rec);
+  };
+  const float edge = card.edge_y();
+  if (!(p[0].y < edge && p[1].y < edge && p[2].y > edge && p[3].y > edge)) {
+    add(p, uv);
+    return;
+  }
+  const auto cut = [&](int top, int bottom) { // where a side crosses the edge
+    const float t = (edge - p[top].y) / (p[bottom].y - p[top].y);
+    return std::pair{p[top] + (p[bottom] - p[top]) * t, uv[top] + (uv[bottom] - uv[top]) * t};
+  };
+  const auto [left, uv_left] = cut(0, 3);
+  const auto [right, uv_right] = cut(1, 2);
+  add({p[0], p[1], right, left}, {uv[0], uv[1], uv_right, uv_left});
+  add({left, right, p[2], p[3]}, {uv_left, uv_right, uv[2], uv[3]});
+}
+
 /// Everything about the sprite comes from its kept item: a sprite that did not
 /// change costs a transform and four vertices (spec/66 REN-3).
 void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
@@ -880,6 +954,12 @@ void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
   const std::optional<float> judged_x =
       surface.has_occluder ? own_occluder_center(*cell.obj, surface.width, lv) : std::nullopt;
 
+  if (surface.depth > 0.0f) {
+    if (const auto card = receding_card_of(*surface.sprite, surface.shown, world, floor, lv)) {
+      add_receding(*cell.obj, *card, material, draw, corners, uvs, tmpl, mark_upright, judged_x);
+      return;
+    }
+  }
   if (lv.needs_upright()) {
     append_perspective_quad(geometry_, material, draw, !flat, f_.settings.sprite_backlight && surface.receives,
         world.apply(floor), corners, uvs, tmpl, judged_x);
