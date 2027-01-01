@@ -6,10 +6,10 @@ kit's 32 colors. Nothing is cut here: genie's importers and atlases do that.
     python tools/make_art.py
 
 writes  art/own/barbarian.png                        the knight's sheet, recolored
-        assets/textures/dungeon/own_color.png        faces of walls, columns, platforms, ramps
+        assets/textures/dungeon/own_color.png        faces of walls, columns, platforms, ramps, stairs
         assets/textures/dungeon/own_normal.png       and their relief
         assets/textures/buildings/buildings_color.png
-        assets/textures/things/own_color.png         pickups, weapons, gravestone, crown, ring, stairs
+        assets/textures/things/own_color.png         pickups, weapons, gravestone, crown, ring
 Needs Pillow.
 """
 import math
@@ -205,8 +205,20 @@ def dungeon():
                 tile.dot(x, y, 'n', 1.2)
         return tile
 
+    def treads(shades):
+        """The top of a `stairs` block: four steps down to the east, each with a light front edge."""
+        tile = Tile('k')
+        for step, (fill, light) in enumerate(shades):
+            tile.box(step * 4, 0, 1, T, 'k' if fill == 'a' else 'a', 0.3)
+            tile.box(step * 4 + 1, 0, 2, T, fill)
+            tile.box(step * 4 + 3, 0, 1, T, light, 1.2)
+        return tile
+
+    # one tile for each floor they lead down, darker and darker
+    down = [treads(shades) for shades in (('de', 'de', 'cd', 'cd'), ('cd', 'bc', 'bc', 'bc'), ('ab', 'ab', 'ab', 'ka'))]
     tiles = [[top, worn, plain, moss, ring, column_top, column],
-             [floor, worn_floor, edge, worn_edge, planks(True), planks(False)]]
+             [floor, worn_floor, edge, worn_edge, planks(True), planks(False)],
+             down]
     size = (T * len(tiles[0]), T * len(tiles))
     colors, normals = Image.new('RGBA', size), Image.new('RGBA', size)
     for row, line in enumerate(tiles):
@@ -476,21 +488,6 @@ SWORD = ['.........WW', '........Wee', '.......Wee.', '......Wee..', '.....Wee..
          '..oyy......', '.oo.yy.....', 'yo.........']
 
 
-def stairs():
-    """32 x 32: steps that go down away from the viewer into the dark, between two walls."""
-    picture = Image.new('RGBA', (32, 32), rgb('k'))
-    draw = ImageDraw.Draw(picture)
-    draw.rectangle((0, 0, 31, 31), outline=rgb('d'))
-    draw.rectangle((1, 1, 30, 31), outline=rgb('c'))
-    for step, (tread, edge) in enumerate(('cd', 'bc', 'bc', 'ab', 'ab', 'ka')):     # from the top step to the last
-        bottom = 31 - step * 5
-        left, right = 3 + step, 28 - step
-        draw.rectangle((left - 1, bottom - 4, right + 1, bottom), fill=rgb('k'))
-        draw.rectangle((left, bottom - 4, right, bottom - 1), fill=rgb(tread))
-        draw.line((left, bottom, right, bottom), fill=rgb(edge))
-    return picture
-
-
 def ring():
     """Under a hero's feet, white: the player's color tints it."""
     picture = Image.new('RGBA', (T, T))
@@ -505,10 +502,9 @@ def things():
         picture = drawn(weapon)
         cells += [picture.rotate(-90 * turn) for turn in range(4)]      # quarter turns keep every pixel
     cells.append(ring())
-    sheet = Image.new('RGBA', (T * 8, T * 3 + 32))
+    sheet = Image.new('RGBA', (T * 8, T * 3))
     for i, cell in enumerate(cells):
         sheet.paste(cell, (i % 8 * T, i // 8 * T))
-    sheet.paste(stairs(), (0, T * 3))
     sheet.save(sheet_path('assets', 'textures', 'things', 'own_color.png'))
 
 

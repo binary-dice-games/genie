@@ -107,7 +107,17 @@
         "class": "SpriteComponent",
         "fields": {
           "cast_shadows": true,
-          "pivot_source": "Image"
+          "pivot_source": "Image",
+          "shader_name": "shaders/strain.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "flash": [0.0],
+                "hue": [0.0],
+                "saturation": [1.0]
+              }
+            }
+          }
         }
       },
       {

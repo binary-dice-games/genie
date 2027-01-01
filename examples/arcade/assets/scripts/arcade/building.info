@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A building: monsters come out of it until it is destroyed.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

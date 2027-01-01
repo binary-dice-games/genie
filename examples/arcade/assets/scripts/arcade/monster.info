@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A monster: sleeps, walks to the nearest hero, hits, falls.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

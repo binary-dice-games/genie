@@ -8,7 +8,7 @@ They use only the editor and Python scripts, no C++ extensions.
 | [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, tilemaps, camera views, rules in scripts, a computer opponent, a host/client game, animation, mouse cursors, a post effect, a phone version | Playable. Ships the chess engine Sunfish (GPLv3) |
 | [Billiards](billiards/docs/GDD.md) | Rigid bodies at a high step rate, collisions and triggers, a sprite shader that draws turning balls, aiming and pulling with the mouse, a preview of a physical movement, particles, sounds that follow the physics, other controls on a touch screen | Playable, with placeholder art |
 | [Platformer](platformer/docs/GDD.md) | Importing sprite sheets and Tiled maps, a side view in perspective with parallax and no script for it, gravity, collision layers and one-way planks, enemies that share a script, checkpoints and lives, a menu with nine levels, saved results | Playable; levels 3 to 9 are copies of the first two |
-| [Arcade](arcade/docs/GDD.md) | Up to four players at one screen with a device each; planned: tilemaps with raised floors, light and sight that walls stop, fog of war, many enemies from few prefabs | In work: heroes explore a dark room |
+| [Arcade](arcade/docs/GDD.md) | Up to four players at one screen with a device each; planned: tilemaps with raised floors, light and sight that walls stop, fog of war, many enemies from few prefabs | In work: heroes explore a dark room and fight goblins |
 
 ## Running one
 

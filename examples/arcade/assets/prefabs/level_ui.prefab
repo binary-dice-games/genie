@@ -1,0 +1,201 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.894, 0.231, 0.267, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 150.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [158.0, 22.0],
+              "offset_min": [8.0, 6.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Player1"
+        },
+        "key": "#a35193a8",
+        "node": "#703bd218"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.0, 0.6, 0.859, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 150.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [314.0, 22.0],
+              "offset_min": [164.0, 6.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Player2",
+          "sibling_order": 1
+        },
+        "key": "#86c141a4",
+        "node": "#d2589aea"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.996, 0.906, 0.38, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 150.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [470.0, 22.0],
+              "offset_min": [320.0, 6.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Player3",
+          "sibling_order": 2
+        },
+        "key": "#0d552f24",
+        "node": "#049af841"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.388, 0.78, 0.302, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 150.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [626.0, 22.0],
+              "offset_min": [476.0, 6.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Player4",
+          "sibling_order": 3
+        },
+        "key": "#173d7908",
+        "node": "#a3dbbcbf"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "What is drawn over a level: for now the health of each player."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Hud",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/hud.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "UiCanvasComponent",
+        "fields": {
+          "reference_resolution": [640.0, 360.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "LevelUi"
+    },
+    "node": "#7f8efc25"
+  }
+}

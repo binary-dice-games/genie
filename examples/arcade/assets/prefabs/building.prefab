@@ -1,0 +1,91 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+        }
+      },
+      {
+        "class": "NavBlockingComponent",
+        "fields": {
+          "height": 30.0,
+          "width": 30.0
+        }
+      },
+      {
+        "class": "OccluderComponent",
+        "fields": {
+          "footprint_depth": 28.0,
+          "footprint_width": 30.0,
+          "source": "Footprint"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "collision_layer": "Building",
+          "height": 28.0,
+          "width": 30.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Building",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/building.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "image": "textures/buildings.atlas#hut",
+          "pivot_source": "Image",
+          "shader_name": "shaders/strain.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "flash": [0.0],
+                "hue": [0.0],
+                "saturation": [1.0]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Building",
+      "sibling_order": 4,
+      "tags": "building,target"
+    },
+    "node": "#8322c693"
+  }
+}

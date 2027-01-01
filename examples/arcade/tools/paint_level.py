@@ -10,7 +10,9 @@ paint once, then go on in the editor.
     #  wall                     P  platform, one floor up     @  where the heroes start
     H  wall, two floors high    > <  ramp up to the east or west, two cells for a floor
     o  column                   T  burning torch, on the wall north of it     t  cold torch
-    .  floor                    r g k s  rat, goblin, orc, shaman
+    .  floor                    r g k s  rat, goblin, orc, shaman; R G K S the same, but only a hit wakes them
+    1 2 3 4  burrow, hut, barracks, shrine: the upper left of its 2 x 2 cells, with its door to the south
+    %  the stairs down: 3 x 2 cells, a shaft without a floor; one walks in from the west
 """
 import json
 import os
@@ -22,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
+BUILDINGS = {'1': 'burrow', '2': 'hut', '3': 'barracks', '4': 'shrine'}
 
 
 def call(tool, **arguments):
@@ -69,7 +72,7 @@ def paint_map(plan, tilemap):
         if cells:
             call('paint_blocks', object=tilemap, shape=shape, color=0, cells=cells, collision='solid', **more)
 
-    floor = plan.cells('.oPTt@<>' + ''.join(MONSTERS))
+    floor = plan.cells('.oPTt@<>' + ''.join(MONSTERS).upper() + ''.join(MONSTERS) + ''.join(BUILDINGS))
     for tile, cells in (('kit@2,2', floor), ('kit@3,2', some(floor, 7)), ('kit@2,3', some(floor, 11, (5, 3))),
                         ('kit@3,3', some(floor, 23, (3, 7)))):
         call('paint_tiles', object=tilemap, tile=tile, cells=cells)
@@ -100,6 +103,20 @@ def paint_map(plan, tilemap):
         faces('sides', 'own@2,1', ramp)
         faces('top', 'own@4,1', ramp)
 
+    # The stairs down are a hole in the ground: each column of cells has its steps one floor lower.
+    shaft = plan.cells('%')
+    if shaft:
+        west, north = min(shaft)
+        around = [[x, y] for x in range(west, west + 4) for y in range(north - 1, north + 3) if [x, y] not in shaft]
+        for down in (1, 2, 3):
+            steps = [[west + down - 1, north], [west + down - 1, north + 1]]
+            blocks('stairs', steps, level=-down, turns=3)
+            blocks('cube', around, level=-down)
+            faces('sides', 'own@2,1', steps, level=-down, height=1)
+            faces('top', 'own@%d,2' % (down - 1), steps, level=-down, height=1)
+            faces('sides', 'own@2,0', around, level=-down, height=1)
+        faces('top', 'own@1,1', around, level=-1, height=1)
+
 
 # ── What stands in it ────────────────────────────────────────────────────────
 
@@ -119,17 +136,26 @@ def place(prefab, name, x, y):
     return call('instantiate_prefab', prefab='prefabs/%s.prefab' % prefab, name=name, layer='World', position=[x, y])
 
 
+def adjust(made, component, fields):
+    call('set_fields', object=made.get('id') or made['object']['id'], component=component, fields=fields)
+
+
 def furnish(plan):
     for i, (x, y) in enumerate(plan.cells('Tt'), 1):
         torch = place('torch', 'Torch%d' % i, (x + 0.5) * CELL, y * CELL + 1)
         if plan.at(x, y) == 't':
-            call('set_fields', object=torch.get('id') or torch['object']['id'], component='ScriptComponent',
-                 fields={'slots.0.params.lit': False})
+            adjust(torch, 'ScriptComponent', {'slots.0.params.lit': False})
     for kind, name in MONSTERS.items():
-        for i, (x, y) in enumerate(plan.cells(kind), 1):
-            monster = place('monster', '%s%d' % (name.capitalize(), i), (x + 0.5) * CELL, (y + 0.75) * CELL)
-            call('set_fields', object=monster.get('id') or monster['object']['id'], component='AnimatedSpriteComponent',
-                 fields={'image': 'textures/%s.atlas#%s' % (name, name)})
+        for sign, wakes in ((kind, 8), (kind.upper(), 0)):
+            for x, y in plan.cells(sign):
+                monster = place('monster', name.capitalize(), (x + 0.5) * CELL, (y + 0.75) * CELL)
+                adjust(monster, 'ScriptComponent', {'slots.0.params.kind': name, 'slots.0.params.wakes': wakes})
+                adjust(monster, 'AnimatedSpriteComponent', {'image': 'textures/%s.atlas#%s' % (name, name)})
+    for kind, name in BUILDINGS.items():
+        for x, y in plan.cells(kind):
+            building = place('building', name.capitalize(), (x + 1) * CELL, (y + 1) * CELL)
+            adjust(building, 'ScriptComponent', {'slots.0.params.kind': name})
+            adjust(building, 'SpriteComponent', {'image': 'textures/buildings.atlas#' + name})
 
 
 def main():
@@ -142,7 +168,7 @@ def main():
     call('create_scene', name=name, layers=['World'],
          info={'description': 'The level of art/levels/%s.txt.' % name,
                'notes': 'First painted by tools/paint_level.py; painting again replaces it.', 'tags': ['level']})
-    call('set_scene', fields={'cell_size': CELL, 'gravity': 400})
+    call('set_scene', fields={'cell_size': CELL, 'gravity': 400, 'nav_grid_cell_size': CELL / 2, 'nav_agent_radius': 5})
     call('set_layer', layer='World', fields={'sort_mode': 'YSort'})
 
     tilemap = make('Map', 0, 0,
@@ -163,7 +189,10 @@ def main():
     make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
          info='Nearly nothing: the light comes from torches and heroes.')
     make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')
+    make('Level', *start, script('level.py', 'Level'), info='Prepares the paths of the monsters.')
     furnish(plan)
+    call('create_layer', name='UI', fields={'screen_space': True, 'after_post_processing': True})
+    call('instantiate_prefab', prefab='prefabs/level_ui.prefab', name='LevelUi', layer='UI', position=[0, 0])
     print(call('save_scene', path='scenes/%s.scene' % name)['path'])
 
 

@@ -76,7 +76,7 @@ about 26 x 15 cells.
 ### Monsters and their buildings
 
 - A building sends out a monster every 3 seconds while a hero is within 20 cells of it, and
-  while **fewer than its limit** of its own monsters are alive (4 to 8).
+  while **fewer than its limit** of its own monsters are alive (4 to 8, and 2 more for each player after the first).
 - Buildings are destroyed by throwing at them. They show the damage in three stages and then
   collapse; the monsters already outside live on.
 - Each building makes one kind of monster.
@@ -146,7 +146,8 @@ same hero; a ring under the feet in the player's color tells them apart.
 
 ### Monsters
 
-All walk towards the nearest hero they can reach. They wake when a hero comes near.
+All walk towards the nearest hero they can reach. They wake when they see a hero within 8 cells, or when a weapon hits
+them. A few sleep so deeply that only a hit wakes them (capital letters in a plan).
 
 | Monster | Health | Hits for | Speed | Points | Special |
 |---|---|---|---|---|---|
@@ -206,7 +207,7 @@ Taken by touching; the others see who took it.
 | Barrel, crate | Break after one hit; some hold coins or food |
 | Spikes | In and out every 2 seconds; 10 damage to heroes *and* monsters |
 | Torch, cold torch | Section 4, *Dark, light and sight* |
-| Stairs down | The way on. A pale light shines out of them |
+| Stairs down | The way on: steps into a shaft in the floor, and one walks down them. A pale light shines out |
 
 ## 6. Levels and progression
 

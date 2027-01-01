@@ -75,9 +75,9 @@ stones and colors. The sides have the property `occluder` in the tileset; a new 
 | Floor | `kit@2,2`, cracked `3,2`, `4,2`, `4,3`, small stones `2,3`, broken `3,3` | The kit's |
 | Dark floor | `kit@2,4`, broken `3,4`, `4,4` | The kit's, for rooms of another kind |
 | Round pattern, four tiles | `kit@15,6`, `16,6`, `15,7`, `16,7`; worn two rows lower | The kit's, for the middle of a room |
-| Stairs down | `things.atlas#stairs`, 32 x 32 | A picture, not a tile: steps into the dark between two walls. The glow is a light |
+| Stairs down, going east | treads `own@0,2`, `own@1,2`, `own@2,2`, each darker; sides `own@2,1`; shaft `own@2,0`; rim `own@1,1` | A real hole, 3 x 2 cells: *Stairs* blocks on the levels -1, -2 and -3 between walls of cubes, and no floor tile above. Tiles do not turn with a block, so another direction needs its own treads |
 
-![A room of these tiles, lit by two torches and a hero](images/04_art_in_the_dark.png)
+![The stairs down: before them, and on them](images/09_stairs.png)
 
 ## 5. Shape and readability
 
@@ -168,9 +168,9 @@ All of it on one page: the scene `art`.
 | Ours, whole sheets | Made by |
 |---|---|
 | `art/own/barbarian.png`, 8 x 15 frames as the knight's | `tools/make_art.py` |
-| `textures/dungeon/own_color.png` and `own_normal.png`: faces of walls, columns, platforms, ramps | the same |
+| `textures/dungeon/own_color.png` and `own_normal.png`: faces of walls, columns, platforms, ramps, stairs | the same |
 | `textures/buildings/`: four buildings in four states | the same |
-| `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring, stairs | the same |
+| `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring | the same |
 | Touch controls, app icon | the same, with step 9 |
 | All sounds and music | `tools/make_audio.py` |
 

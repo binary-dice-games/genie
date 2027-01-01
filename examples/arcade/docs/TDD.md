@@ -66,13 +66,13 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 | `menu.scene` | Title, scores, settings, credits | World (a piece of dungeon), UI |
 | `heroes.scene` | Joining and choosing | World, UI |
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
-| `art.scene`, `dark_room.scene` | For us: all art on one page; light and sight to walk through | World |
+| `art.scene`, `dark_room.scene`, `fight.scene` | For us: all art on one page; light and sight to walk through; two huts to fight | World, UI |
 
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
 - **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
   So a room with a platform has walls one level taller than the platform (`H` in a plan), or its hero looks into the next room.
   The validator checks it.
-- **UI:** screen space, *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
+- **UI:** screen space, *After Post-Processing* (or the fog dims it), *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
 - Levels are painted over MCP by `tools/paint_level.py` from a plan in text (`art/levels/`, one character a
   cell, with characters for platforms and ramps); afterwards they are edited by hand like any map.
 
@@ -83,10 +83,10 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | Prefab | Components besides Pose and Animated Sprite | Script | Tags |
 |---|---|---|---|
 | `hero` | Rigidbody `Dynamic`, Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero` |
-| `monster` | Rigidbody `Dynamic`, Floor Agent, Sight Target with *Hide When Unseen*; sprite shader `strain` | `Monster` | `monster` |
+| `monster` | Rigidbody `Dynamic`, Floor Agent, Sight Target with *Hide When Unseen*; sprite shader `strain` | `Monster` | `monster`, `target` |
 | `king` | as `monster`, scale 3 | `Monster` | `monster` |
-| `building` | Rigidbody `Static`, Occluder, 2 x 2 cells; the shrine also a Light | `Building` | `building` |
-| `shot` | Rigidbody `Dynamic`, Floor Agent; fireballs also a Light | `Shot` | |
+| `building` | Rigidbody `Kinematic`, Nav Blocking, Occluder, 2 x 2 cells; the shrine also a Light | `Building` | `building`, `target` |
+| `shot`, `fireball` | Rigidbody `Dynamic`, Floor Agent; the fireball also a Light | `Shot` | |
 | `pickup` | Trigger, Sight Target | `Pickup` | |
 | `door`, `gate` | Rigidbody `Static`, Occluder (not the gate) | `Door` | `door` |
 | `lever`, `chest`, `barrel`, `spikes`, `torch`, `stairs` | Trigger or Rigidbody `Static`; the torch a Light | one each | |
@@ -94,6 +94,8 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 
 - **Shader `strain`:** the sprite with its hue turned, its saturation scaled and mixed with white for a hit. Three
   parameters, one shader for all strains (measured).
+- **A building is not `Static`:** the paths treat such a body as a wall for good. *Nav Blocking* can be switched off when it
+  collapses, without preparing the paths again.
 - **Doors are objects,** not tiles, so they can swing. Opening one removes its body, its occluder and its obstacle for paths.
 
 ## 6. Scripts
@@ -164,6 +166,9 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
+| 17 | Monsters that follow up a gentle ramp | A path counts a block as a ramp only if it rises a whole level in one cell. Our two half wedges, which bodies walk, are a wall | Read the height at both edges of a block, as the ramps painted with tiles already do | monsters wait below platforms |
+| 18 | The same with a body's width from walls | *Nav Agent Radius* also closes the ramp cells beside the wall they lead onto | Do not grow a wall over the ramp that leads onto it | as 17 |
+| 19 | Paths prepared at the start of a level | The part of `bake_async` that reads the map counts against the 20 ms of a script call; 11 to 13 ms measured for a small level | Do not count the engine's own time, as for opening a network session | on a slow machine a level without moving monsters |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -192,8 +197,10 @@ Note how the light passes over the low walls of the room: that is why rooms with
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
 3. ~~**The dark room:** light, sight, memory, torches, a platform.~~ Done: the scene `dark_room`. *You try it on your machine.*
-4. **Fight:** throwing in eight directions, one monster, one building, health.
-5. **The party:** camera, joining, keys, doors, stairs, falling and coming back.
+4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`. Open: monsters
+   follow up a ramp (gaps 17, 18). *You judge how it feels.*
+5. **The party:** camera, joining, keys, doors, taking the stairs (they are built), gravestones and
+   coming back.
 6. **All monsters, strains, buildings;** 80 at once, measured.
 7. **Pickups, chests, traps, levers.**
 8. **Levels 1 to 3**, HUD, clock, score, result. *First playable version, for your review.*

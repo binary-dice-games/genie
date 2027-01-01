@@ -8,16 +8,20 @@
         "class": "AgentInfoComponent",
         "fields": {
           "authored_by": "#c424f79f",
-          "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+          "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
         }
       },
       {
         "class": "AnimatedSpriteComponent",
         "fields": {
           "animation": "idle",
-          "frame_rate": 6.0,
+          "frame_rate": 10.0,
           "image": "textures/goblin.atlas#goblin"
         }
+      },
+      {
+        "class": "FloorAgentComponent",
+        "fields": {}
       },
       {
         "class": "PoseComponent",
@@ -26,9 +30,37 @@
       {
         "class": "RigidbodyComponent",
         "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default,Hero,Monster,Building,HeroShot",
           "collision_layer": "Monster",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
           "radius": 5.0,
           "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Monster",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/monster.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       {
@@ -42,14 +74,24 @@
         "class": "SpriteComponent",
         "fields": {
           "cast_shadows": true,
-          "pivot_source": "Image"
+          "pivot_source": "Image",
+          "shader_name": "shaders/strain.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "flash": [0.0],
+                "hue": [0.0],
+                "saturation": [1.0]
+              }
+            }
+          }
         }
       }
     ],
     "fields": {
       "name": "Monster",
       "sibling_order": 2,
-      "tags": "monster"
+      "tags": "monster,target"
     },
     "node": "#d336bbe0"
   }

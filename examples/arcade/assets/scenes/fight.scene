@@ -1,0 +1,1046 @@
+{
+  "fields": {
+    "cell_size": 16.0,
+    "description": "The level of art/levels/fight.txt.",
+    "gravity": 400.0,
+    "nav_agent_radius": 5.0,
+    "nav_grid_cell_size": 8.0,
+    "notes": "First painted by tools/paint_level.py; painting again replaces it.",
+    "tags": "level"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World",
+        "sort_mode": "YSort"
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Floors, walls, columns, platforms and ramps, all of it blocks with painted faces."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "ambient_occlusion": true,
+                "chunks": {
+                  "$list": [
+                    {"$ints": "0*21 2178131*5 2178760 2178131*6 0 2178131*2 0 2178760 2178131 7596078 2178131*8 2178760 0 2178131*2 0 2178131*6 2178760 2178131*5 0 2178131*2 0 2178131 2178760 2178131*3 7596078 2178131*6 0 2178131*2 0 2178131*7 2178760 2178131*4 0 2178131*2 0 2178131*2 2178760 2178131*5 7596078 2178131*3 0 2178760 2178131 0 7596701*8 2178760 7596701*6 0 2178131*3 2178760 2178131*7 7596078 2178131*2 2178760 0 2178131 7596078 2178131*7 2178760 2178131*2 0 2178131*2 0 2178131*4 2178760 2178131*7 0 2178131 7596078 0 2178131*4 7596078 2178131*5 2178760 2178131 0 2178131*2 0 2178131*5 2178760 2178131*6 0 2178131*2 0 2178760 2178131*6 7596078 2178131*3 2178760 0 2178131*2 0*32"},
+                    {"$ints": "1 0*19 2178131 2178760 2178131*10 2178760 0 2178131*9 2178760 2178131*2 7596078 2178131*2 0 2178131*2 7596078 2178131 2178760 2178131*10 0 2178131*10 2178760 2178131*4 0 2178131*5 7596078 2178131*9 0 2178760 2178131*10 2178760 2178131*3 0 2178131*2 7596701*4 2178760 7596701 7596078 7596701*8 2178760 2178131*10 2178760 2178131*10 2178760 2178131*3 7596078 2178131*3 0 2178131*2 2178760 2178131*10 2178760 2178131 0 2178131*8 2178760 2178131*5 7596078 0 2178131*3 2178760 7596078 2178131*9 2178760 0 2178131*9 2178760 2178131*5 0 2178131 7596078 0*32"},
+                    {"$ints": "2 0*19 2178131*4 7596078 2178131*2 2178760 2178131*3 0*5 2178131*2 2178760 2178131*8 0*5 2178131*7 7596078 2178760 2178131*2 0*5 2178131*3 2178760 2178131*7 0*5 2178131*9 2178760 7596078 0*5 7596078 2178131*3 2178760 2178131*6 0*5 7596701*10 2178760 0*5 2178131*3 7596078 2178131 2178760 2178131*5 0*5 2178760 2178131*10 0*5 2178131*6 7596078 2178131*4 0*5 2178131 2178760 2178131*9 0*5 2178131*7 2178760 2178131 7596078 2178131 0*5 2178131*2 2178760 2178131*8 0*37"},
+                    {"$ints": "0*2 9 0 8208*17 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*15 8208 0*15 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208 0*12 8208 0*2 8208*16 0*16"},
+                    {"$ints": "1 0 9 0 8208*16 0*13 8208 0*15 8208 0*4 8224 0*5 8224 0*4 8208 0*15 8208 0*15 8208 0*15 8208 0*40 8208*4 0*3 8208 0*4 8224 0 9238 9239 8208*4 0*3 8208 0*6 9238 9239 8208*4 0*3 8208 0*8 8208*4 0*3 8208 0*15 8208 0*2 8208*16 0*16"},
+                    {"$ints": "2 0 9 0 8208*12 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*10 8224 0*4 8208 0*15 8208 0*15 8208 0*4 8208*12 0*20"},
+                    {"$ints": "0*2 1 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*15 2698351 0*15 6111278 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 3128367 0*12 3128367 0*2 2698351 6111278 3128367 2698351*7 6111278 2698351*4 3128367 0*16"},
+                    {"$ints": "1 0 1 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*13 6111278 0*15 2698351 0*4 3748485 0*5 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*40 2698972*2 6111141 2698972 0*3 2698351 0*4 3748485 0 2698972*3 6111141 2698972*2 0*3 6111278 0*6 2698972*2 6111141 2698972*2 6111141 0*3 2698351 0*8 2698972*2 6111141 2698972 0*3 2698351 0*15 2698351 0*2 2698351*3 6111278 2698351*8 3128367 2698351*3 0*16"},
+                    {"$ints": "2 0 1 0 2698351*4 6111278 2698351*2 3128367 2698351*4 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*10 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*4 2698351*5 6111278 2698351*3 3128367 2698351*2 0*20"},
+                    {"$ints": "0*2 2 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*15 2698351 0*15 6111278 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 3128367 0*12 3128367 0*2 2698351 6111278 3128367 2698351*7 6111278 2698351*4 3128367 0*16"},
+                    {"$ints": "1 0 2 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*13 6111278 0*15 2698351 0*4 3748485 0*5 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*40 2698972*2 6111141 2698972 0*3 2698351 0*4 3748485 0*2 2698972*2 6111141 2698972*2 0*3 6111278 0*7 2698972 6111141 2698972*2 6111141 0*3 2698351 0*8 2698972*2 6111141 2698972 0*3 2698351 0*15 2698351 0*2 2698351*3 6111278 2698351*8 3128367 2698351*3 0*16"},
+                    {"$ints": "2 0 2 0 2698351*4 6111278 2698351*2 3128367 2698351*4 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*10 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*4 2698351*5 6111278 2698351*3 3128367 2698351*2 0*20"},
+                    {"$ints": "0*2 3 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*15 2698351 0*15 6111278 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 3128367 0*12 3128367 0*2 2698351 6111278 3128367 2698351*7 6111278 2698351*4 3128367 0*16"},
+                    {"$ints": "1 0 3 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*13 6111278 0*15 2698351 0*4 3748485 0*5 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*40 2698972*2 6111141 2698972 0*3 2698351 0*4 3748485 0 2698972*3 6111141 2698972*2 0*3 6111278 0*6 2698972*2 6111141 2698972*2 6111141 0*3 2698351 0*8 2698972*2 6111141 2698972 0*3 2698351 0*15 2698351 0*2 2698351*3 6111278 2698351*8 3128367 2698351*3 0*16"},
+                    {"$ints": "2 0 3 0 2698351*4 6111278 2698351*2 3128367 2698351*4 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*10 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*4 2698351*5 6111278 2698351*3 3128367 2698351*2 0*20"},
+                    {"$ints": "0*2 4 0 3128367 2698351*8 6111278 2698351*3 3128367 2698351*3 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*15 2698351 0*15 6111278 0*12 2698351 0*2 2698351 0*12 2698351 0*2 2698351 0*12 6111278 0*2 2698351 0*12 2698351 0*2 3128367 0*12 3128367 0*2 2698351 6111278 3128367 2698351*7 6111278 2698351*4 3128367 0*16"},
+                    {"$ints": "1 0 4 0 2698351*2 6111278 2698351*7 3128367 6111278 2698351*4 0*13 6111278 0*15 2698351 0*4 3748485 0*5 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*40 2698972*2 6111141 2698972 0*3 2698351 0*4 3748485 0 2698972*3 6111141 2698972*2 0*3 6111278 0*6 2698972*2 6111141 2698972*2 6111141 0*3 2698351 0*8 2698972*2 6111141 2698972 0*3 2698351 0*15 2698351 0*2 2698351*3 6111278 2698351*8 3128367 2698351*3 0*16"},
+                    {"$ints": "2 0 4 0 2698351*4 6111278 2698351*2 3128367 2698351*4 0*15 2698351 0*15 3128367 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 2698351 0*15 6111278 0*15 2698351 0*15 2698351 0*10 3748485 0*4 2698351 0*15 2698351 0*15 2698351 0*4 2698351*5 6111278 2698351*3 3128367 2698351*2 0*20"},
+                    {"$ints": "0*3 1 5617506 5295548*6 5617506 5295548*6 5617506 5295548*2 0*12 5295548 0*2 5295548 0*12 5295548 0*2 5295548 0*12 5295548 0*2 5295548 0*12 5617506 0*2 5295548 0*12 5295548 0*2 5295548 0*12 5295548 0*2 5617506 0*15 5295548 0*15 5295548 0*12 5295548 0*2 5295548 0*12 5295548 0*2 5295548 0*12 5617506 0*2 5295548 0*12 5295548 0*2 5295548 0*12 5295548 0*2 5617506 5295548*6 5617506 5295548*6 5617506 5295548 0*16"},
+                    {"$ints": "1 0*2 1 5295548*5 5617506 5295548*6 5617506 5295548*3 0*13 5295548 0*15 5295548 0*4 3501799 0*5 3501799 0*4 5617506 0*15 5295548 0*15 5295548 0*15 5295548 0*40 5295911*2 5617137 5295911 0*3 5295548 0*4 3501799 0 3128740*2 5295911*3 5617137 0*3 5617506 0*6 3128740*2 5295911*4 0*3 5295548 0*8 5617137 5295911*3 0*3 5295548 0*15 5295548 0*2 5295548*5 5617506 5295548*6 5617506 5295548*3 0*16"},
+                    {"$ints": "2 0*2 1 5295548*3 5617506 5295548*6 5617506 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*10 3501799 0*4 5295548 0*15 5295548 0*15 5295548 0*4 5295548*3 5617506 5295548*6 5617506 5295548 0*20"}
+                  ]
+                },
+                "tileset": "tilesets/dungeon.tileset"
+              }
+            },
+            {
+              "class": "VisionMapComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Map"
+          },
+          "id": "#0074ffa3",
+          "key": "#ab0374d9"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Follows the heroes. Its effect hides what they have not seen."
+              }
+            },
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.0, 0.0, 0.0, 1.0],
+                "hdr": true,
+                "level_cull": "All",
+                "orthographic_size": 120.0,
+                "perspective": 0.15,
+                "post_effects": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "effect": "postfx/fog_of_war.postfx",
+                            "enabled": true,
+                            "weight": 1.0
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "tonemapper": 2
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [120.0, 136.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "PartyCamera",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "level": [44.0, 15.0]
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/party_camera.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Camera",
+            "sibling_order": 1
+          },
+          "id": "#5389c546",
+          "key": "#8bffe681"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Nearly nothing: the light comes from torches and heroes."
+              }
+            },
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [0.55, 0.6, 0.9],
+                "intensity": 0.06,
+                "light_type": "Ambient"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [120.0, 136.0, 0.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "sibling_order": 2
+          },
+          "id": "#84fcfe18",
+          "key": "#6861bb29"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Heroes appear around here, as players join."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [120.0, 136.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Choose",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "places": 24
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/choose.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Start",
+            "sibling_order": 3
+          },
+          "id": "#d87eb981",
+          "key": "#299efba5"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Prepares the paths of the monsters."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [120.0, 136.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Level",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/level.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Level",
+            "sibling_order": 4
+          },
+          "id": "#849c26ec",
+          "key": "#24bf2c3f"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#ad9d7989",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#3bbd7291",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 24.0],
+                    "inner_range": 14.0,
+                    "intensity": 2.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 100.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -20.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#fca8ae81",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [104.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "7680e287607603ca"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch1",
+            "sibling_order": 5
+          },
+          "id": "#09f25ff3",
+          "key": "Torch1"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.0, 3.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "image": "textures/things.atlas#torch",
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Holder"
+              },
+              "id": "#0635e2be",
+              "key": "#1366a8d0",
+              "node": "#541d6b7b"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AnimatedSpriteComponent",
+                  "fields": {
+                    "animation": "burn",
+                    "frame_rate": 12.0,
+                    "image": "textures/fire.atlas#fire"
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 0.1, 9.0]
+                  }
+                },
+                {
+                  "class": "SpriteComponent",
+                  "fields": {
+                    "emissive": 1.0,
+                    "pivot_source": "Image"
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Flame",
+                "sibling_order": 1
+              },
+              "id": "#f06154cc",
+              "key": "#47005a5c",
+              "node": "#2e087105"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "AgentInfoComponent",
+                  "fields": {
+                    "authored_by": "#c424f79f",
+                    "description": "The light of the flame: 24 above the floor, 4 before the wall."
+                  }
+                },
+                {
+                  "class": "LightComponent",
+                  "fields": {
+                    "color": [1.0, 0.55, 0.25],
+                    "floor_pivot": [0.0, 24.0],
+                    "inner_range": 14.0,
+                    "intensity": 2.0,
+                    "occlusion": true,
+                    "occlusion_softness": 3.0,
+                    "range": 100.0
+                  }
+                },
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -20.0, 0.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Glow",
+                "sibling_order": 2
+              },
+              "id": "#ad5191b9",
+              "key": "#2af46295",
+              "node": "#9c23b54d"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "A torch on the wall behind it. Turn off Lit for a cold one: a hero lights it."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [584.0, 17.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/torch.prefab",
+                "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
+                "synced_revision": "7680e287607603ca"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Torch",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/torch.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "TriggerComponent",
+              "fields": {
+                "collides_with": "Hero",
+                "radius": 14.0,
+                "shape": "Circle"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Torch2",
+            "sibling_order": 6
+          },
+          "id": "#489fbdd6",
+          "key": "Torch2"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [112.0, 64.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "hut"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#hut",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hut",
+            "sibling_order": 7,
+            "tags": "building,target"
+          },
+          "id": "#8a029a80",
+          "key": "Hut"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Monsters come out of it until weapons destroy it. Its door is to the south: leave that cell free."
+              }
+            },
+            {
+              "class": "NavBlockingComponent",
+              "fields": {
+                "height": 30.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "OccluderComponent",
+              "fields": {
+                "footprint_depth": 28.0,
+                "footprint_width": 30.0,
+                "source": "Footprint"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [592.0, 64.0, 0.0]
+              }
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "overrides": ". ScriptComponent slots\n. SpriteComponent image\n",
+                "prefab": "prefabs/building.prefab",
+                "synced_revision": "09c23bb24640e6c2"
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Kinematic",
+                "collision_layer": "Building",
+                "height": 28.0,
+                "width": 30.0
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Building",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "hut"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/building.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "image": "textures/buildings.atlas#hut",
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hut",
+            "sibling_order": 8,
+            "tags": "building,target"
+          },
+          "id": "#6f6a4962",
+          "key": "#dbb1ec3c"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "after_post_processing": true,
+        "name": "UI",
+        "order": 1,
+        "screen_space": true
+      },
+      "key": "UI",
+      "objects": [
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.894, 0.231, 0.267, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [158.0, 22.0],
+                    "offset_min": [8.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player1"
+              },
+              "id": "#e2fe8e5d",
+              "key": "#a35193a8",
+              "node": "#703bd218"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.0, 0.6, 0.859, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [314.0, 22.0],
+                    "offset_min": [164.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player2",
+                "sibling_order": 1
+              },
+              "id": "#98bd1c67",
+              "key": "#86c141a4",
+              "node": "#d2589aea"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.996, 0.906, 0.38, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [470.0, 22.0],
+                    "offset_min": [320.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player3",
+                "sibling_order": 2
+              },
+              "id": "#ddd9f993",
+              "key": "#0d552f24",
+              "node": "#049af841"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.388, 0.78, 0.302, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [626.0, 22.0],
+                    "offset_min": [476.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player4",
+                "sibling_order": 3
+              },
+              "id": "#d4e91ca4",
+              "key": "#173d7908",
+              "node": "#a3dbbcbf"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "What is drawn over a level: for now the health of each player."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/level_ui.prefab",
+                "synced_nodes": "#049af841 #703bd218 #a3dbbcbf #d2589aea",
+                "synced_revision": "c31ffcb9da1144f2"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Hud",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/hud.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "UiCanvasComponent",
+              "fields": {
+                "reference_resolution": [640.0, 360.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "LevelUi"
+          },
+          "id": "#844729ac",
+          "key": "LevelUi"
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 import genie
 from genie import Behaviour, Param
 
-KINDS = ['knight', 'mage', 'archer', 'knight']
+KINDS = ['knight', 'mage', 'archer', 'barbarian']
 
 
 class Choose(Behaviour):

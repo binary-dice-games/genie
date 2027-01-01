@@ -151,6 +151,38 @@ tiles; pictures are from `sdl3_gl` with software rendering.
 - **Try:** *Requires Light* off on the hero. *Memory Light* of the fog at 0. A wall `H` of the platform room as `#`: from above he looks
   over it.
 
+## Step 4: the fight
+
+- **Goal:** throw in eight directions, kill goblins, destroy the hut they come from, be hurt and fall.
+- **Did:**
+  - *Scripts:* `data.py` holds all numbers of the GDD. `hero.py` throws and has health, `shot.py` flies, `monster.py` hunts,
+    `building.py` sends out monsters, `level.py` prepares the paths, `hud.py` writes the health.
+  - *Prefabs* `shot` and `fireball`: Create > Empty, Rigidbody `Dynamic`, `Circle` 2, *Layer* `HeroShot`, *Collides With*
+    `Default, Monster, Building`, Floor Agent, `shot.py`; a child `Picture`, 8 above the floor. The fireball has a Light too.
+  - *Prefab* `monster`: the body becomes `Dynamic`; Floor Agent, `monster.py`, tags `monster, target`, *Shader* `strain`.
+  - *Prefab* `building`: Sprite, Rigidbody `Kinematic` box 30 x 28 on the layer `Building`, Occluder *Footprint*, Nav Blocking,
+    `building.py`, tags `building, target`.
+  - *Prefab* `level_ui`: Canvas 640 x 360 and a Text for each player, *Lit* off, on a layer with *Screen Space* and *After
+    Post-Processing*.
+  - *Scene:* *Nav Grid Cell Size* 8, *Nav Agent Radius* 5. `art/levels/fight.txt` has two huts (`2`) and a platform.
+  - *Stairs:* you saw that the picture of stairs looks flat between blocks. Now they are blocks: Tiles panel, **Blocks**, *Stairs*
+    turned so that they fall to the east, one column each on the levels -1, -2, -3, cubes around them, and no floor tile over the hole.
+- **Why:** this is the game. All later monsters and weapons are other numbers.
+- **Check:** ![](images/08_fight.png) The stairs, before and on them: ![](images/09_stairs.png)
+  `tests/play.py` `fight`, `hunt` and `stairs`.
+- **Learned:**
+  - **The docs say that the ground is drawn over floors below 0.** Leave the floor tiles away and one looks into the hole, and a Floor
+    Agent walks down the steps.
+  - A Floor Agent that went down the shaft to -16 could not walk back up. Taking the stairs ends the level, so we did not look further.
+  - To flash, set one value: `sprite.shader_params.flash = [1.0]`. The whole set cannot be replaced from a script, and the value must be
+    in the prefab first.
+  - `instantiate(at=...)` takes two numbers only. On a platform, set the height right after: `pose.set_position(x, y, z)`.
+  - A monster that keeps walking when it is near pushes the hero through the room. Now it stands to hit.
+  - The points of a path can be counted and indexed but not used in `for p in points`.
+  - A Text on a screen layer is black without a light: *Lit* off.
+  - The press that joins would also throw. A hero throws only after the button was up once.
+- **Try:** *Every* of a hut at 0.5. *Time Between Throws* at 0.1. In `data.py` a goblin with speed 6.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -173,6 +205,9 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 14 | A figure with a torch behind it that can still be told | A light behind a standing sprite gave it nothing | The archer in `images/04_art_in_the_dark.png` was black. We first blamed the platform; you saw that we look at his unlit side | closed in the engine: dimly lit, 15 % |
 | 15 | Soft shadows around round columns | *Ambient Occlusion* drew a square one, and none where the column stands | Seen by the user in `images/03_art.png`; then a map with one of every shape | closed in the engine |
 | 16 | Light from inside a large block | The docs say that a light inside an occluder ignores it. On a tilemap it stops at the next multiple of 16 cells: outlines are made in pieces of 16 x 16 | A torch that by mistake stood inside the platform: straight edges at row 16 and column 16; then read in `src/scene/tilemap_occluder.cpp` | open; the game does not need it |
+| 17 | Monsters follow up a gentle ramp | The docs say navigation walks wedges between levels. A ramp of two half wedges (*Wedge low*, *Wedge high*), which bodies walk, is a wall to a path: only a block that rises a whole level in one cell counts | Goblins stayed below a hero on the platform; `find_path` up the ramp finds nothing at any cell size; then read `block_rise()` in `src/navigation/nav_manager.cpp` | open |
+| 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | open |
+| 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

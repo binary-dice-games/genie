@@ -3,6 +3,8 @@
     "cell_size": 16.0,
     "description": "The level of art/levels/dark_room.txt.",
     "gravity": 400.0,
+    "nav_agent_radius": 5.0,
+    "nav_grid_cell_size": 8.0,
     "notes": "First painted by tools/paint_level.py; painting again replaces it.",
     "tags": "level"
   },
@@ -42,7 +44,7 @@
                     {"$ints": "2 0*19 2178131*4 7596078 2178131*2 2178760 2178131*3 0*5 2178131*2 2178760 2178131*8 0*5 2178131*7 7596078 2178760 2178131*2 0*5 2178131*3 2178760 2178131*7 0*5 2178131*9 2178760 7596078 0*5 7596078 2178131*3 2178760 2178131*6 0*5 7596701*10 2178760 0*5 2178131*3 7596078 2178131 2178760 2178131*5 0*5 2178760 2178131*10 0*5 2178131*6 7596078 2178131*4 0*5 2178131 2178760 2178131*9 0*5 2178131*7 2178760 2178131 7596078 2178131 0*5 2178131*2 2178760 2178131*8 0*6 7596701*2 0*13 2178131*2 7596078 2178760 2178131*7 0*5"},
                     {"$ints": "0 1 0*3 7596078 2178131*6 2178760 2178131*7 0 2178131*2 2178760 2178131*10 7596078 2178131 0 2178131*3 7596078 2178131*4 2178760 2178131*6 0 2178131*3 2178760 2178131*10 2178760 0 2178131*6 7596078 2178131*2 2178760 2178131*5 0 7596701*4 2178760 7596701*10 0*160"},
                     {"$ints": "1*2 0*2 2178131*3 2178760 2178131*3 0 7596078 2178131*5 2178760 2178131*8 0 2178131 2178760 2178131*10 2178760 2178131*2 0 2178131*3 7596078 2178131*3 2178760 2178131 7596078 2178131*5 0 2178131*2 2178760 2178131*10 2178760 2178131 0 2178131*6 7596078 2178131 2178760 7596701*3 7596078 7596701*2 0 7596701*3 2178760 7596701*4 0*160"},
-                    {"$ints": "2 1 0*2 2178131*9 2178760 2178131 0*5 2178131*4 2178760 7596078 2178131*5 0*5 2178131*10 2178760 0*5 2178131*5 2178760 2178131*2 7596078 2178131*2 0*5 2178760 2178131*10 0*5 7596701*6 2178760 7596701*4 0*165"},
+                    {"$ints": "2 1 0*2 2178131*9 2178760 2178131 0*5 2178131*4 2178760 7596078 5617137*4 2178131 0*5 2178131*6 5296330 0*2 5617137 2178760 0*5 2178131*5 2178760 5296330 0*2 5617137 2178131 0*5 2178760 2178131*5 5617137*4 2178131 0*5 7596701*6 2178760 7596701*4 0*165"},
                     {"$ints": "0*2 9 0 8208*17 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*15 8208 0*15 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208 0*10 8208 0*4 8208*4 0*2 8208*11 0*15 8208 0*14 8208*2 0*14 8208"},
                     {"$ints": "1 0 9 0 8208*16 0*11 8208 0*15 8208 0*15 8208 0*4 8224 0*5 8224 0*4 8208 0*15 8208 0*36 8224 0*5 8224 0*4 8208 0*15 8208 0*15 8208 0*15 8208 0*4 8208*12 0*11 8208 0*8 8208*5 0*2 8208*14 0*2 8208 0*8"},
                     {"$ints": "2 0 9 0 8208*12 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*15 8208 0*4 8208 0*2 8208*9 0*15 8208 0*4"},
@@ -102,7 +104,24 @@
                     {"$ints": "0*3 2 0*192 5295548*4 0*2 5295548*5 5617506 5295548*5 0*15 5617506 0*15 5295548 0*15"},
                     {"$ints": "1 0*2 2 0*192 5295548*2 5617506 5295548*5 0*15 5617506 0*15 5295548 0*15 5295548 0*8"},
                     {"$ints": "0 1 0 2 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548*5 5617506 5295548*6 5617506 5295548*3 0*144"},
-                    {"$ints": "1*2 0 2 0*7 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*8 5295548*3 5617506 5295548*4 0*152"}
+                    {"$ints": "1*2 0 2 0*7 5295548 0*15 5295548 0*15 5295548 0*15 5295548 0*15 5617506 0*15 5295548 0*8 5295548*3 5617506 5295548*4 0*152"},
+                    {"$ints": "2 1 9 -1 0*22 8208*4 0*12 11290 0*2 8208 0*12 11290 0*2 8208 0*12 8208*4 0*182"},
+                    {"$ints": "2 1*2 -1 0*22 2698351*4 0*12 2698972 0*2 2698351 0*12 2698972 0*2 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 2 -1 0*22 2698351*4 0*12 2698972 0*2 2698351 0*12 2698972 0*2 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 3 -1 0*22 2698351*4 0*12 2698972 0*2 2698351 0*12 2698972 0*2 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 4 -1 0*22 2698351*4 0*12 2698972 0*2 2698351 0*12 2698972 0*2 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 9 -2 0*22 8208*4 0*13 11290 0 8208 0*13 11290 0 8208 0*12 8208*4 0*182"},
+                    {"$ints": "2 1*2 -2 0*22 2698351*4 0*13 2698972 0 2698351 0*13 2698972 0 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 2 -2 0*22 2698351*4 0*13 2698972 0 2698351 0*13 2698972 0 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 3 -2 0*22 2698351*4 0*13 2698972 0 2698351 0*13 2698972 0 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 4 -2 0*22 2698351*4 0*13 2698972 0 2698351 0*13 2698972 0 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 0 -1 0*39 5617800 0*15 5617800 0*200"},
+                    {"$ints": "2 1 9 -3 0*22 8208*4 0*14 11290 8208 0*14 11290 8208 0*12 8208*4 0*182"},
+                    {"$ints": "2 1*2 -3 0*22 2698351*4 0*14 2698972 2698351 0*14 2698972 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 2 -3 0*22 2698351*4 0*14 2698972 2698351 0*14 2698972 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 3 -3 0*22 2698351*4 0*14 2698972 2698351 0*14 2698972 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 4 -3 0*22 2698351*4 0*14 2698972 2698351 0*14 2698972 2698351 0*12 2698351*4 0*182"},
+                    {"$ints": "2 1 0 -2 0*40 2698117 0*15 2698117 0*199"}
                   ]
                 },
                 "tileset": "tilesets/dungeon.tileset"
@@ -116,8 +135,8 @@
           "fields": {
             "name": "Map"
           },
-          "id": "#d9f683cd",
-          "key": "#ab904334"
+          "id": "#1200fc5c",
+          "key": "#28c58b32"
         },
         {
           "children": [],
@@ -194,8 +213,8 @@
             "name": "Camera",
             "sibling_order": 1
           },
-          "id": "#a435db48",
-          "key": "#e8a92996"
+          "id": "#7d8fdf9b",
+          "key": "#966c3eb5"
         },
         {
           "children": [],
@@ -227,8 +246,8 @@
             "name": "Ambient",
             "sibling_order": 2
           },
-          "id": "#9f2e3b60",
-          "key": "#80e878c0"
+          "id": "#edc0c54b",
+          "key": "#2bf31a23"
         },
         {
           "children": [],
@@ -279,8 +298,56 @@
             "name": "Start",
             "sibling_order": 3
           },
-          "id": "#68695dd3",
-          "key": "#682c2d48"
+          "id": "#38a92690",
+          "key": "#75cfb57e"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "Prepares the paths of the monsters."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [216.0, 120.0, 0.0]
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Level",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/level.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Level",
+            "sibling_order": 4
+          },
+          "id": "#a7db911e",
+          "key": "#2434e64c"
         },
         {
           "children": [
@@ -305,7 +372,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#1bbc34f9",
+              "id": "#35727b41",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -339,7 +406,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#126778db",
+              "id": "#cc90c7f4",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -377,7 +444,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#a70fe9c5",
+              "id": "#4a826fd3",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -439,9 +506,9 @@
           ],
           "fields": {
             "name": "Torch1",
-            "sibling_order": 4
+            "sibling_order": 5
           },
-          "id": "#01d6cef9",
+          "id": "#c71b0f1f",
           "key": "Torch1"
         },
         {
@@ -467,7 +534,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#27032130",
+              "id": "#4aa73f5e",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -501,7 +568,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#b7bd279a",
+              "id": "#025cc9c8",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -539,7 +606,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#83a0f7c7",
+              "id": "#fbea216e",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -601,9 +668,9 @@
           ],
           "fields": {
             "name": "Torch2",
-            "sibling_order": 5
+            "sibling_order": 6
           },
-          "id": "#daeee39b",
+          "id": "#085635ef",
           "key": "Torch2"
         },
         {
@@ -629,7 +696,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#fbe9709c",
+              "id": "#3bd220c3",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -663,7 +730,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#c03ddf5f",
+              "id": "#0c8e8394",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -701,7 +768,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#734917d7",
+              "id": "#da57d604",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -763,9 +830,9 @@
           ],
           "fields": {
             "name": "Torch3",
-            "sibling_order": 6
+            "sibling_order": 7
           },
-          "id": "#0e1a183a",
+          "id": "#282509cf",
           "key": "Torch3"
         },
         {
@@ -791,7 +858,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#eca6be14",
+              "id": "#d5f86592",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -825,7 +892,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#e26434c2",
+              "id": "#579f6f12",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -863,7 +930,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#bb679891",
+              "id": "#e7c7a5e5",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -925,9 +992,9 @@
           ],
           "fields": {
             "name": "Torch4",
-            "sibling_order": 7
+            "sibling_order": 8
           },
-          "id": "#7c4f4d3d",
+          "id": "#9449f259",
           "key": "Torch4"
         },
         {
@@ -953,7 +1020,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#73a4ef16",
+              "id": "#b389438a",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -987,7 +1054,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#ab1c3d44",
+              "id": "#1e0e02ab",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1025,7 +1092,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#72c09fcf",
+              "id": "#4ca53620",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1087,9 +1154,9 @@
           ],
           "fields": {
             "name": "Torch5",
-            "sibling_order": 8
+            "sibling_order": 9
           },
-          "id": "#6498fe48",
+          "id": "#06468f5f",
           "key": "Torch5"
         },
         {
@@ -1115,7 +1182,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#b0405749",
+              "id": "#4fbcd2dc",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1149,7 +1216,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#3b38d130",
+              "id": "#87dd8569",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1187,7 +1254,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#88bf927d",
+              "id": "#85c6d649",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1249,9 +1316,9 @@
           ],
           "fields": {
             "name": "Torch6",
-            "sibling_order": 9
+            "sibling_order": 10
           },
-          "id": "#8eb5c9ce",
+          "id": "#7fb33a6c",
           "key": "Torch6"
         },
         {
@@ -1277,7 +1344,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#4888d55c",
+              "id": "#a0e4392b",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1311,7 +1378,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#4e3bcd68",
+              "id": "#7ddfb8b0",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1349,7 +1416,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#33dd9c0e",
+              "id": "#713c5fd5",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1411,9 +1478,9 @@
           ],
           "fields": {
             "name": "Torch7",
-            "sibling_order": 10
+            "sibling_order": 11
           },
-          "id": "#505ed0f0",
+          "id": "#5b7651f1",
           "key": "Torch7"
         },
         {
@@ -1439,7 +1506,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#0d05f060",
+              "id": "#5c922d9b",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1473,7 +1540,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#acc618f8",
+              "id": "#080f6a29",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1511,7 +1578,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#59908838",
+              "id": "#cee445fa",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1578,9 +1645,9 @@
           ],
           "fields": {
             "name": "Torch8",
-            "sibling_order": 11
+            "sibling_order": 12
           },
-          "id": "#499393fd",
+          "id": "#a9580e94",
           "key": "Torch8"
         },
         {
@@ -1606,7 +1673,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#3be4cd4b",
+              "id": "#3184d3c4",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1640,7 +1707,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#9d5b36cc",
+              "id": "#e7a6be03",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1678,7 +1745,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#164b3a57",
+              "id": "#486ba855",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1740,9 +1807,9 @@
           ],
           "fields": {
             "name": "Torch9",
-            "sibling_order": 12
+            "sibling_order": 13
           },
-          "id": "#2d71e42e",
+          "id": "#2ae1fc66",
           "key": "Torch9"
         },
         {
@@ -1753,16 +1820,20 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
               }
             },
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
                 "animation": "idle",
-                "frame_rate": 6.0,
+                "frame_rate": 10.0,
                 "image": "textures/rat.atlas#rat"
               }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
             },
             {
               "class": "PoseComponent",
@@ -1773,17 +1844,50 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
-                "overrides": ". AnimatedSpriteComponent image\n",
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
                 "prefab": "prefabs/monster.prefab",
-                "synced_revision": "52e43f1da2bbf478"
+                "synced_revision": "cc7b93fa22779a81"
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
                 "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
                 "radius": 5.0,
                 "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -1797,17 +1901,27 @@
               "class": "SpriteComponent",
               "fields": {
                 "cast_shadows": true,
-                "pivot_source": "Image"
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
               }
             }
           ],
           "fields": {
-            "name": "Rat1",
-            "sibling_order": 13,
-            "tags": "monster"
+            "name": "Rat",
+            "sibling_order": 14,
+            "tags": "monster,target"
           },
-          "id": "#5ce273c6",
-          "key": "Rat1"
+          "id": "#0f9378df",
+          "key": "Rat"
         },
         {
           "children": [],
@@ -1817,16 +1931,20 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
               }
             },
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
                 "animation": "idle",
-                "frame_rate": 6.0,
+                "frame_rate": 10.0,
                 "image": "textures/rat.atlas#rat"
               }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
             },
             {
               "class": "PoseComponent",
@@ -1837,17 +1955,50 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
-                "overrides": ". AnimatedSpriteComponent image\n",
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
                 "prefab": "prefabs/monster.prefab",
-                "synced_revision": "52e43f1da2bbf478"
+                "synced_revision": "cc7b93fa22779a81"
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
                 "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
                 "radius": 5.0,
                 "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "rat",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -1861,17 +2012,27 @@
               "class": "SpriteComponent",
               "fields": {
                 "cast_shadows": true,
-                "pivot_source": "Image"
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
               }
             }
           ],
           "fields": {
-            "name": "Rat2",
-            "sibling_order": 14,
-            "tags": "monster"
+            "name": "Rat",
+            "sibling_order": 15,
+            "tags": "monster,target"
           },
-          "id": "#1d51145e",
-          "key": "Rat2"
+          "id": "#4d5d564e",
+          "key": "#9c09507e"
         },
         {
           "children": [],
@@ -1881,16 +2042,20 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
               }
             },
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
                 "animation": "idle",
-                "frame_rate": 6.0,
+                "frame_rate": 10.0,
                 "image": "textures/goblin.atlas#goblin"
               }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
             },
             {
               "class": "PoseComponent",
@@ -1901,17 +2066,50 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
-                "overrides": ". AnimatedSpriteComponent image\n",
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
                 "prefab": "prefabs/monster.prefab",
-                "synced_revision": "52e43f1da2bbf478"
+                "synced_revision": "cc7b93fa22779a81"
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
                 "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
                 "radius": 5.0,
                 "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "goblin",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -1925,17 +2123,27 @@
               "class": "SpriteComponent",
               "fields": {
                 "cast_shadows": true,
-                "pivot_source": "Image"
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
               }
             }
           ],
           "fields": {
-            "name": "Goblin1",
-            "sibling_order": 15,
-            "tags": "monster"
+            "name": "Goblin",
+            "sibling_order": 16,
+            "tags": "monster,target"
           },
-          "id": "#6894c067",
-          "key": "Goblin1"
+          "id": "#45720989",
+          "key": "Goblin"
         },
         {
           "children": [],
@@ -1945,16 +2153,20 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
               }
             },
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
                 "animation": "idle",
-                "frame_rate": 6.0,
+                "frame_rate": 10.0,
                 "image": "textures/orc.atlas#orc"
               }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
             },
             {
               "class": "PoseComponent",
@@ -1965,17 +2177,50 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
-                "overrides": ". AnimatedSpriteComponent image\n",
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
                 "prefab": "prefabs/monster.prefab",
-                "synced_revision": "52e43f1da2bbf478"
+                "synced_revision": "cc7b93fa22779a81"
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
                 "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
                 "radius": 5.0,
                 "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "orc",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -1989,17 +2234,27 @@
               "class": "SpriteComponent",
               "fields": {
                 "cast_shadows": true,
-                "pivot_source": "Image"
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
               }
             }
           ],
           "fields": {
-            "name": "Orc1",
-            "sibling_order": 16,
-            "tags": "monster"
+            "name": "Orc",
+            "sibling_order": 17,
+            "tags": "monster,target"
           },
-          "id": "#3f4af24a",
-          "key": "Orc1"
+          "id": "#f1dd86d6",
+          "key": "Orc"
         },
         {
           "children": [],
@@ -2009,16 +2264,20 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "A monster, whatever its picture. It only stands there until step 4 brings its script."
+                "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
               }
             },
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
                 "animation": "idle",
-                "frame_rate": 6.0,
+                "frame_rate": 10.0,
                 "image": "textures/shaman.atlas#shaman"
               }
+            },
+            {
+              "class": "FloorAgentComponent",
+              "fields": {}
             },
             {
               "class": "PoseComponent",
@@ -2029,17 +2288,50 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
-                "overrides": ". AnimatedSpriteComponent image\n",
+                "overrides": ". AnimatedSpriteComponent image\n. ScriptComponent slots\n",
                 "prefab": "prefabs/monster.prefab",
-                "synced_revision": "52e43f1da2bbf478"
+                "synced_revision": "cc7b93fa22779a81"
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
+                "body_type": "Dynamic",
+                "collides_with": "Default,Hero,Monster,Building,HeroShot",
                 "collision_layer": "Monster",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
                 "radius": 5.0,
                 "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Monster",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "kind": "shaman",
+                                  "wakes": 0
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/monster.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             {
@@ -2053,17 +2345,250 @@
               "class": "SpriteComponent",
               "fields": {
                 "cast_shadows": true,
-                "pivot_source": "Image"
+                "pivot_source": "Image",
+                "shader_name": "shaders/strain.shader",
+                "shader_params": {
+                  "$obj": {
+                    "fields": {
+                      "flash": [0.0],
+                      "hue": [0.0],
+                      "saturation": [1.0]
+                    }
+                  }
+                }
               }
             }
           ],
           "fields": {
-            "name": "Shaman1",
-            "sibling_order": 17,
-            "tags": "monster"
+            "name": "Shaman",
+            "sibling_order": 18,
+            "tags": "monster,target"
           },
-          "id": "#73cf4d0f",
-          "key": "Shaman1"
+          "id": "#aec139f2",
+          "key": "Shaman"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "after_post_processing": true,
+        "name": "UI",
+        "order": 1,
+        "screen_space": true
+      },
+      "key": "UI",
+      "objects": [
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.894, 0.231, 0.267, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [158.0, 22.0],
+                    "offset_min": [8.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player1"
+              },
+              "id": "#66b1e5b6",
+              "key": "#a35193a8",
+              "node": "#703bd218"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.0, 0.6, 0.859, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [314.0, 22.0],
+                    "offset_min": [164.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player2",
+                "sibling_order": 1
+              },
+              "id": "#4df0ee35",
+              "key": "#86c141a4",
+              "node": "#d2589aea"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.996, 0.906, 0.38, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [470.0, 22.0],
+                    "offset_min": [320.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player3",
+                "sibling_order": 2
+              },
+              "id": "#d5c5dc7d",
+              "key": "#0d552f24",
+              "node": "#049af841"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.388, 0.78, 0.302, 1.0],
+                    "font_name": "fonts/tiny.otf",
+                    "font_size": 16.0,
+                    "height": 16.0,
+                    "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                    "shadow_offset": [1.0, 1.0],
+                    "width": 150.0
+                  }
+                },
+                {
+                  "class": "UiRectComponent",
+                  "fields": {
+                    "anchor_max": [0.0, 0.0],
+                    "anchor_min": [0.0, 0.0],
+                    "offset_max": [626.0, 22.0],
+                    "offset_min": [476.0, 6.0]
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Player4",
+                "sibling_order": 3
+              },
+              "id": "#45d1c26d",
+              "key": "#173d7908",
+              "node": "#a3dbbcbf"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "authored_by": "#c424f79f",
+                "description": "What is drawn over a level: for now the health of each player."
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "PrefabInstanceComponent",
+              "fields": {
+                "prefab": "prefabs/level_ui.prefab",
+                "synced_nodes": "#049af841 #703bd218 #a3dbbcbf #d2589aea",
+                "synced_revision": "c31ffcb9da1144f2"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Hud",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/hud.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "UiCanvasComponent",
+              "fields": {
+                "reference_resolution": [640.0, 360.0]
+              }
+            }
+          ],
+          "fields": {
+            "name": "LevelUi"
+          },
+          "id": "#76cc8a82",
+          "key": "LevelUi"
         }
       ]
     }

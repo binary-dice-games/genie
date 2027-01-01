@@ -1,12 +1,16 @@
 """Plays the game like several people: simulated gamepads and keys, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the heroes are.
 
-    python3 play.py <genie app> <project folder> <join|dark> [renderer]
+    python3 play.py <genie app> <project folder> <join|dark|stairs|fight|hunt> [renderer]
 
-join lets four devices join and walk; dark looks at a room before, while and after a hero is in
-it, lights a cold torch, climbs the platform and drops off. Exits with 0 when everything went as
-expected, 1 when not, and 77 when this computer cannot open the renderer. ctest runs it
-(tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
+join    lets four devices join and walk;
+dark    looks at a room before, while and after a hero is in it, lights a cold torch, climbs the platform, drops off;
+stairs  walks down the stairs;
+fight   throws in eight directions, destroys a hut and its goblins;
+hunt    hides behind a wall, is found, and falls.
+
+Exits with 0 when everything went as expected, 1 when not, and 77 when this computer cannot open the
+renderer. ctest runs them (tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
 """
 import base64
 import json
@@ -176,6 +180,25 @@ class Game:
         seen = [row[x * step:x * step + 3] for row in rows[max(0, top):bottom] for x in range(max(0, left), right)]
         return sum(sum(p) / 3 for p in seen) / len(seen), sum(max(p) - min(p) for p in seen) / len(seen)
 
+    def all(self, name):
+        """Every object of this name, as get_object tells it."""
+        found = self.call('find_objects', name=name, limit=100).get('objects', [])
+        objects = []
+        for o in found:
+            try:
+                if o['name'] == name:
+                    objects.append(self.call('get_object', object=o['id']))
+            except Failure:             # gone since
+                pass
+        return objects
+
+    def living(self, name):
+        return [o for o in self.all(name) if 'target' in o['fields'].get('tags', '')]
+
+    def health(self, player):
+        text = self.field('Player%d' % player, 'TextComponent', 'text')
+        return int(text.split()[-1])
+
     def glow(self, number):
         """How bright a torch burns."""
         for child in self.call('get_object', object=self.find('Torch%d' % number))['children']:
@@ -257,14 +280,105 @@ def dark(game):
     check(game.field('Hero1', 'PoseComponent', 'position')[2] == 0, 'who walks over the edge lands below')
 
 
-SCENES = {'join': 'heroes', 'dark': 'dark_room'}
+def stairs(game):
+    def joined():
+        game.send(pad(1, 'button_south'))
+        return game.find('Hero1')
+    game.until(joined, 'the hero')
+    game.walk(1, (30, 7), (30, 12.5), (33.9, 12.5), (33.9, 15.6), (36.5, 19))
+    time.sleep(0.5)
+    game.look('stairs_1_before', 37, 17, 42, 21)
+    check(game.field('Hero1', 'PoseComponent', 'position')[2] == 0, 'he stands before the stairs')
+    game.walk(1, (38.8, 19))
+    check(game.field('Hero1', 'PoseComponent', 'position')[2] < -4, 'and walks down, below the floor')
+    game.look('stairs_2_on_them', 37, 17, 42, 21)
+
+
+def fight(game):
+    def joined():
+        game.send(pad(1, 'button_south'))
+        return game.find('Hero1')
+    game.until(joined, 'the hero')
+    check(not game.all('Shot1'), 'the press that joins does not throw')
+
+    def look(x, y):                             # a touch of the stick: turn, hardly move
+        game.send(pad(1, 'left_stick_x', value=x * 0.5, hold=True), pad(1, 'left_stick_y', value=y * 0.5, hold=True),
+                  {'type': 'wait', 'ms': 60}, {'type': 'release_all'})
+
+    game.walk(1, (7, 8))
+    look(0, -1)
+    game.send(pad(1, 'button_south', hold=True), keep=True)
+    most = 0
+    end = time.time() + 25
+    while len(game.living('Hut')) == 2 and time.time() < end:
+        most = max(most, len(game.all('Shot1')))
+        x = game.place(1)[0]
+        if abs(x - 7) > 0.8:                    # a goblin pushed him aside
+            game.send({'type': 'release_all'})
+            game.walk(1, (7, 8))
+            look(0, -1)
+            game.send(pad(1, 'button_south', hold=True), keep=True)
+    check(len(game.living('Hut')) == 1, 'five swords destroy a hut')
+    check(0 < most <= 2, 'never more than two in the air')
+    game.look('fight_1_heap', 5, 2, 9, 6)
+
+    end = time.time() + 25
+    while game.living('goblin') and time.time() < end:
+        here = game.place(1)
+        there = [o['components']['PoseComponent']['position'] for o in game.living('goblin')]
+        ways = [(p[0] / 16 - here[0], p[1] / 16 - here[1]) for p in there]
+        if ways:
+            x, y = min(ways, key=lambda way: math.hypot(*way))
+            away = max(math.hypot(x, y), 0.01)
+            game.send(pad(1, 'left_stick_x', value=x / away * 0.5, hold=True),
+                      pad(1, 'left_stick_y', value=y / away * 0.5, hold=True),
+                      pad(1, 'button_south', hold=True), keep=True)
+    game.send({'type': 'release_all'})
+    check(not game.living('goblin'), 'and its goblins can be killed')
+    time.sleep(3.5)
+    check(not game.living('goblin'), 'no more come out of a heap')
+
+    game.walk(1, (7, 8))
+    for x, y in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)):
+        look(x, y)
+        game.until(lambda: not game.all('Shot1'), 'the last sword to land')
+        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 30}, keep=True)
+        flying = [o['components']['RigidbodyComponent']['velocity'] for o in game.all('Shot1')]
+        game.send({'type': 'release_all'})
+        flying = [v for v in flying if math.hypot(*v) > 1]
+        part = math.hypot(x, y)
+        if not flying or math.hypot(flying[0][0] - 240 * x / part, flying[0][1] - 240 * y / part) > 5:
+            raise Failure('the sword to %d, %d flies %s' % (x, y, flying))
+    check(True, 'swords fly all eight ways, equally fast')
+
+
+def hunt(game):
+    def joined():
+        game.send(pad(1, 'button_south'))
+        return game.find('Hero1')
+    game.until(joined, 'the hero')
+    game.walk(1, (14.5, 8), (18, 12.5))         # out of sight of both huts
+    health, most = game.health(1), 0
+    end = time.time() + 60
+    while game.health(1) > 0 and time.time() < end:
+        most = max(most, len(game.living('goblin')))
+        if game.health(1) < health:
+            health = -1                         # said once
+            check(True, 'goblins find him behind the wall')
+            game.look('hunt_1_found', 16, 10, 20, 14)
+    check(game.health(1) == 0, 'who does not fight back falls')
+    check(most == 8, 'two huts have four goblins each at most (%d)' % most)
+    game.look('hunt_2_fallen', 16, 10, 20, 14)
+
+
+SCENES = {'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
 def main():
     app, project, what = sys.argv[1:4]
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
-        {'join': join, 'dark': dark}[what](game)
+        {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:
