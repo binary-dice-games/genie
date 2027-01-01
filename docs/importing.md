@@ -179,7 +179,8 @@ the tile, solid if the tile's `collision` is not `None`.
 | Tile property `top` (string) | The tile shown on the top of its blocks; without it, the front again. |
 | Tile property `side` | The same for left, right and bottom. |
 | Tile property `one_way` (bool) | A plank: only a front, and a top if it has one, to jump up through. |
-| Layer property `thickness` (int) | Depth of the layer's blocks in cells, instead of the option's. 0: only pictures, no blocks. |
+| Layer property `thickness` (int) | Depth of the layer's blocks in cells, instead of the option's. 0: only pictures, no blocks; they are not solid (the tilemap's *Collision* is off). |
+| Layer property `collision` (bool) | Whether the layer is solid where its tiles are, e.g. `true` for a flat ground with `thickness` 0, `false` for scenery made of blocks. Works for maps seen from above too. |
 | Layer property `depth` (int) | The depth row of the layer's front, 0 by default. Negative rows are farther away: scenery that moves more slowly under [perspective](perspective.md). |
 
 `top` and `side` name tiles by their id in Tiled: `5` in the same tileset,

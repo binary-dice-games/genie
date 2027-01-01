@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/color.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/scene/component.hpp"
@@ -85,6 +86,9 @@ struct mesh_cell_ref {
  *    sampled: `"Nearest"`, `"Linear"` or `"PixelArt"`; `"Inherit"` takes the
  *    project's `render.texture_filter`. A component's own setting wins
  *    (spec/73_texture_filtering/DESIGN.md).
+ *  - `"haze"` (rgba, default transparent) -- the color everything in the layer
+ *    is mixed towards, by its alpha: far scenery that fades into the sky and
+ *    stays opaque (spec/25_camera_parallax/DESIGN.md section 3.5).
  *  - `"perspective"` (`bool`, default `true`) -- whether the active camera's
  *    ground perspective (spec/49_fake_perspective) tilts this layer. Off: the
  *    layer is drawn orthographically, e.g. a HUD or a backdrop. Screen-space
@@ -153,6 +157,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::optional<genie::texture_filter> filter() const {
     return texture_filter_of(*this, texture_filter_field_);
   }
+  /// @brief Cached `"haze"`, each channel in 0..1: the color the layer is
+  ///        mixed towards, by its alpha.
+  color4 haze() const;
+
   /// @brief Cached `"screen_space"` (default `false`).
   bool screen_space() const {
     return cached_field_or<bool>(*this, screen_space_field_, bison::key_t{"screen_space"}, false);
@@ -514,6 +522,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   mutable bison::field_cache texture_filter_field_;
   mutable bison::field_cache sort_mode_field_;
   mutable bison::field_cache sort_axis_field_;
+  mutable bison::field_cache haze_field_;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not

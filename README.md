@@ -17,7 +17,7 @@ app runs both in one process over the in-memory transport. See
 One deferred pipeline on `sdl3_gpu` and `sdl3_gl`: normal-mapped lights, soft
 2D shadows, [directional sprites](docs/perspective.md#directional-sprites)
 (4, 8 or 16 sides, chosen by the view),
-index/y/axis sprite sorting, camera parallax, draw-call batching, text, sprite
+index/y/axis sprite sorting, camera parallax with haze, draw-call batching, text, sprite
 shaders and video textures. Walls and props can block light ([occlusion](docs/occlusion.md));
 [cull volumes](docs/cull_volumes.md) open a roof or show one room.
 [Rendering](spec/07_rendering/DESIGN.md),

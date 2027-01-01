@@ -3,6 +3,7 @@
     "importer": "sheet",
     "sources": [
       "../../art/craftpix/4 Enemies/5/Idle.png",
+      "../../art/craftpix/4 Enemies/5/Fly.png",
       "../../art/craftpix/4 Enemies/5/Attack.png"
     ],
     "options": {
@@ -12,6 +13,7 @@
       ],
       "animations": [
         "idle",
+        "fly",
         "attack"
       ],
       "frame_rate": 20,

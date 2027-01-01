@@ -431,6 +431,14 @@ TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
     });
   });
 
+  ok("set_layer", {{"layer", "Sky"}, {"fields", {{"haze", {0.5, 0.25, 1.0, 0.75}}}}});
+  with_context([](genie::context& gs) {
+    gs.scene_manager->find("L"_key)->for_each_layer_ordered([](bdg::bison::key_t, genie::layer& l) {
+      const bool sky = l.get_as<std::string>("name"_key, "") == "Sky";
+      EXPECT_EQ(l.haze(), sky ? (genie::color4{0.5f, 0.25f, 1.0f, 0.75f}) : (genie::color4{1.0f, 1.0f, 1.0f, 0.0f}));
+    });
+  });
+
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"fields", {{"locked", false}}}})["code"], "unknown_field");
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"name", "Ground"}})["code"], "invalid_argument");
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 3}})["code"], "out_of_range");

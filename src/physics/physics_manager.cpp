@@ -396,7 +396,7 @@ struct contact_rules {
   float resting_speed = 0.05f;
 };
 
-bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const contact_rules& rules);
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Vec2 normal, const contact_rules& rules);
 
 /// @brief Whether a contact of a tile box is only with a seam: its side is
 ///        covered by its neighbours wherever the other shape is, or its corner
@@ -444,7 +444,7 @@ bool pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2 normal, void* context) {
   if (!first)
     block = rules.blocks.find(b2StoreShapeId(b));
   if (block == rules.blocks.end())
-    return one_way_pre_solve(a, b, rules);
+    return one_way_pre_solve(a, b, normal, rules);
   const b2BodyId body = b2Shape_GetBody(first ? b : a);
   const auto feet = rules.agents.find(b2StoreBodyId(body));
   if (feet == rules.agents.end())
@@ -455,13 +455,15 @@ bool pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2 normal, void* context) {
 }
 
 /// @brief Box2D pre-solve of a one-way platform (spec/55_side_view DESIGN
-///        3.4): only a body coming down onto it, or resting on it, touches it.
-///        World y is down.
-bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, const contact_rules& rules) {
+///        3.4): only a body coming down onto it, or resting on it, touches it,
+///        and only its top: its ends hold nobody back. World y is down.
+bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Vec2 normal, const contact_rules& rules) {
   const std::unordered_set<uint64_t>& platforms = rules.one_way;
   const bool first = platforms.count(b2StoreShapeId(a)) != 0;
   if (!first && !platforms.count(b2StoreShapeId(b)))
     return true;
+  if ((first ? normal.y : -normal.y) > -0.5f)
+    return false; // not out of its top
   const b2ShapeId platform = first ? a : b, other = first ? b : a;
   const float falling = b2Body_GetLinearVelocity(b2Shape_GetBody(other)).y;
   if (falling < -rules.resting_speed)
@@ -874,8 +876,11 @@ void resync_body(world_state& state, tracked_body& tb, const object& obj, rigidb
     b2Shape_SetRestitution(tb.shape, now.restitution);
   if (changed(&m::restitution_combine))
     b2Shape_SetUserMaterial(tb.shape, combine_of(now.restitution_combine));
-  if (changed(&m::gravity_scale))
+  if (changed(&m::gravity_scale)) {
     b2Body_SetGravityScale(tb.body, now.gravity_scale);
+    if (tb.type == b2_dynamicBody)
+      b2Body_SetAwake(tb.body, true); // it may sleep in mid-air, held by nothing
+  }
   if (changed(&m::linear_damping))
     b2Body_SetLinearDamping(tb.body, now.linear_damping);
   if (changed(&m::angular_damping))
@@ -1190,8 +1195,12 @@ void add_polygons(b2BodyId body, const b2ShapeDef& shape_def, const transform2d&
 /// @brief For each of @p polygons, a row's solid ones, the sides its
 ///        neighbours cover (`covered_sides`), in the space of @p world, which
 ///        only scales and moves. A polygon that is no upright box covers and
-///        has none.
-std::vector<covered_sides> find_covered_sides(const std::vector<collision_polygon>& polygons, const transform2d& world) {
+///        has none. The one-way platforms @p planks cover left and right sides
+///        only, for a body that walks on from a plank.
+std::vector<covered_sides> find_covered_sides(
+    const std::vector<collision_polygon>& polygons,
+    const std::vector<collision_polygon>& planks,
+    const transform2d& world) {
   struct box {
     vec2 low, high;
     size_t index;
@@ -1199,16 +1208,17 @@ std::vector<covered_sides> find_covered_sides(const std::vector<collision_polygo
   std::vector<covered_sides> out(polygons.size());
   std::vector<box> boxes;
   float widest = 0.0f;
-  for (size_t i = 0; i < polygons.size(); ++i) {
-    if (polygons[i].size() != 4)
+  for (size_t i = 0; i < polygons.size() + planks.size(); ++i) {
+    const collision_polygon& polygon = i < polygons.size() ? polygons[i] : planks[i - polygons.size()];
+    if (polygon.size() != 4)
       continue;
-    box b{world.apply(polygons[i][0]), world.apply(polygons[i][0]), i};
-    for (const vec2 p : polygons[i]) {
+    box b{world.apply(polygon[0]), world.apply(polygon[0]), i};
+    for (const vec2 p : polygon) {
       const vec2 w = world.apply(p);
       b.low = {std::min(b.low.x, w.x), std::min(b.low.y, w.y)};
       b.high = {std::max(b.high.x, w.x), std::max(b.high.y, w.y)};
     }
-    const bool upright = std::all_of(polygons[i].begin(), polygons[i].end(), [&](vec2 p) {
+    const bool upright = std::all_of(polygon.begin(), polygon.end(), [&](vec2 p) {
       const vec2 w = world.apply(p);
       return (w.x == b.low.x || w.x == b.high.x) && (w.y == b.low.y || w.y == b.high.y);
     });
@@ -1219,6 +1229,8 @@ std::vector<covered_sides> find_covered_sides(const std::vector<collision_polygo
   }
   std::sort(boxes.begin(), boxes.end(), [](const box& a, const box& b) { return a.low.x < b.low.x; });
   for (const box& b : boxes) {
+    if (b.index >= polygons.size())
+      continue;
     const float slack = 1e-3f * std::min(b.high.x - b.low.x, b.high.y - b.low.y);
     out[b.index].low = b.low;
     out[b.index].high = b.high;
@@ -1230,7 +1242,7 @@ std::vector<covered_sides> find_covered_sides(const std::vector<collision_polygo
       if (n.index == b.index)
         continue;
       const bool along_y = std::min(n.high.y, b.high.y) > std::max(n.low.y, b.low.y);
-      const bool along_x = std::min(n.high.x, b.high.x) > std::max(n.low.x, b.low.x);
+      const bool along_x = n.index < polygons.size() && std::min(n.high.x, b.high.x) > std::max(n.low.x, b.low.x);
       // It lies on the line of the side and reaches beyond it.
       if (along_y && n.low.x < b.low.x - slack && n.high.x >= b.low.x - slack)
         stretches[0].push_back({n.low.y, n.high.y});
@@ -1359,7 +1371,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
         std::vector<collision_polygon> solid;
         for (const auto* polygons : {&slice.polygons, &slice.platforms, &slice.walls})
           solid.insert(solid.end(), polygons->begin(), polygons->end());
-        std::vector<covered_sides> covered = find_covered_sides(solid, plane);
+        std::vector<covered_sides> covered = find_covered_sides(solid, slice.one_way, plane);
         for (size_t i = 0; i < solid.size(); ++i) {
           const auto& sides = covered[i].stretches;
           const bool seams = std::any_of(sides.begin(), sides.end(), [](const auto& s) { return !s.empty(); });
@@ -2305,6 +2317,10 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
     state.accumulator -= time_step;
     ++steps;
   }
+  // What is over the limit is dropped, not owed: else the scene would run too
+  // fast for a while, even after the game was paused.
+  if (state.accumulator >= time_step)
+    state.accumulator = std::fmod(state.accumulator, time_step);
   state.last_steps = steps;
 }
 
@@ -2435,6 +2451,19 @@ static b2QueryFilter query_filter(collision_layers& layers, const ray_cast_optio
   return filter;
 }
 
+/// @brief The one world a cast looks in; `std::nullopt` for every one.
+static std::optional<int32_t> cast_slice(const world_state& state, const ray_cast_options& options) {
+  if (options.all_slices)
+    return std::nullopt;
+  if (options.slice)
+    return options.slice;
+  if (const auto body = state.bodies.find(options.ignore_object); body != state.bodies.end())
+    return body->second.slice;
+  if (const auto trigger = state.triggers.find(options.ignore_object); trigger != state.triggers.end())
+    return trigger->second.slice;
+  return std::nullopt;
+}
+
 std::optional<ray_cast_hit> physics_manager::ray_cast(
     scene& sc, vec2 from, vec2 to, const ray_cast_options& options) const {
   // A requested reset_worlds() makes the existing worlds stale.
@@ -2449,10 +2478,11 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
   ray_query query;
   query.options = &options;
   const b2QueryFilter filter = query_filter(impl_->current_layers(), options);
+  const std::optional<int32_t> only = cast_slice(world_it->second, options);
   // The closest hit over the requested slice, or every slice (ray_callback()
   // keeps only hits closer than the best so far).
   for (const auto& [slice, sw] : world_it->second.slices)
-    if (!options.slice || *options.slice == slice)
+    if (!only || *only == slice)
       b2World_CastRay(sw.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, filter, ray_callback, &query);
   if (query.hit)
     query.hit->distance = query.fraction * length;
@@ -2476,8 +2506,9 @@ std::optional<circle_cast_hit> physics_manager::circle_cast(
   query.radius = radius;
   const b2Vec2 centre{0.0f, 0.0f};
   const b2ShapeProxy proxy = b2MakeProxy(&centre, 1, radius);
+  const std::optional<int32_t> only = cast_slice(world_it->second, options);
   for (const auto& [slice, sw] : world_it->second.slices)
-    if (!options.slice || *options.slice == slice)
+    if (!only || *only == slice)
       b2World_CastShape(
           sw.world, b2Pos{from.x, from.y}, &proxy, b2Vec2{d.x, d.y}, filter, circle_callback, &query);
   if (query.hit) {
@@ -2519,6 +2550,7 @@ static ray_cast_options cast_options(const dynamic& p) {
   options.layers = p.get_as<std::string>("layers"_key, "");
   if (p.findField("level"_key))
     options.slice = p.get_as<int32_t>("level"_key, 0);
+  options.all_slices = p.get_as<bool>("all_levels"_key, false);
   return options;
 }
 
@@ -2566,8 +2598,9 @@ void register_physics_manager() {
           attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
                             "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object), "
                             "\"include_triggers\" (bool), \"layers\" (string: only shapes on these collision "
-                            "layers, comma-separated) and \"level\" (int: a floor-plane scene's level or "
-                            "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
+                            "layers, comma-separated), \"level\" (int: a floor-plane scene's level or "
+                            "depth row; default the one of \"ignore\"'s body, without one every one) and "
+                            "\"all_levels\" (bool: every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
   proto->addMethod(
       "circle_cast"_rkey,

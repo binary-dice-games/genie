@@ -337,6 +337,7 @@ void scene_walk::add_layer(key_t name, layer& lyr) {
   // chain they draw in place like any layer. They have no aux data.
   const bool overlay_layer = f_.plan->runs && lyr.after_post_processing();
   geometry_.set_overlay(overlay_layer);
+  geometry_.set_haze(lyr.haze());
   const cull_volume_set volumes = scene_volumes_.for_layer(lyr);
   volumes_ = &volumes;
   geometry_.volumes = volumes.empty() ? nullptr : &volumes;

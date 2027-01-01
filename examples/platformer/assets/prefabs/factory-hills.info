@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Scenery of the Factory levels: faint hills, for the layer Hills.",
+  "tags": [
+    "kind:prefab",
+    "imported:tiled"
+  ],
+  "authored_by": "ai"
+}

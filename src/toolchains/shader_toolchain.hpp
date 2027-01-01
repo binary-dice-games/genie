@@ -51,8 +51,9 @@ class shader_toolchain : public toolchain {
   /// 1: binary `.shader` manifest (spec/40_binary_baked_assets).
   /// 2: GLSL for `sdl3_gl`, manifest first (spec/63_shader_thumbnails).
   /// 3, 4: texture filters in the prelude (spec/73_texture_filtering).
+  /// 5: the layer's haze (spec/25_camera_parallax).
   uint32_t output_version() const override {
-    return 4;
+    return 5;
   }
 
   bool process(

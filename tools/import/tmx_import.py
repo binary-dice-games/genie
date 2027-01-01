@@ -556,6 +556,17 @@ def whole_property(layer, name, default):
     return int(value)
 
 
+def layer_collides(layer, side_view, thickness):
+    """Whether the tiles of @p layer are solid where their tile says so: the
+    layer's property ``collision``, else not for a side view's mere pictures."""
+    kind, value = layer["properties"].get("collision", (None, None))
+    if kind is None:
+        return not side_view or whole_property(layer, "thickness", thickness) > 0
+    if kind != "bool":
+        raise ImportError_(f"layer '{layer['name']}': 'collision' must be a bool")
+    return value
+
+
 def side_faces(layer, height, thickness, builder):
     """The faces of @p layer stood up: its rows are levels, the lowest one 0
     in a map of @p height rows. Every tile is a block, @p thickness cells deep,
@@ -608,6 +619,8 @@ def build_prefab(name, tileset_path, layers, builder, height=0, thickness=1):
             faces, position = {(FLOOR, 0): {c: t for c, t in cells.items() if t}}, [x, y, 0.0]
         key = unique(layer["name"], used)
         tilemap = {"tileset": tileset_path, "color": [float(c) for c in layer["color"]]}
+        if not layer_collides(layer, builder.side_view, thickness):
+            tilemap["collision"] = False
         if any(faces.values()):
             tilemap["chunks"] = encode_chunks(faces)
         fields = {"name": key, "sibling_order": index}

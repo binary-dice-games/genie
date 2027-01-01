@@ -5,7 +5,7 @@
 //
 // Per-quad vertex data is built entirely on the CPU: world -> clip-space (NDC)
 // conversion happens there (view_2d::to_clip()), and the small fields arrive
-// packed (src/render/geometry_batch.cpp's pack_vertex(), 28 bytes). This
+// packed (src/render/geometry_batch.cpp's pack_vertex(), 32 bytes). This
 // shader unpacks them.
 //
 // Descriptor set/binding numbers follow SDL_GPU's resource-binding
@@ -19,6 +19,7 @@ layout(location = 3) in uint in_data0;
 // upright kind (3) | text | flat normal | negative x, y | turn (2) |
 // text style, or 1 for pixel art (6) | tint scale (2) | upright offset (15)
 layout(location = 4) in uint in_data1;
+layout(location = 5) in vec4 in_haze; // the layer's: color, strength
 
 VARYING(0) out vec2 v_uv;
 VARYING(1) out float v_emissive;
@@ -29,9 +30,11 @@ VARYING(5) flat out float v_normal_turn;
 // albedo slot (4) | normal slot (4) | text | flat normal | text style, or
 // 1 for pixel art (6); of a sprite shader's quad only the last is used.
 VARYING(6) flat out uint v_material;
+VARYING(7) flat out vec4 v_haze;
 
 void main() {
   v_uv = in_uv * (65535.0 / 32768.0);
+  v_haze = in_haze;
   v_emissive = float((in_data0 >> 16u) & 255u) / 255.0;
   v_color = in_color * float(1u << ((in_data1 >> 15u) & 3u));
   // -1 for a mirrored axis of the normal map; the turn says how a turned view

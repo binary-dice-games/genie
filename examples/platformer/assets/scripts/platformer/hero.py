@@ -1,4 +1,4 @@
-"""The hero: runs, jumps, stomps enemies and gets hurt.
+"""The hero: runs, jumps, jumps again in the air, stomps enemies and gets hurt.
 
 Physics moves the body; this script sets its speed. In a side view speeds are (x, -height):
 a jump is a negative y. Only on_tick sets the speed while the hero runs; launch() waits for it.
@@ -13,6 +13,7 @@ class Hero(Behaviour):
     ground_time: float = Param(0.1, hint='Seconds to full speed on the ground', category='Moving')
     air_time: float = Param(0.2, hint='Seconds to full speed in the air', category='Moving')
     jump: float = Param(286.0, 'Jump Speed', hint='286 is 4.25 tiles high', category='Jumping')
+    second: float = Param(250.0, 'Second Jump Speed', hint='In the air; 250 is 3.25 tiles high', category='Jumping')
     cut: float = Param(0.45, hint='Part of the speed that is kept when the button is released', category='Jumping')
     fall: float = Param(320.0, 'Fastest Fall', category='Jumping')
     late: float = Param(0.1, 'Late Jump', hint='Seconds after leaving an edge', category='Jumping')
@@ -27,6 +28,8 @@ class Hero(Behaviour):
         self.since_ground = 9.0
         self.since_press = 9.0
         self.rising = False         # by a jump that can still be cut short
+        self.second_left = False    # the jump in the air: one until it lands, stomps or is thrown up
+        self.rolling = False        # in the second jump
         self.on_ground = False
         self.released = False       # the jump button, since it was pressed
         self.kick = 0.0             # speed to be thrown up with in the next frame
@@ -46,10 +49,11 @@ class Hero(Behaviour):
         else:
             self.released = True
 
-    def find_ground(self):
-        """Whether something to stand on is right below the feet."""
+    def find_ground(self, below=0.0):
+        """Whether something to stand on is right below the feet, or that far @p below."""
         p = self.object.pose.position
-        hit = genie.physics.circle_cast(self.scene, p.x, -p.z - 10, p.x, -p.z - 4, 6, ignore=self.object, layers='Default')
+        hit = genie.physics.circle_cast(self.scene, p.x, -p.z - 10, p.x, -p.z - 4 + below, 6, ignore=self.object,
+                                        layers='Default')
         return hit.hit and hit.normal_y < -0.5
 
     def on_tick(self, dt):
@@ -65,38 +69,56 @@ class Hero(Behaviour):
             self.dust()
         self.on_ground = ground
         self.since_ground = 0.0 if ground else self.since_ground + dt
-        self.since_press += dt
+        if ground:
+            self.second_left = True
         if v.y >= 0:
-            self.rising = False
+            self.rising = self.rolling = False
 
         move = 0.0 if level.now.over else genie.input.action_value('Move')
         change = self.speed * dt / (self.ground_time if ground else self.air_time)
         x = genie.move_towards(v.x, move * self.speed, change)
         y = min(v.y, self.fall)
-        if self.since_press < self.early and self.since_ground < self.late and not level.now.over:
-            y = -self.jump
-            self.since_press = self.since_ground = 9.0
-            self.rising = True
-            genie.publish('hero_jumped')
-            self.dust()
+        pressed = self.since_press < self.early and not level.now.over
+        if pressed and self.since_ground < self.late:
+            y = self.jump_off(self.jump)
         elif self.kick:
             y = -self.kick
-            self.rising = False
+            self.rising = self.rolling = False
+            self.second_left = True
             self.since_ground = 9.0
+        elif pressed and self.second_left and not self.about_to_land(v.y):
+            y = self.jump_off(self.second)
+            self.second_left = False
+            self.rolling = True
         elif self.released and self.rising:
             y *= self.cut
             self.rising = False
         self.kick = 0.0
+        self.since_press += dt              # after its use: a press counts in the longest frame
         body.set_linear_velocity(x, y)
         self.show(move, x, y)
         if self.object.pose.position.z < -40:
             self.hurt()
+
+    def jump_off(self, speed):
+        """Starts a jump; returns the speed down."""
+        self.since_press = self.since_ground = 9.0
+        self.rising = True
+        genie.publish('hero_jumped')
+        self.dust()
+        return -speed
+
+    def about_to_land(self, falling):
+        """Too low for a second jump: the button waits for the ground, for a full one."""
+        return falling > 0 and self.find_ground(falling * self.early)
 
     def show(self, move, x, y):
         if move:
             self.object.pose.set_scale(1.0 if move > 0 else -1.0, 1.0)
         if self.since_ground < 0.06:
             name = 'run' if abs(x) > 10 else 'idle'
+        elif self.rolling:
+            name = 'roll'
         else:
             name = 'jump' if y < 0 else 'fall'
         if self.object.anim.animation != name:
@@ -129,7 +151,7 @@ class Hero(Behaviour):
         """Something harmful touched the hero."""
         if not self.alive or self.safe > 0 and self.object.pose.position.z > -40 or level.now.over:
             return
-        self.alive = False
+        self.alive = self.rolling = False
         genie.publish('hero_hurt')
         body = self.object.rigidbody
         body.collides_with = 'None'

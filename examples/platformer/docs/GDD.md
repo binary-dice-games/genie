@@ -8,17 +8,16 @@ first version built**. Numbers are starting values, to be tuned by playing.
 - **Pitch:** run and jump through nine short levels, collect coins and three
   stars in each, bounce on enemies, and reach the flag.
 - **Genre, view, session length:** side-scrolling platformer in the style of
-  Mario; seen from the side *in perspective*, so blocks show their tops and sides
-  and the world moves in depth; 1 to 2 minutes a level.
+  Mario; flat 2D, with scenery behind and before the level that moves at other speeds;
+  1 to 2 minutes a level.
 - **What this example teaches:** the import pipeline: finished art of another tool
   (sprite sheets, Tiled maps) that stays in its own files and is imported again
-  whenever it changes; the side view with perspective and depth rows,
-  tilemaps and blocks, a character moved by physics, enemies and pickups as
+  whenever it changes; the side view, tilemaps, a character moved by physics, enemies and pickups as
   prefabs, sprite animation, triggers, a follow camera, parallax, a menu with
   level selection, saved progress.
 - **First version:** all prefabs, the menu, and **two real levels**, *Meadow* and
   *Factory*. Levels 3 to 9 are copies of these two, to be replaced later.
-- **Out of scope:** double and wall jumps (the kit has the frames), power-ups,
+- **Out of scope:** wall jumps (the kit has the frames), power-ups,
   swimming, bosses, choosing a character, two players, moving in depth.
 
 ## 2. Core loop
@@ -32,7 +31,7 @@ shows what was collected, which invites another try for the missing stars.
 | Action | Keyboard | Gamepad | Touch screen |
 |---|---|---|---|
 | Run | A / D, Left / Right | Left stick, D-pad | Stick at the lower left; it comes to where the finger goes down |
-| Jump; hold for a higher one | Space, W, Up | South button | Round button at the lower right |
+| Jump; hold for a higher one; again in the air for a second one | Space, W, Up | South button | Round button at the lower right |
 | Pause | Escape, P | Start | Pause button |
 | Menus | Mouse, or arrows and Enter | D-pad, South, East to go back | Tap |
 
@@ -50,13 +49,16 @@ A *tile* is 16 pixels of the art. The hero is about 1.25 tiles wide and 1.75 hig
 | Running speed | 7.5 tiles a second |
 | Time to full speed, on the ground / in the air | 0.1 s / 0.2 s |
 | Jump height: held / tapped | 4.25 tiles / about 1.5 |
-| Longest gap at full speed | about 7 tiles; levels use at most 5 |
+| Second jump, in the air | 3.25 tiles more |
+| Longest gap at full speed, with one jump | about 7 tiles; levels use at most 5 |
 | Fastest fall | 20 tiles a second |
 | Still jumps after leaving an edge (*coyote time*) | 0.1 s |
 | Jump pressed too early still counts (*buffer*) | 0.1 s |
 
 - The hero turns at once, and can be steered in the air.
 - Letting go of jump while rising cuts the jump short.
+- **Second jump:** once in the air, after a jump, a fall from an edge, a stomp or a spring. Landing gives it
+  back. Just above the ground the button waits for the ground instead, for a full jump. No level needs it.
 
 ### Stomping and getting hurt
 
@@ -97,12 +99,12 @@ All are prefabs, configured in the Inspector, and work wherever they are placed.
 
 | Prefab | Behaviour | Stomp |
 |---|---|---|
-| Walker (the TV) | Walks; turns at walls and edges | Defeats it |
-| Hopper (the cactus) | Walks, and jumps 2.5 tiles every 2 seconds | Defeats it |
-| Charger (the barrel) | Walks; sees the hero within 6 tiles at its height, charges at double speed; dazed for 2 seconds when it hits a wall | Defeats it only while dazed; else it just bounces the hero |
+| Walker (the TV) | Walks its route to and fro; turns early if something is in the way | Defeats it |
+| Hopper (the cactus) | Walks its route, and jumps 2.5 tiles every 2 seconds | Defeats it |
+| Charger (the barrel) | Walks its route; sees the hero within 6 tiles at its height, charges at double speed; dazed for 2 seconds when it hits a wall | Defeats it only while dazed; else it just bounces the hero |
 | Cannon (the elephant) | Stands; fires a ball every 2.5 seconds while the hero is within 12 tiles | Defeats it |
-| Crusher (the red press) | Hangs in the air; slams down when the hero is below, rises slowly | Its top is safe to stand on, its spikes are not; cannot be defeated |
-| Licker (the frog) | Walks; stops and shoots its tongue 3 tiles far | Defeats it |
+| Crusher (the red press) | Flies in place; drops when the hero is below, stays a moment, goes back slowly | Its top is safe to stand on, its spikes are not; cannot be defeated |
+| Licker (the frog) | Walks its route; stops and shoots its tongue 3 tiles far | Defeats it |
 
 ### Traps and boxes
 
@@ -145,7 +147,7 @@ All are prefabs, configured in the Inspector, and work wherever they are placed.
 +--------------------+  +--------------------+  +--------------------+
 ```
 
-- **Behind the menu** a piece of the Meadow drifts by, in perspective.
+- **Behind the menu** a piece of the Meadow drifts by.
 - **Level selection:** nine numbered buttons with the stars reached and a check mark
   on finished levels.
 - **HUD:** coins, the three stars, lives. Nothing else, but for the controls on touch screens.

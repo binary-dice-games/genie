@@ -52,6 +52,7 @@ std::vector<gpu_vertex_attr> packed_layout() {
       {gpu_vertex_attr::format::ubyte4_norm, static_cast<uint32_t>(offsetof(packed_vertex, r))},
       {gpu_vertex_attr::format::uint1, static_cast<uint32_t>(offsetof(packed_vertex, data0))},
       {gpu_vertex_attr::format::uint1, static_cast<uint32_t>(offsetof(packed_vertex, data1))},
+      {gpu_vertex_attr::format::ubyte4_norm, static_cast<uint32_t>(offsetof(packed_vertex, haze))},
   };
 }
 

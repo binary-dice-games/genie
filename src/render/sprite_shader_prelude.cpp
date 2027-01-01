@@ -12,8 +12,8 @@ namespace bdg::genie::sprite_shader {
 
 namespace {
 
-constexpr std::array<const char*, 13> kDeclaredNames = {
-    "v_uv", "v_emissive", "v_color", "v_facing", "v_normal_sign", "v_normal_turn", "v_material",
+constexpr std::array<const char*, 14> kDeclaredNames = {
+    "v_uv", "v_emissive", "v_color", "v_facing", "v_normal_sign", "v_normal_turn", "v_material", "v_haze",
     "albedo_tex", "normal_tex", "out_albedo", "out_normal", "out_facing", "main"};
 
 // The bodies follow geometry.frag.glsl, in the common subset of GLSL 4.50,
@@ -46,7 +46,7 @@ vec2 genie_sprite_normal(vec2 uv) {
 void genie_finish(vec4 albedo, vec2 normal_xy, float emissive) {
   if (albedo.a < 0.001)
     discard;
-  out_albedo = albedo;
+  out_albedo = vec4(mix(albedo.rgb, v_haze.rgb, v_haze.a), albedo.a);
   out_normal = vec4(normal_xy, emissive, albedo.a);
   float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
   float height_coarse = floor(height_scaled);
@@ -96,8 +96,9 @@ std::string build_shader(post::dialect target, const options& opts, const std::s
       << " (spec/63_shader_thumbnails/DESIGN.md section 3.1)\n";
 
   // GL matches varyings by name, SPIR-V by location.
-  constexpr std::array<const char*, 7> varyings = {"in vec2 v_uv", "in float v_emissive", "in vec4 v_color",
-      "in vec2 v_facing", "in vec2 v_normal_sign", "flat in float v_normal_turn", "flat in uint v_material"};
+  constexpr std::array<const char*, 8> varyings = {"in vec2 v_uv", "in float v_emissive", "in vec4 v_color",
+      "in vec2 v_facing", "in vec2 v_normal_sign", "flat in float v_normal_turn", "flat in uint v_material",
+      "flat in vec4 v_haze"};
   for (size_t i = 0; i < varyings.size(); ++i) {
     if (spirv)
       out << "layout(location = " << i << ") ";

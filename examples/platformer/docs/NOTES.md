@@ -158,6 +158,37 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 
 *A phone's screen: the camera stops at the end of the level.*
 
+## Flat again, and what playing on a phone found
+
+![](images/12_meadow.png)
+![](images/12_factory.png)
+
+The user played it on a phone. Seven remarks, and one cause behind three of them.
+
+- **The cause:** what the scripts see and what bodies touch were not the same. Bodies in different depth rows never touch,
+  but a [cast](../../../docs/scripting.md#ray-casting) looked through **every** row. So walkers turned at pillars far
+  behind them until they stood trembling in one place, the first crusher took a far platform for the ground and never
+  fell, and the check for ground below the hero found scenery behind it: in mid-air, touching nothing, it could jump
+  again. That was the "double jump that does not always work". There were about 400 such places in each level.
+  Casts now stay in the row of their caster (gap 26), and the scenery is not solid.
+- **Flat:** tops and sides did not suit the kit, so *Perspective* is 0 and our own tiles are gone. Each slice of scenery
+  is a map of its own in a layer with a *Camera Distance*.
+- **Haze:** the scenery was first see-through, 40 % and 25 % opaque, and the user saw it at once: pillars showed
+  through hills. A layer's new *Haze* (gap 27) mixes it with the color of the wallpaper and keeps it solid.
+- **Filter:** `render.texture_filter` `PixelArt`, in `genie.project`.
+- **Second jump:** there was none. Now there is, with the kit's frames. A press also counts when a frame takes longer than the
+  0.1 seconds it is kept: before, a slow phone could lose it.
+- **Routes:** a *Path Follower* on each walking enemy, see the TDD's section 6.
+- **Crusher:** faster, seen from further, and its blow hurts also when it is already deep in the hero: the contact then
+  points to the side, and only pushed it away.
+- **Plank, coil, spring:** they rest with an empty *Animation*. `playing = False` keeps the frame reached, and the image of
+  the Sprite does not show while an animation is chosen.
+- **Grates:** gap 23.
+- **By hand:** *Layers > +* for `Hills`, `Far` and `Front`, drag them into place, set *Camera Distance*; drag the prefabs in
+  (in Tiled, their layers have `collision` off). Select an enemy and drag the end of its line.
+- **Check:** `tests/play.py` with `moves`, `patrol` and `traps`; the routes of all enemies of both levels watched for 20
+  seconds; the grates walked over both ways.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing (1 to 8), building (9 to 19) and closing those (20). Not worked around: the user decides (see
@@ -187,6 +218,12 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
 | 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script could not ask how much: *Follow* stopped the camera too late, and the picture showed what lies past the end of the level | The left end of level 1 on a screen of 874 x 393 | Approved, done: `genie.camera.view_size` |
 | 22 | An ordinary button under a second finger | Only the first finger was the pointer: while the stick was held, the HUD's pause button did nothing | The third finger in `tests/play.py ... touch` | Approved, done: the next finger is the pointer |
+| 23 | A hero that walks over planks and grates and jumps past them | A one-way platform also pushed **sideways** with its thin ends, and the seam between a block and a plank in line with it stopped who walked on. The hero stood still in the middle of a walkway, and a jump beside a plank rose 1.3 tiles instead of 4.2 | The user, on a phone; level 2, the walkway at tile 49, height 13 | Approved, done |
+| 24 | Gravity after a pause without it | Setting *Gravity Scale* does not wake a body that fell asleep: the hero that comes back stands 1 unit above the ground until it moves | `hero.py`, `come_back()`; the height read while it stands | Approved, done |
+| 25 | Scenery from Tiled that is only a picture | A layer with `thickness` 0 is "only pictures" in `docs/importing.md`, but its tiles collide. *Collision* has to be turned off in each scene, three times in ten scenes | The imported prefabs | Approved, done: `thickness` 0 is not solid; the layer property `collision` decides otherwise |
+| 26 | A script that looks for ground, walls and edges in a level with depth rows | A cast met every depth row unless it named one with `level`, though the caster's body only touches its own | The user's doubt about the double jump; the old version scanned: 391 places in level 1 and 402 in level 2 where only scenery behind counted as ground | Approved, done: a cast with `ignore` stays in that object's row; `all_levels=True` for every one |
+| 27 | Far scenery that is pale and solid | A *Color* multiplies: it darkens, or makes see-through. Nothing mixes a layer with a color | The first parallax layers of this game; the user's remark | The user's idea, done: *Haze* of a layer, a color with a strength |
+| 28 | A pause that stops the game at once | Physics simulates at most 1/12 second a frame and keeps the rest for later frames, without a limit. After slow frames the game runs too fast until it has caught up, also while it is paused: the hero ran on for up to 1.7 tiles behind the pause panel | `tests/play.py touch` on a busy computer; `physics_manager::step_scene()`, whose comment promises to drop the rest | Approved, done: what is over the limit is dropped |
 
 ## After shapes and particle areas (spec/73, spec/74)
 
@@ -200,6 +237,6 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 
 ## Ideas for the tutorial
 
-- Turn *Perspective* from 0 to 0.4 on a finished level: the best first picture.
+- Change the *Camera Distance* of the layer *Far* while the camera moves: the best first picture.
 - Change one tile in the kit's image and watch every level change.
 - Set the hero's *Gravity Scale* to 20 and 120: why platformers fall faster than stones.

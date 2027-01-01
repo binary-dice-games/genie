@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The hero, a fox: runs, jumps, stomps enemies.",
+  "description": "The hero, a fox: runs, jumps, jumps a second time in the air, stomps enemies.",
   "tags": [
     "hero"
   ],

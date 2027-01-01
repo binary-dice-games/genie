@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The TV: walks to and fro.",
+  "description": "The TV: walks the route of its Path Follower to and fro.",
   "tags": [
     "enemy"
   ],

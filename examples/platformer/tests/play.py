@@ -1,10 +1,11 @@
 """Plays the game like a person: real keys and clicks in a real window, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the hero is.
 
-    python3 play.py <genie app> <project folder> <levels|hero|results|touch|wide> [renderer]
+    python3 play.py <genie app> <project folder> <levels|hero|moves|patrol|traps|results|touch|wide> [renderer]
 
 levels starts all nine from the menu. hero runs, jumps, collects, stomps and pauses in the
-first one. results starts with a save and looks at the marks of the level buttons. touch plays
+first one. moves tries the second jump. patrol watches an enemy, traps the coil, the
+plank and the crusher. results starts with a save and looks at the marks of the level buttons. touch plays
 as on a phone, with fingers on the controls. wide looks at the camera on such a screen. Exits with 0 when everything went as
 expected, 1 when not, and 77 when this computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
 """
@@ -107,7 +108,7 @@ class Game:
 
     def fields(self, name, component):
         found = self.find(name)
-        return self.call('get_object', object=found)['components'][component] if found else None
+        return self.call('get_object', object=found, include_hidden=True)['components'][component] if found else None
 
     def place(self, name='Hero'):
         """(x, height) of an object in tiles, or None."""
@@ -187,13 +188,14 @@ def levels(game):
 def hero(game):
     game.start(1)
     check(not game.shown('TouchControls'), 'no touch controls without a touch screen')
+    x = game.place()[0]
+    game.send({'type': 'key', 'key': 'd', 'hold_ms': 400})
+    check(game.place()[0] > x + 2, 'the hero runs')
+    check(int(game.text('CoinCount')) > 0, 'coins are collected: ' + game.text('CoinCount'))
+    game.send({'type': 'key', 'key': 'a', 'hold_ms': 600})       # back, before the walker comes
     tap, full = game.highest(60), game.highest(600)
     check(3.7 < full < 4.5, 'a full jump is about 4.25 tiles: %.2f' % full)
     check(0.8 < tap < full - 1, 'a tap jumps lower: %.2f' % tap)
-    x = game.place()[0]
-    game.send({'type': 'key', 'key': 'd', 'hold_ms': 900})
-    check(game.place()[0] > x + 5, 'the hero runs')
-    check(int(game.text('CoinCount')) > 0, 'coins are collected: ' + game.text('CoinCount'))
     for key in ('p', 'escape'):
         game.send({'type': 'key', 'key': key, 'hold_ms': 50})
         time.sleep(0.4)
@@ -203,6 +205,83 @@ def hero(game):
         game.send({'type': 'key', 'key': 'escape', 'hold_ms': 50})
         time.sleep(0.4)
         check(walker != game.place('Walker'), 'escape goes on')
+
+
+def moves(game):
+    """The second jump works each time, anywhere, and once."""
+    game.start(1)
+    hero = game.find('Hero')
+
+    def rise(*presses, picture=False):
+        """How high the hero gets when jump is pressed at these times, in seconds."""
+        game.until(lambda: abs(game.place()[1] - 4) < 0.05, 'the ground')
+        time.sleep(0.15)
+        steps = sorted([(at, {'hold': True}) for at in presses] + [(at + 0.35, {'release': True}) for at in presses])
+        top, begin = 0, time.time()
+        while time.time() < begin + 1.8:
+            if steps and time.time() > begin + steps[0][0]:
+                game.call('send_action', action='Platformer/Jump', **steps.pop(0)[1])
+            top = max(top, game.call('get_object', object=hero)['components']['PoseComponent']['position'][2] / 16)
+            if picture and time.time() > begin + 0.6:
+                game.picture('second_jump')
+                picture = False
+        return top - 4
+
+    rise(0, 0.45, picture=True)         # not measured: the picture takes as long as the top of the jump
+    for _ in range(3):
+        high = rise(0, 0.45)
+        check(6.3 < high < 8, 'a second jump in the air: %.2f' % high)
+    high = rise(0, 0.45, 0.9)
+    check(high < 8, 'there is no third one: %.2f' % high)
+
+
+def patrol(game):
+    """Enemies walk their whole route, and what broke or flashed looks as before."""
+    game.start(1)
+    walker, seen, end = game.find('Walker'), [], time.time() + 10
+    while time.time() < end:
+        seen.append(game.call('get_object', object=walker)['components']['PoseComponent']['position'][0] / 16)
+        time.sleep(0.05)
+    check(min(seen) < 9.3 and max(seen) > 15.7, 'the first walker goes from 9 to 16: %.1f to %.1f' % (min(seen), max(seen)))
+    still = max(sum(abs(x - y) < 0.2 for x in seen[i:i + 20]) for i, y in enumerate(seen[:-20]))
+    check(still < 19, 'and does not stay in one place')
+
+
+def traps(game):
+    """Traps put where the hero stands: they work, and then look as before."""
+    game.start(1)
+    game.until(lambda: abs(game.place()[1] - 4) < 0.05, 'the ground')
+    x = game.place()[0] * 16
+
+    def put(prefab, height):
+        game.call('instantiate_prefab', prefab='prefabs/%s.prefab' % prefab, position=[x, 8, height * 16],
+                  layer='World', name=prefab)
+        check(game.find(prefab) is not None, 'a trap is put: ' + prefab)
+
+    def looks_new(name):
+        alpha = game.fields(name, 'SpriteComponent').get('color', [1, 1, 1, 1])[3]
+        return alpha == 1 and not game.fields(name, 'AnimatedSpriteComponent').get('animation')
+
+    put('coil', 12)
+    game.until(lambda: not looks_new('coil'), 'the flash', 4)
+    game.until(lambda: looks_new('coil'), 'the coil to rest without a spark', 3)
+
+    game.call('send_action', action='Platformer/Jump', hold=True)
+    game.until(lambda: game.place()[1] > 7, 'the hero to be in the air', 2)
+    put('crumbling', 5)
+    game.call('send_action', action='Platformer/Jump', release=True)
+    game.until(lambda: not looks_new('crumbling'), 'the plank to break', 3)
+    game.until(lambda: looks_new('crumbling'), 'the plank to be whole again', 6)
+    game.call('delete_objects', objects=[game.find('crumbling')])
+    time.sleep(0.3)         # the crusher looks for the ground below it at once
+
+    lives = int(game.text('LifeCount'))
+    put('crusher', 9)
+    game.until(lambda: game.place('crusher')[1] < 5, 'the crusher to fall on the hero', 3)
+    game.until(lambda: int(game.text('LifeCount')) == lives - 1, 'the hero to lose a life', 3)
+    begin = time.time()
+    game.until(lambda: game.place('crusher')[1] > 8.5, 'the crusher to go back', 5)
+    check(time.time() - begin > 1, 'it goes back slowly')
 
 
 def finger(number, at, dx=0, event='touch_down'):
@@ -229,12 +308,15 @@ def touch(game):
     check(game.place()[0] < x - 1, 'the stick runs to the left')
     game.send(finger(2, PAUSE), {'type': 'touch_up', 'finger': 2}, keep=True)
     game.until(lambda: not game.shown('TouchControls'), 'the pause to hide the controls')
+    check(game.shown('PausePanel'), 'a third finger presses an ordinary button, the pause')
+    time.sleep(0.2)         # the frame that opened the panel ends
     x = game.place()
     game.send({'type': 'wait', 'ms': 300}, keep=True)
-    check(game.place() == x, 'a third finger presses an ordinary button, the pause')
+    check(game.place() == x, 'the hero stands still in the pause')
     game.send({'type': 'release_all'})
     game.click(RESUME)
     game.until(lambda: game.shown('TouchControls'), 'the controls to come back')
+    time.sleep(0.4)         # it brakes from the run the pause stopped
     x = game.place()[0]
     time.sleep(0.4)
     check(abs(game.place()[0] - x) < 0.2, 'nothing is held after the pause')
@@ -273,7 +355,7 @@ def main():
     flags = {'touch': ['--platform=android'], 'wide': ['--platform=android', '--width=1600', '--height=720']}
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', flags.get(name, ()))
     try:
-        {'levels': levels, 'hero': hero, 'results': results, 'touch': touch, 'wide': wide}[name](game)
+        {'levels': levels, 'hero': hero, 'moves': moves, 'patrol': patrol, 'traps': traps, 'results': results, 'touch': touch, 'wide': wide}[name](game)
         for line in game.output().splitlines():
             if 'script' in line and ('error' in line or 'stopped' in line):
                 raise Failure('the log has: ' + line)

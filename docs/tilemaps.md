@@ -674,7 +674,8 @@ time: rows never touch, and nothing moves in depth. Facing faces fill their
 cell (ramps included), `floor` faces are platforms, their top on the face, and
 `east`/`west` faces thin walls. The tile property `one_way` lets bodies jump up
 through a `floor` face, or through a front face, which is then a platform along the
-top of its cell (with the collision `Sprite`, the tile's own shape); paths
+top of its cell (with the collision `Sprite`, the tile's own shape). It holds bodies
+from above only, never from the side; paths
 still treat them as solid. Both are as thick as the map's *Wall Thickness*. The scene's *Gravity* pulls bodies down. Lights and shadows stay within a depth row. Script velocities and `find_path` points are `(x, -height)`;
 `find_path` takes the row's world y as `depth`.
 
@@ -683,7 +684,10 @@ bottoms and sides; **Horizon** sets the eye height in levels.
 
 **Depth and backgrounds.** A side camera hides the depth rows in front of its
 own (**Level Cull** `All` draws them). A layer with **Backdrop** on keeps
-planar coordinates (x right, -y up) in either pitch, for parallax skies.
+planar coordinates (x right, -y up) in either pitch, for parallax skies. Scenery
+with a **Camera Distance** of its own looks far away with the layer's **Haze**: give
+it the color of the sky, and its opacity says how much the layer fades into it. It
+stays solid, unlike with a see-through *Color*.
 
 **Over MCP.** `paint_tiles` with `depth` takes `[column, level]` cells on that
 row's `south` faces (or the given `face`).

@@ -115,7 +115,9 @@ keeps its own `std::chrono::steady_clock`-based accumulator per scene and
 steps Box2D in fixed steps, by default 1/60 s (`b2World_Step(world, 1.0f/60.0f, 4)`,
 matching [hello.html](https://box2d.org/documentation/hello.html)'s own
 recommended `timeStep`/`subStepCount`), capped at 5/60 s per `tick()` call to
-avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
+avoid a stall turning into a catch-up spiral. Time over the cap is dropped, not
+owed: the scene slows down for that frame instead of running too fast
+afterwards, which went on even while the game was paused. `tick()` is the real per-frame
 hook, called once per loaded scene from `update_session()`
 (`src/server/session_tick.cpp`), right before `audio_manager->tick()` (so
 a body that moved this frame is already at its post-step position by the time
@@ -241,6 +243,8 @@ of sight, hitscan weapons.
 struct ray_cast_options {
   bison::key_t ignore_object{0U};  // usually the caster itself
   bool include_triggers = false;
+  std::optional<int32_t> slice;    // one level or depth row
+  bool all_slices = false;
 };
 struct ray_cast_hit {
   bison::key_t object_id;
@@ -256,6 +260,10 @@ std::optional<ray_cast_hit> ray_cast(scene& sc, vec2 from, vec2 to,
   shapes of every body type, tilemap collision shapes (the tilemap object's
   id) and, on request, trigger sensors.
 - A shape containing `from` is not reported (Box2D ignores initial overlap).
+- Each level or depth row is a Box2D world of its own. A cast looks in `slice`; when
+  unset, in the world of `ignore_object`'s body, and only without one in every world.
+  Casting everywhere by default let a platformer's hero stand on scenery behind it,
+  which its body could not touch. `all_slices` (scripts: `all_levels`) asks for it.
 - No hit, a zero-length segment, or a scene without a physics world yet (before
   its first physics tick) gives `std::nullopt`.
 - It sees the world as of the last physics step: an object moved or created

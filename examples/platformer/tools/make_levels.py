@@ -15,36 +15,26 @@ OUT = os.path.join(HERE, "..", "art", "levels")
 WIDTH, HEIGHT = 128, 18
 
 # ── Tilesets ─────────────────────────────────────────────────────────────────
-# What every tile says about itself: its collision, and which tiles its block shows on
-# the top and on the sides (docs/importing.md, "Maps for a side view").
-
-GRASS, WARM, CRATE_TOP, STONE_TOP = "floors:0,1,2,3", "floors:4,5,6,7", "floors:8", "floors:10"
-PLATE_TOP, SLAB_TOP, TREAD_TOP, GEM_TOP = "floors:11", "floors:12,13", "floors:14", "floors:16"
+# What every tile says about itself (docs/importing.md, "Maps for a side view").
 
 
-def block(ids, side, top):
-    return {i: {"collision": "Full", "side": side, "top": top} for i in ids}
+def block(*ids):
+    return {i: {"collision": "Full"} for i in ids}
 
 
-def plank(ids, top):
-    return {i: {"collision": "Full", "one_way": True, "top": top} for i in ids}
+def plank(*ids):
+    return {i: {"collision": "Full", "one_way": True} for i in ids}
 
 
 KIT = {
-    **block([0, 1, 2], "17", GRASS), **block([3, 4, 16, 17, 18, 19, 20, 32, 33, 34], "17", "17"),
-    **block([6, 7, 8], "23", WARM), **block([9, 10, 22, 23, 24, 25, 26, 38, 39, 40], "23", "23"),
-    **block([12, 13, 14, 15, 28, 29, 30, 31, 45, 46, 47], "28", PLATE_TOP),
-    **block([64, 65, 66, 67, 68, 80, 81, 82, 83, 84, 96, 97, 98], "65", STONE_TOP),
-    **block([70, 71, 72, 73, 74, 86, 87, 88, 89, 90, 102, 103, 104], "floors:13", SLAB_TOP),
-    **block([76, 77, 78, 79, 92, 93, 94, 95, 109, 110, 111], "92", GEM_TOP),
-    **block([128, 129, 130, 131, 132, 144, 145, 146, 147, 148, 160, 161, 162], "28", TREAD_TOP),
-    **block([134, 135, 136, 137, 138, 150, 151, 152, 153, 154, 166, 167, 168], "134", CRATE_TOP),
-    **plank([140, 141, 142], "floors:17"), **plank([156, 157, 158], "floors:18"), **plank([172, 173, 174], "floors:19"),
+    **block(0, 1, 2, 3, 4, 16, 17, 18, 19, 20, 32, 33, 34), **block(6, 7, 8, 9, 10, 22, 23, 24, 25, 26, 38, 39, 40),
+    **block(12, 13, 14, 15, 28, 29, 30, 31, 45, 46, 47), **block(64, 65, 66, 67, 68, 80, 81, 82, 83, 84, 96, 97, 98),
+    **block(70, 71, 72, 73, 74, 86, 87, 88, 89, 90, 102, 103, 104), **block(76, 77, 78, 79, 92, 93, 94, 95, 109, 110, 111),
+    **block(128, 129, 130, 131, 132, 144, 145, 146, 147, 148, 160, 161, 162),
+    **block(134, 135, 136, 137, 138, 150, 151, 152, 153, 154, 166, 167, 168),
+    **plank(140, 141, 142), **plank(156, 157, 158), **plank(172, 173, 174),
 }
-FRAMES = {
-    **block([6, 7, 8, 9, 10, 21, 22, 23, 24, 25, 36, 37, 38], "kit:28", TREAD_TOP),
-    **block([60, 61, 62, 63, 64, 75, 76, 77, 78, 79, 90, 91, 92], "76", "floors:9"),
-}
+FRAMES = block(6, 7, 8, 9, 10, 21, 22, 23, 24, 25, 36, 37, 38, 60, 61, 62, 63, 64, 75, 76, 77, 78, 79, 90, 91, 92)
 
 
 def write_tileset(name, image, columns, rows, properties):
@@ -66,7 +56,7 @@ def write_tileset(name, image, columns, rows, properties):
 # ── Materials ────────────────────────────────────────────────────────────────
 # First id of each tileset in our maps, then the nine tiles of a material (corners, edges,
 # inside) and its four inner corners (open to the lower right, lower left, upper right, upper left).
-KIT_ID, FRAME_ID, FLOOR_ID = 1, 201, 401
+KIT_ID, FRAME_ID = 1, 201
 
 
 def nine(first, columns, inner=True):
@@ -83,13 +73,17 @@ MATERIAL = {
 PLANK = {"boards": 140, "bars": 156, "gems": 172}
 
 
-class Layer:
-    """One layer of the map: blocks @p thickness deep whose fronts are in the row @p depth. Far layers are
-    pale (@p opacity lets the sky through) and lie @p lower rows deeper, for perspective lifts them."""
+class Slice:
+    """A map of one layer. The slices of a level are maps of their own, because each one stands in a layer of the
+    scene, whose *Camera Distance* moves it at its own speed.
 
-    def __init__(self, name, depth, thickness, opacity=1.0, tint=None, lower=0):
-        self.name, self.depth, self.thickness = name, depth, thickness
-        self.opacity, self.tint, self.lower = opacity, tint, lower
+    The ground is WIDTH cells long. A farther slice shows more of itself and needs more cells: @p beside more to the
+    left and right, @p below more under the level. What makes it look far is the *Haze* of its layer in the scene."""
+
+    def __init__(self, name, beside=0, below=0):
+        self.name = name
+        self.solid = name == "Ground"       # the rest is scenery
+        self.beside, self.below = beside, below
         self.cells = {}  # (x, height) -> material
         self.tiles = {}  # (x, height) -> gid, single tiles
 
@@ -127,7 +121,8 @@ class Layer:
 
         def same(dx, dh):  # the material goes on below the map and past its ends
             nx, nh = x + dx, h + dh
-            return nh < 0 or not 0 <= nx < WIDTH or self.cells.get((nx, nh)) == material
+            return nh < -self.below or not -self.beside <= nx < WIDTH + self.beside or \
+                self.cells.get((nx, nh)) == material
         row = 0 if not same(0, 1) else 2 if not same(0, -1) else 1
         column = 0 if not same(-1, 0) else 2 if not same(1, 0) else 1
         if row == column == 1:
@@ -137,27 +132,35 @@ class Layer:
         return edges[row * 3 + column]
 
 
-def write_map(name, layers):
+def write_map(name, slice_):
+    width, height = WIDTH + 2 * slice_.beside, HEIGHT + slice_.below
+    look = ""
+    if slice_.beside or slice_.below:  # cell (0, 0) of the level stays at the prefab's position
+        look += f' offsetx="{-16 * slice_.beside}" offsety="{16 * slice_.below}"'
+    rows = [",".join(str(slice_.tile(x, h)) for x in range(-slice_.beside, WIDTH + slice_.beside))
+            for h in range(HEIGHT - 1, -slice_.below - 1, -1)]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-             f'<map version="1.10" orientation="orthogonal" renderorder="right-down" width="{WIDTH}" height="{HEIGHT}" '
+             f'<map version="1.10" orientation="orthogonal" renderorder="right-down" width="{width}" height="{height}" '
              'tilewidth="16" tileheight="16" infinite="0">',
              f' <tileset firstgid="{KIT_ID}" source="kit.tsx"/>', f' <tileset firstgid="{FRAME_ID}" source="frames.tsx"/>',
-             f' <tileset firstgid="{FLOOR_ID}" source="floors.tsx"/>']
-    for number, layer in enumerate(layers, 1):
-        tint = f' tintcolor="{layer.tint}"' if layer.tint else ""
-        if layer.opacity < 1:
-            tint += f' opacity="{layer.opacity}"'
-        if layer.lower:
-            tint += f' offsetx="0" offsety="{layer.lower * 16}"'
-        lines += [f' <layer id="{number}" name="{layer.name}" width="{WIDTH}" height="{HEIGHT}"{tint}>', '  <properties>',
-                  f'   <property name="depth" type="int" value="{layer.depth}"/>',
-                  f'   <property name="thickness" type="int" value="{layer.thickness}"/>', '  </properties>',
-                  '  <data encoding="csv">']
-        rows = [",".join(str(layer.tile(x, h)) for x in range(WIDTH)) for h in range(HEIGHT - 1, -1, -1)]
-        lines += [",\n".join(rows), '</data>', ' </layer>']
-    lines.append('</map>\n')
+             f' <layer id="1" name="{slice_.name}" width="{width}" height="{height}"{look}>', '  <properties>',
+             f'   <property name="collision" type="bool" value="{str(slice_.solid).lower()}"/>',
+             '   <property name="thickness" type="int" value="0"/>', '  </properties>',
+             '  <data encoding="csv">', ",\n".join(rows), '</data>', ' </layer>', '</map>\n']
     with open(os.path.join(OUT, name + ".tmx"), "w") as f:
         f.write("\n".join(lines))
+
+
+def far_slice():
+    return Slice("Far", beside=12, below=8)
+
+
+def hills_slice():
+    return Slice("Hills", beside=22, below=12)
+
+
+def front_slice():
+    return Slice("Front")
 
 
 PLATE = [[29, 30], [45, 46]]
@@ -168,10 +171,10 @@ GEM = [[93, 94], [109, 110]]
 
 
 def meadow():
-    g = Layer("Ground", 0, 3)
+    g = Slice("Ground")
     # Screen 1: running, a step, planks, the first gap.
     g.fill("grass", 0, 21, 0, 3)
-    g.fill("pillar", 0, 2, 4, 11)
+    g.fill("pillar", 0, 2, 4, 17)
     g.fill("crate", 17, 18, 4, 5)
     g.plank("boards", 11, 14, 7)
     g.fill("warm", 25, 31, 0, 3)
@@ -204,34 +207,33 @@ def meadow():
     g.fill("pillar", 106, 108, 0, 8)
     g.fill("grass", 111, 127, 0, 4)
     g.fill("crate", 115, 116, 5, 5)
-    g.fill("pillar", 125, 127, 5, 12)
+    g.fill("pillar", 125, 127, 5, 17)
 
-    far = Layer("Far", -9, 2, opacity=0.6, lower=5)
-    for x, h in ((-0, 9), (13, 12), (29, 8), (45, 13), (61, 10), (77, 12), (94, 9), (109, 13), (123, 10)):
-        far.fill("pillar", x, x + 2, 0, h + 4)
-    for x, h in ((5, 6), (20, 9), (36, 5), (52, 8), (68, 5), (84, 8), (100, 5), (115, 7)):
-        far.fill("crate", x, x + 5, h + 4, h + 5)
-    hills = Layer("Hills", -18, 2, opacity=0.35, lower=8)
-    for x0, x1, h in ((0, 12, 6), (8, 20, 4), (20, 37, 8), (38, 50, 5), (48, 66, 9), (67, 80, 6), (78, 96, 10),
-                      (97, 110, 5), (108, 127, 8)):
-        hills.fill("grass", x0, x1, 0, h + 7)
-    front = Layer("Front", 3, 1, tint="#2b2940")
-    for x0, x1, h in ((0, 4, 1), (15, 18, 0), (28, 31, 1), (53, 57, 1), (63, 65, 0), (83, 87, 1), (112, 114, 0),
-                      (121, 127, 1)):
-        front.fill("warm", x0, x1, 0, h)
-    return [hills, far, g, front]
+    far = far_slice()
+    for x, top in ((-9, 8), (4, 12), (18, 9), (31, 13), (45, 8), (58, 11), (71, 14), (85, 9), (98, 12), (112, 8), (126, 13)):
+        far.fill("pillar", x, x + 2, -8, top)
+    for x, top in ((-4, 6), (9, 9), (23, 5), (37, 8), (50, 10), (63, 6), (77, 9), (91, 5), (104, 8), (118, 6), (132, 9)):
+        far.fill("crate", x, x + 5, top - 1, top)
+    hills = hills_slice()
+    for x0, x1, top in ((-22, -6, 9), (-8, 6, 6), (5, 22, 10), (21, 34, 7), (33, 52, 11), (51, 64, 8), (63, 82, 12),
+                        (81, 95, 7), (94, 112, 10), (111, 126, 8), (125, 149, 11)):
+        hills.fill("grass", x0, x1, -12, top)
+    front = front_slice()
+    for x0, x1, top in ((0, 4, 2), (15, 18, 1), (28, 31, 2), (53, 57, 2), (63, 65, 1), (83, 87, 2), (112, 114, 1),
+                        (121, 127, 2)):
+        front.fill("warm", x0, x1, 0, top)
+    return {"": g, "-far": far, "-hills": hills, "-front": front}
 
 
 # ── Level 2: Factory ─────────────────────────────────────────────────────────
 
 
 def factory():
-    g = Layer("Ground", 0, 3)
+    g = Slice("Ground")
     # Screen 1: crates, crumbling planks (prefabs) over the first pit.
     g.fill("metal", 0, 17, 0, 3)
-    g.fill("metal", 0, 1, 4, 13)
+    g.fill("metal", 0, 1, 4, 17)
     g.fill("crate", 9, 10, 4, 4)
-    g.stamp(PLATE, 13, 5)
     g.fill("metal", 26, 31, 0, 7)
     g.fill("crate", 24, 25, 0, 5)
     # Screen 2: the kit's second room; the ceiling is left open.
@@ -268,29 +270,29 @@ def factory():
     g.fill("metal", 96, 107, 0, 4)
     g.fill("girder", 110, 113, 3, 4)
     g.fill("metal", 116, 127, 0, 4)
-    g.fill("metal", 126, 127, 5, 13)
+    g.fill("metal", 126, 127, 5, 17)
 
-    far = Layer("Far", -9, 2, opacity=0.6, lower=5)
-    for x, h in ((0, 13), (16, 9), (33, 12), (47, 9), (63, 13), (80, 10), (97, 12), (113, 9), (125, 13)):
-        far.fill("metal", x, x + 2, 0, h + 4)
-    for x, h in ((5, 9), (21, 6), (37, 7), (52, 5), (68, 8), (85, 6), (102, 8), (117, 5)):
-        far.fill("girder", x, x + 6, h + 4, h + 5)
-    hills = Layer("Hills", -18, 2, opacity=0.35, lower=8)
-    for x0, x1, h in ((0, 10, 8), (11, 22, 5), (22, 38, 10), (39, 52, 6), (52, 66, 9), (67, 84, 5), (84, 98, 11),
-                      (99, 112, 7), (112, 127, 9)):
-        hills.fill("stone", x0, x1, 0, h + 7)
-    front = Layer("Front", 3, 1, tint="#211f30")
-    for x0, x1, h in ((0, 3, 1), (12, 15, 0), (28, 31, 1), (64, 68, 1), (74, 76, 0), (88, 93, 1), (118, 120, 0),
-                      (123, 127, 1)):
-        front.fill("crate", x0, x1, 0, h)
-    return [hills, far, g, front]
+    far = far_slice()
+    for x, top in ((-10, 12), (4, 9), (17, 13), (31, 8), (44, 11), (58, 14), (72, 9), (85, 12), (99, 8), (112, 13), (126, 10)):
+        far.fill("metal", x, x + 2, -8, top)
+    for x, top in ((-5, 7), (8, 6), (22, 9), (35, 5), (49, 7), (63, 10), (76, 6), (90, 8), (103, 5), (117, 9), (131, 6)):
+        far.fill("girder", x, x + 6, top - 1, top)
+    hills = hills_slice()
+    for x0, x1, top in ((-22, -5, 10), (-4, 9, 7), (10, 27, 11), (28, 41, 8), (42, 60, 12), (61, 74, 7), (75, 93, 10),
+                        (94, 108, 6), (109, 127, 11), (128, 149, 8)):
+        hills.fill("stone", x0, x1, -12, top)
+    front = front_slice()
+    for x0, x1, top in ((0, 3, 2), (12, 15, 1), (28, 31, 2), (64, 68, 2), (74, 76, 1), (88, 93, 2), (118, 120, 1),
+                        (123, 127, 2)):
+        front.fill("crate", x0, x1, 0, top)
+    return {"": g, "-far": far, "-hills": hills, "-front": front}
 
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     write_tileset("kit", "../craftpix/2 Locations/Tiles/Tileset.png", 16, 11, KIT)
     write_tileset("frames", "../craftpix/5 GUI/Interface/Tileset.png", 15, 7, FRAMES)
-    write_tileset("floors", "../own/floors.png", 4, 5, {})
     if "--maps" in sys.argv[1:]:
-        write_map("meadow", meadow())
-        write_map("factory", factory())
+        for level, slices in (("meadow", meadow()), ("factory", factory())):
+            for ending, slice_ in slices.items():
+                write_map(level + ending, slice_)
