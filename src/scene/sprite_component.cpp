@@ -588,17 +588,7 @@ void register_sprite_component() {
           attr<Category>("Shadows"),
           attr<Order>(25)});
   // Surface (spec/42_sprite_surface/DESIGN.md section 3.1).
-  proto->addField(
-      "texture_filter"_rkey,
-      field{
-          "Inherit"_rkey,
-          attr<DisplayName>("Texture Filter"),
-          attr<Description>("How the image is sampled. \"Nearest\": whole texels, for pixel art at whole-number "
-                            "zooms. \"Linear\": smooth. \"PixelArt\": sharp texels with antialiased edges, for "
-                            "pixel art in perspective or isometric views, rotated or at any zoom. \"Inherit\": "
-                            "as the layer, the project's render.texture_filter, then the atlas."),
-          attr<Enum>(Enum::table{{"Inherit", 0}, {"Nearest", 1}, {"Linear", 2}, {"PixelArt", 3}}),
-          attr<Category>("Surface"), attr<Order>(3)});
+  add_texture_filter_field(*proto, "Surface", 3);
   proto->addField(
       "image"_rkey,
       field{

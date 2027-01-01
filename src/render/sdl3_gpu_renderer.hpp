@@ -33,6 +33,7 @@
 #include "src/render/sdl3_cursor.hpp"
 #include "src/render/target_cache.hpp"
 
+#include <array>
 #include <imgui/imgui_renderer.hpp>
 
 #include <SDL3/SDL.h>
@@ -278,7 +279,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUSampler* nearest_sampler_ = nullptr; ///< For texture_filter::Nearest textures.
   SDL_GPUSampler* linear_repeat_sampler_ = nullptr; ///< texture_wrap::Repeat overrides.
   SDL_GPUSampler* nearest_repeat_sampler_ = nullptr;
-  SDL_GPUSampler* mipmap_sampler_ = nullptr; ///< `gpu_sampler_state::mipmaps`.
+  /// Index: `gpu_sampler_state::mip_levels` - 1.
+  std::array<SDL_GPUSampler*, kMaxMipLevels> mipmap_samplers_{};
   std::atomic<bool> quit_{false};
   bool fullscreen_ = false;
   bool vsync_ = false;

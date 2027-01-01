@@ -176,6 +176,15 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   default_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  // With mipmaps (spec/73_texture_filtering), one per limit; the others read
+  // the full-size image only (max_lod 0).
+  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+  for (SDL_GPUSampler*& sampler : mipmap_samplers_) {
+    sampler_info.max_lod += 1.0f;
+    sampler = SDL_CreateGPUSampler(device_, &sampler_info);
+  }
+  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+  sampler_info.max_lod = 0.0f;
   // Point sampling for textures registered via set_texture_filter(Nearest)
   // (pixel-art atlases, spec/13_asset_toolchains/DESIGN.md).
   sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
@@ -190,14 +199,6 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
   sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
   linear_repeat_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
-  // The geometry pass's sampler (spec/73_texture_filtering); the ones above
-  // read the full-size image only (max_lod 0).
-  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-  sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.max_lod = static_cast<float>(kMaxMipLevels);
-  mipmap_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
   ImPlot::CreateContext(); // for Plot widgets (the performance panel)
@@ -280,10 +281,15 @@ void sdl3_gpu_renderer::teardown() {
   if (nearest_sampler_)
     SDL_ReleaseGPUSampler(device_, nearest_sampler_);
   nearest_sampler_ = nullptr;
-  for (SDL_GPUSampler** sampler : {&linear_repeat_sampler_, &nearest_repeat_sampler_, &mipmap_sampler_}) {
+  for (SDL_GPUSampler** sampler : {&linear_repeat_sampler_, &nearest_repeat_sampler_}) {
     if (*sampler)
       SDL_ReleaseGPUSampler(device_, *sampler);
     *sampler = nullptr;
+  }
+  for (SDL_GPUSampler*& sampler : mipmap_samplers_) {
+    if (sampler)
+      SDL_ReleaseGPUSampler(device_, sampler);
+    sampler = nullptr;
   }
 
   // Only when setup() got as far as creating the ImGui context (same guard
@@ -533,7 +539,7 @@ SDL_GPUTexture* sdl3_gpu_renderer::create_path_texture(uint32_t width, uint32_t 
   info.width = width;
   info.height = height;
   info.layer_count_or_depth = 1;
-  info.num_levels = 1 + mip_levels_of(width, height);
+  info.num_levels = static_cast<Uint32>(1 + mip_levels_of(width, height));
   info.sample_count = SDL_GPU_SAMPLECOUNT_1;
   return SDL_CreateGPUTexture(device_, &info);
 }
@@ -1087,8 +1093,8 @@ void sdl3_gpu_renderer::bind_samplers(
     sampler_bindings_[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
     const gpu_sampler_state state = sampler_state_for(overrides, i, textures[i], batch);
     const bool nearest = state.filter == texture_filter::Nearest;
-    if (state.mipmaps)
-      sampler_bindings_[i].sampler = mipmap_sampler_;
+    if (state.mip_levels > 0)
+      sampler_bindings_[i].sampler = mipmap_samplers_[std::min<int>(state.mip_levels, kMaxMipLevels) - 1];
     else if (state.wrap == texture_wrap::Repeat)
       sampler_bindings_[i].sampler = nearest ? nearest_repeat_sampler_ : linear_repeat_sampler_;
     else

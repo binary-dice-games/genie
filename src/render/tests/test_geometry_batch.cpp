@@ -39,13 +39,6 @@ quad tagged(float tag) {
   return q;
 }
 
-struct mock_deferred_renderer_with_mipmaps : test::mock_deferred_renderer {
-  mock_deferred_renderer_with_mipmaps() {
-    set_texture_filter(texture(20), texture_filter::Nearest);
-    set_texture_filter(texture(21), texture_filter::Nearest, 3);
-  }
-};
-
 class FrameBuilderTest : public ::testing::Test {
  protected:
   FrameBuilderTest() {
@@ -229,82 +222,67 @@ TEST(PackedVertexTest, KeepsWhatTheShadersRead) {
 
 // ── Filtering (spec/73_texture_filtering) ───────────────────────────────────
 
-TEST(PackedVertexTest, KeepsHowTheTextureIsSampled) {
-  for (const texture_filter filter : {texture_filter::Linear, texture_filter::Nearest, texture_filter::PixelArt})
-    for (uint8_t levels = 0; levels <= kMaxMipLevels; ++levels) {
-      vertex_material in;
-      in.sampling = {filter, levels};
-      vertex_material out;
-      unpack_vertex(pack_vertex({}, in), &out);
-      EXPECT_EQ(out.sampling.filter, filter);
-      EXPECT_EQ(out.sampling.mip_levels, levels);
-      EXPECT_EQ(out.style, 0u);
-    }
+TEST(PackedVertexTest, KeepsWhetherItIsPixelArt) {
+  for (const bool pixel_art : {false, true}) {
+    vertex_material in, out;
+    in.pixel_art = pixel_art;
+    unpack_vertex(pack_vertex({}, in), &out);
+    EXPECT_EQ(out.pixel_art, pixel_art);
+    EXPECT_EQ(out.style, 0u);
+  }
+  vertex_material glyph, out;
+  glyph.text = true;
+  glyph.style = 1;
+  unpack_vertex(pack_vertex({}, glyph), &out);
+  EXPECT_FALSE(out.pixel_art); // the same bits
 }
 
-TEST_F(FrameBuilderTest, QuadsTakeTheSetFilterOrTheirTexturesOwn) {
+TEST_F(FrameBuilderTest, QuadsGetTheSamplerOfTheSetFilterOrOfTheirTexture) {
   test::mock_deferred_renderer renderer;
   renderer.set_texture_filter(texture(10), texture_filter::Nearest, 2);
   frame.begin(pipeline(1), texture(9), kTextureSlots, &renderer);
-  add(brick);
+  const gpu_sampler_state nearest{texture_filter::Nearest}, linear{texture_filter::Linear},
+      mipmapped{texture_filter::Linear, texture_wrap::Clamp, 2};
+  const auto sampler = [&](size_t quad) {
+    return frame.main.samplers_of(frame.main.runs[0])[material_of(quad).albedo_slot];
+  };
+  text_style style;
+  add({texture(10)});
   add({texture(20)});
   frame.set_filter(texture_filter::PixelArt);
-  add(brick);
-  text_style style;
-  add({texture(30), {}, nullptr, &style});
+  add({texture(10)});
+  add({texture(30), {}, nullptr, &style}); // text has its own rules
+  frame.set_filter(texture_filter::Linear);
+  add({texture(10)});
   frame.set_filter(std::nullopt);
-  add(brick);
-  EXPECT_EQ(frame.main.runs.size(), 1u); // the filter is the vertices', not the draw call's
-  EXPECT_EQ(material_of(0).sampling.filter, texture_filter::Nearest);
-  EXPECT_EQ(material_of(0).sampling.mip_levels, 2);
-  EXPECT_EQ(material_of(1).sampling.filter, texture_filter::Linear);
-  EXPECT_EQ(material_of(1).sampling.mip_levels, 0);
-  EXPECT_EQ(material_of(2).sampling.filter, texture_filter::PixelArt);
-  EXPECT_EQ(material_of(2).sampling.mip_levels, 2); // always the atlas's
-  EXPECT_TRUE(material_of(3).text);
-  EXPECT_EQ(material_of(4).sampling.filter, texture_filter::Nearest);
+  add({texture(10)});
+  ASSERT_EQ(frame.main.runs.size(), 1u); // a second sampler takes a slot, not a draw call
+  EXPECT_EQ(frame.main.runs[0].texture_count, 4u);
+  EXPECT_EQ(sampler(0), nearest);
+  EXPECT_EQ(sampler(1), linear);
+  EXPECT_EQ(sampler(2), mipmapped); // as many mipmaps as the atlas allows
+  EXPECT_EQ(sampler(3), linear);
+  EXPECT_EQ(sampler(4), mipmapped);
+  EXPECT_EQ(sampler(5), nearest);
+  for (size_t quad = 0; quad < 6; ++quad)
+    EXPECT_EQ(material_of(quad).pixel_art, quad == 2) << quad;
 
   frame.set_filter(texture_filter::Nearest);
   frame.begin(pipeline(1), texture(9));
   add({texture(20)});
-  EXPECT_EQ(material_of(0).sampling.filter, texture_filter::Linear); // begin() forgets it
+  EXPECT_EQ(sampler(0), linear); // begin() forgets it
 }
 
-TEST_F(FrameBuilderTest, TexturesGetTheCheapestSamplerAndRunsTheShaderThatServes) {
-  mock_deferred_renderer_with_mipmaps renderer;
-  frame.begin(pipeline(1), texture(9), kTextureSlots, &renderer, pipeline(5));
-  const auto sampler = [&](size_t slot) { return frame.main.samplers_of(frame.main.runs.back())[slot]; };
-  const auto filters = [&] { return frame.main.runs.back().filters; };
-  const gpu_sampler_state nearest{texture_filter::Nearest}, linear{texture_filter::Linear},
-      mipmapped{texture_filter::Linear, texture_wrap::Clamp, true};
-  text_style style;
-  add({texture(20)}); // nearest
-  add({texture(21)}); // nearest, with mipmaps
-  add({texture(22)}); // linear
-  add({texture(30), {}, nullptr, &style});
-  EXPECT_EQ(sampler(0), nearest);
-  EXPECT_EQ(sampler(1), nearest);
-  EXPECT_EQ(sampler(2), linear);
-  EXPECT_EQ(sampler(3), linear);
-  EXPECT_FALSE(filters()); // the samplers do it all
-  frame.set_filter(texture_filter::Linear);
-  add({texture(20)});
-  EXPECT_EQ(sampler(0), linear); // shared with the nearest quad before
-  EXPECT_TRUE(filters());
-  add({texture(21)});
-  EXPECT_EQ(sampler(1), mipmapped);
-  EXPECT_EQ(frame.main.runs.size(), 1u);
-
-  frame.begin(pipeline(1), texture(9), kTextureSlots, &renderer, pipeline(5));
-  frame.set_filter(texture_filter::PixelArt);
-  add({texture(30), {}, nullptr, &style}); // text has its own rules
-  EXPECT_FALSE(filters());
-  add({texture(20)});
-  EXPECT_EQ(sampler(1), linear);
-  EXPECT_TRUE(filters());
+TEST_F(FrameBuilderTest, AFullTableCountsASecondSamplerAsATexture) {
+  frame.begin(pipeline(1), texture(9), 2);
+  add({texture(10)});
+  add({texture(11)});
+  frame.set_filter(texture_filter::Nearest);
+  add({texture(10)});
+  EXPECT_EQ(frame.main.runs.size(), 2u);
 }
 
-TEST_F(FrameBuilderTest, ASpriteShadersFilterIsItsRuns) {
+TEST_F(FrameBuilderTest, ASpriteShadersRunHasOneSampler) {
   const ImTextureID own[] = {texture(10), texture(11)};
   const sprite_program glow{pipeline(2), own, {}};
   const quad_material shaded{texture(10), texture(11), &glow};
@@ -314,9 +292,9 @@ TEST_F(FrameBuilderTest, ASpriteShadersFilterIsItsRuns) {
   frame.set_filter(texture_filter::Nearest);
   add(shaded);
   ASSERT_EQ(frame.main.runs.size(), 2u);
-  EXPECT_EQ(frame.main.runs[0].filter, texture_filter::PixelArt);
-  EXPECT_EQ(frame.main.runs[1].filter, texture_filter::Nearest);
-  EXPECT_TRUE(frame.main.samplers_of(frame.main.runs[0])[0].mipmaps);
+  EXPECT_TRUE(material_of(0).pixel_art);
+  EXPECT_FALSE(material_of(2).pixel_art);
+  EXPECT_EQ(frame.main.samplers_of(frame.main.runs[0])[0].filter, texture_filter::Linear);
   EXPECT_EQ(frame.main.samplers_of(frame.main.runs[1])[1].filter, texture_filter::Nearest);
 }
 

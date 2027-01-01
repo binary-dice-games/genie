@@ -76,8 +76,7 @@ ImTextureID load_noise(deferred_capable_renderer& gpu) {
 /// The ground of @p view under @p texture, drawn with @p filter.
 picture draw_ground(deferred_capable_renderer& gpu, ImTextureID texture, const view_2d& view, texture_filter filter) {
   frame_builder frame;
-  frame.begin(gpu.create_gpu_pipeline(geometry_pipeline_desc()), texture, kTextureSlots, &gpu,
-      gpu.create_gpu_pipeline(geometry_pipeline_desc(true)));
+  frame.begin(gpu.create_gpu_pipeline(geometry_pipeline_desc()), texture, kTextureSlots, &gpu);
   frame.set_filter(filter);
   geometry_vertex tmpl{};
   tmpl.r = tmpl.g = tmpl.b = tmpl.a = 1.0f;
@@ -188,9 +187,9 @@ TEST_P(TextureFilteringTest, PixelArtDoesNotFlickerOnTiltedGround) {
       const int pixel_art = worst_step(gpu, noise, view, texture_filter::PixelArt);
       EXPECT_GT(nearest, 200); // a texel appears or vanishes at once
       EXPECT_LT(pixel_art, 60); // it fades
-      const double steady = flicker(gpu, noise, view, texture_filter::PixelArt);
-      RecordProperty(std::string(name) + "_flicker", std::to_string(steady));
-      EXPECT_LT(steady, flicker(gpu, noise, view, texture_filter::Nearest));
+      RecordProperty(std::string(name) + "_worst_step", pixel_art);
+      EXPECT_LT(flicker(gpu, noise, view, texture_filter::PixelArt),
+          flicker(gpu, noise, view, texture_filter::Nearest));
     }
   });
 }

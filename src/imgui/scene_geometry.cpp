@@ -277,11 +277,9 @@ void scene_walk::run() {
   flat_normal_ = f_.gpu.create_solid_texture(128, 128, 255, 255);
   white_ = f_.gpu.create_solid_texture(255, 255, 255, 255);
   // The geometry's storage is kept between frames.
-  const auto pipeline = [&](bool filters) {
-    return pipeline_library::builtin(f_.gpu, pipeline_key(pipeline_kind::geometry, {filters ? 1u : 0u}),
-        [&] { return geometry_pipeline_desc(filters); });
-  };
-  geometry_.begin(pipeline(false), white_, f_.settings.batch_textures, &f_.gpu, pipeline(true));
+  const gpu_pipeline_id pipeline = pipeline_library::builtin(
+      f_.gpu, pipeline_key(pipeline_kind::geometry), [&] { return geometry_pipeline_desc(); });
+  geometry_.begin(pipeline, white_, f_.settings.batch_textures, &f_.gpu);
   if (f_.measured)
     geometry_.stats = &f_.stats;
   // Only what an ambient light (or none) reaches looks flat without it.

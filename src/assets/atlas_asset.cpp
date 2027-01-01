@@ -147,7 +147,7 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
   content next;
   next.generation = last_generation.fetch_add(1, std::memory_order_relaxed) + 1;
   next.filter = texture_filter_named(manifest.filter).value_or(texture_filter::Linear);
-  next.mip_levels = std::clamp(manifest.mip_levels, 0, 6);
+  next.mip_levels = std::clamp(manifest.mip_levels, 0, kMaxMipLevels);
   next.page_size = {static_cast<float>(manifest.page_width), static_cast<float>(manifest.page_height)};
   next.albedo_pages = manifest.albedo_pages;
   next.normal_pages = manifest.normal_pages;

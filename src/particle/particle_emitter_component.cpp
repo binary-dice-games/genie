@@ -239,17 +239,7 @@ void register_particle_emitter_component() {
           attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
                             "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
           attr<Category>("Rendering"), attr<Order>(17)});
-  proto->addField(
-      "texture_filter"_rkey,
-      field{
-          "Inherit"_rkey,
-          attr<DisplayName>("Texture Filter"),
-          attr<Description>("How the particle images are sampled. \"Nearest\": whole texels, for pixel art at whole-number "
-                            "zooms. \"Linear\": smooth. \"PixelArt\": sharp texels with antialiased edges, for "
-                            "pixel art in perspective or isometric views, rotated or at any zoom. \"Inherit\": "
-                            "as the layer, the project's render.texture_filter, then the atlas."),
-          attr<Enum>(Enum::table{{"Inherit", 0}, {"Nearest", 1}, {"Linear", 2}, {"PixelArt", 3}}),
-          attr<Category>("Rendering"), attr<Order>(17)});
+  add_texture_filter_field(*proto, "Rendering", 17);
   proto->addField(
       "ground_orientation"_rkey,
       field{

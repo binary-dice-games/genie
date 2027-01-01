@@ -29,7 +29,6 @@ struct named_shader {
 constexpr named_shader kShaders[] = {
     {"geometry.vert", shaders::kGeometryVertSrc},
     {"geometry.frag", shaders::kGeometryFragSrc},
-    {"geometry_filter.frag", shaders::kGeometryFilterFragSrc},
     {"lighting.vert", shaders::kLightingVertSrc},
     {"lighting.frag", shaders::kLightingFragSrc},
     {"lighting_targets.frag", shaders::kLightingTargetsFragSrc},

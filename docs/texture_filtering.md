@@ -62,5 +62,5 @@ also in the Inspector of the atlas.
   transparent pixel around a sprite to have its outline blended.
 - A sprite shader gets this through `genie_sprite_albedo()` and
   `genie_sprite_normal()`. `texture(albedo_tex, uv)` has no `PixelArt`
-  edges and no limit on the mipmaps.
+  edges.
 - Shadows cast by sprites are sampled as the atlas says, without mipmaps.

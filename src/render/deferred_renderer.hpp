@@ -82,9 +82,9 @@ enum class gpu_target_format : uint8_t { RGBA8, RGBA16F };
 struct gpu_sampler_state {
   texture_filter filter = texture_filter::Linear;
   texture_wrap wrap = texture_wrap::Clamp;
-  /// `Linear` only: trilinear between the mipmaps. Otherwise the
-  /// full-size image is sampled.
-  bool mipmaps = false;
+  /// Mipmaps read below the full-size image, at most `kMaxMipLevels`. Only
+  /// clamped `Linear` samplers have them.
+  uint8_t mip_levels = 0;
   bool operator==(const gpu_sampler_state&) const = default;
 };
 
@@ -191,20 +191,9 @@ struct quad_batch {
   std::span<const gpu_sampler_state> samplers = {};
 };
 
-/// @brief How a texture is drawn where nothing else says so.
-struct texture_sampling {
-  texture_filter filter = texture_filter::Linear;
-  /// Mipmaps the geometry pass may use below the full-size image: those small
-  /// enough for the padding between an atlas's images. 0 for other textures.
-  uint8_t mip_levels = 0;
-};
-
-/// Mipmaps made for a path texture, below its full-size image.
-inline constexpr uint32_t kMaxMipLevels = 6;
-
 /// @brief The mipmaps a @p width x @p height path texture gets.
-constexpr uint32_t mip_levels_of(uint32_t width, uint32_t height) {
-  uint32_t levels = 0;
+constexpr int mip_levels_of(uint32_t width, uint32_t height) {
+  int levels = 0;
   for (uint32_t side = width > height ? width : height; side > 1 && levels < kMaxMipLevels; side /= 2)
     ++levels;
   return levels;
@@ -213,7 +202,7 @@ constexpr uint32_t mip_levels_of(uint32_t width, uint32_t height) {
 /// @brief Bytes of a @p width x @p height RGBA8 path texture and its mipmaps.
 constexpr uint64_t path_texture_bytes(uint32_t width, uint32_t height) {
   uint64_t bytes = 0;
-  for (uint32_t level = 0; level <= mip_levels_of(width, height); ++level) {
+  for (int level = 0; level <= mip_levels_of(width, height); ++level) {
     const uint64_t w = width >> level, h = height >> level;
     bytes += (w ? w : 1) * (h ? h : 1) * 4u;
   }
@@ -564,13 +553,13 @@ class deferred_capable_renderer {
     if (filter == texture_filter::Linear && mip_levels == 0)
       sampling_.erase(tex);
     else
-      sampling_[tex] = {filter, mip_levels};
+      sampling_[tex] = {filter, texture_wrap::Clamp, mip_levels};
   }
 
   /// @brief What `set_texture_filter()` registered for @p tex.
-  texture_sampling sampling_of(ImTextureID tex) const {
+  gpu_sampler_state sampling_of(ImTextureID tex) const {
     const auto it = sampling_.find(tex);
-    return it != sampling_.end() ? it->second : texture_sampling{};
+    return it != sampling_.end() ? it->second : gpu_sampler_state{};
   }
 
   /**
@@ -738,7 +727,7 @@ class deferred_capable_renderer {
   std::optional<std::pair<uint64_t, view_region>> scene_region_;
   std::optional<std::pair<uint64_t, view_region>> game_region_;
   bool force_rgba8_ = false;
-  std::unordered_map<ImTextureID, texture_sampling> sampling_;
+  std::unordered_map<ImTextureID, gpu_sampler_state> sampling_;
   struct texture_use {
     std::string src;
     uint64_t frame = 0; ///< `frames_presented()` at the last use.

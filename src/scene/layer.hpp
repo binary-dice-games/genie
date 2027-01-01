@@ -151,8 +151,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief Cached `"texture_filter"`: how the images of the layer's objects
   ///        are sampled unless their components say; none (`"Inherit"`): as the project.
   std::optional<genie::texture_filter> filter() const {
-    return texture_filter_of(cached_field_or<bison::key_t>(
-        *this, texture_filter_field_, bison::key_t{"texture_filter"}, bison::key_t{"Inherit"}));
+    return texture_filter_of(*this, texture_filter_field_);
   }
   /// @brief Cached `"screen_space"` (default `false`).
   bool screen_space() const {

@@ -8,15 +8,14 @@
  * the body in `src/imgui/shaders/<name>.glsl` that glslc also compiles to
  * SPIR-V for `sdl3_gpu_renderer`, behind the dialect macros of
  * `src/imgui/shaders/dialect.glsl` (spec/66 CLN-6, `cmake/compose_shader.cmake`).
- * Constants: `kGeometryVertSrc`, `kGeometryFragSrc`, `kGeometryFilterFragSrc`,
- * `kLightingVertSrc` (also the vertex stage of every full-screen pass), `kLightingFragSrc`,
+ * Constants: `kGeometryVertSrc`, `kGeometryFragSrc`, `kLightingVertSrc` (also
+ * the vertex stage of every full-screen pass), `kLightingFragSrc`,
  * `kShadowStampVertSrc`, `kShadowStampGroundFragSrc`,
  * `kShadowStampReceiveFragSrc`, `kShadowEraseFragSrc`, `kShadowBlurFragSrc`.
  */
 #pragma once
 
 #include "genie_shader_text/geometry.frag.hpp"
-#include "genie_shader_text/geometry_filter.frag.hpp"
 #include "genie_shader_text/geometry.vert.hpp"
 #include "genie_shader_text/lighting.frag.hpp"
 #include "genie_shader_text/lighting_ambient.frag.hpp"

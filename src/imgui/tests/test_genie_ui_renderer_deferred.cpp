@@ -1187,7 +1187,7 @@ TEST_F(RenderViewportDeferredTest, ComponentLayerProjectAndAtlasSayTheFilterInTh
     std::vector<texture_filter> out;
     for (const auto& draw : renderer.draws)
       if (draw.pass_index == 0)
-        out.insert(out.end(), static_cast<size_t>(draw.vertex_count) / 4, draw.sampling.filter);
+        out.insert(out.end(), static_cast<size_t>(draw.vertex_count) / 4, draw.filter);
     return out;
   };
   const genie::scene_ptr scene = gs->scene_manager->find("DeferredTestScene"_key);

@@ -17,7 +17,7 @@ layout(location = 2) in vec4 in_color; // tint, times data1's scale
 // height (16) | emissive (8) | albedo slot (4) | normal slot (4)
 layout(location = 3) in uint in_data0;
 // upright kind (3) | text | flat normal | negative x, y | turn (2) |
-// text style, or filter (2) and mipmaps (3) (6) | tint scale (2) | upright offset (15)
+// text style, or 1 for pixel art (6) | tint scale (2) | upright offset (15)
 layout(location = 4) in uint in_data1;
 
 VARYING(0) out vec2 v_uv;
@@ -27,7 +27,7 @@ VARYING(3) out vec2 v_facing;
 VARYING(4) out vec2 v_normal_sign;
 VARYING(5) flat out float v_normal_turn;
 // albedo slot (4) | normal slot (4) | text | flat normal | text style, or
-// filter and mipmaps (6); of a sprite shader's quad only the last is used.
+// 1 for pixel art (6); of a sprite shader's quad only the last is used.
 VARYING(6) flat out uint v_material;
 
 void main() {

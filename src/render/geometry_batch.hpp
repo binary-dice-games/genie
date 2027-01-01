@@ -85,7 +85,7 @@ struct packed_vertex {
   uint8_t r, g, b, a; ///< unorm, times the scale in `data1`
   uint32_t data0;   ///< height (16) | emissive (8) | albedo slot (4) | normal slot (4)
   /// Upright kind, text, flat normal, normal signs and turn, text style or
-  /// sampling, tint scale, offset.
+  /// pixel art, tint scale, offset.
   uint32_t data1;
 };
 
@@ -103,7 +103,7 @@ struct vertex_material {
   bool flat_normal = false; ///< No normal map: `normal_slot` is unused.
   bool text = false;        ///< A glyph: `albedo_slot` is its page.
   uint32_t style = 0;       ///< Index into the run's text styles.
-  texture_sampling sampling; ///< Of any quad but a glyph, which has a style instead.
+  bool pixel_art = false;   ///< `texture_filter::PixelArt`; never of a glyph.
 };
 
 packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& material = {});
@@ -152,10 +152,6 @@ struct geometry_run {
   uint32_t first_texture = 0, texture_count = 0;
   uint32_t first_uniform = 0, uniform_size = 0; ///< A sprite shader's block.
   uint32_t first_style = 0, style_count = 0;    ///< Built-in runs' text styles.
-  texture_filter filter{}; ///< Of a sprite shader's albedo and normal.
-  /// Built-in runs: some quad needs mipmaps, pixel-art edges, or another
-  /// filter than its texture's sampler, so the filtering shader draws them.
-  bool filters = false;
   int32_t scissor = -1; ///< Index into `geometry_list::scissors`; -1 none.
   bool builtin = true;  ///< Drawn by the built-in shader and its 16 samplers.
 };
@@ -167,10 +163,9 @@ struct geometry_list {
   std::vector<aux_vertex> aux;         ///< Parallel to `vertices`; empty without aux data.
   std::vector<geometry_run> runs;
   std::vector<ImTextureID> textures;
-  /// Parallel to `textures`: the cheapest sampler that serves the run's quads.
+  /// Parallel to `textures`. A texture drawn with two samplers is in a run's
+  /// table twice.
   std::vector<gpu_sampler_state> samplers;
-  /// Draws the built-in runs with `filters`; null: their own pipeline.
-  gpu_pipeline_id filter_pipeline = nullptr;
   std::vector<uint8_t> uniforms;
   std::vector<text_style> styles;
   std::vector<rect> scissors; ///< Clip-space (UI masks, spec/44_game_ui section 9.3).
@@ -261,10 +256,8 @@ class frame_builder {
   ///        at most `kTextureSlots`); 1 or less: one albedo and normal pair.
   /// @param textures      Says how each texture is sampled
   ///        (`set_texture_filter()`); null: linear, without mipmaps.
-  /// @param filter_pipeline  `geometry_pipeline_desc(true)`'s, for the runs
-  ///        with `geometry_run::filters`.
   void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots,
-      const deferred_capable_renderer* textures = nullptr, gpu_pipeline_id filter_pipeline = nullptr);
+      const deferred_capable_renderer* textures = nullptr);
 
   /// @brief The white texture given to begin().
   ImTextureID white() const { return white_; }
@@ -293,7 +286,7 @@ class frame_builder {
 
  private:
   geometry_run& run_for(const quad_material& material, vertex_material& slots);
-  texture_sampling sampling_for(ImTextureID albedo, bool text);
+  gpu_sampler_state sampling_for(ImTextureID albedo, bool text);
 
   geometry_list* current_ = &main;
   gpu_pipeline_id geometry_pipeline_ = nullptr;
@@ -306,7 +299,7 @@ class frame_builder {
   const deferred_capable_renderer* textures_ = nullptr;
   /// The last answer of sampling_for(), before `filter_`.
   ImTextureID sampled_{};
-  texture_sampling sampling_;
+  gpu_sampler_state sampling_;
   bool record_aux_ = false;
 };
 

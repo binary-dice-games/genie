@@ -226,7 +226,6 @@ endfunction()
 
 genie_gl_shader(geometry.vert gl_gbuffer_shaders kGeometryVertSrc)
 genie_gl_shader(geometry.frag gl_gbuffer_shaders kGeometryFragSrc)
-genie_gl_shader(geometry.frag gl_gbuffer_shaders kGeometryFilterFragSrc geometry_filter.frag "TEXTURE_FILTERS 1")
 genie_gl_shader(lighting.vert gl_gbuffer_shaders kLightingVertSrc)
 # The variants of the lighting pass, numbered as in lighting.frag.glsl.
 genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingFragSrc)
@@ -690,6 +689,8 @@ add_library(genie_core STATIC
   scene/sprite_component.cpp
   scene/shown_image.hpp
   scene/shown_image.cpp
+  scene/texture_filter_field.hpp
+  scene/texture_filter_field.cpp
   scene/mesh_slicing.hpp
   scene/mesh_slicing.cpp
   scene/animated_sprite_component.hpp
@@ -996,7 +997,6 @@ if(GENIE_ENABLE_SDL3_GPU)
   # name:stage, or name:stage:body:define for a variant of another body.
   foreach(shader
       geometry:vert geometry:frag lighting:vert lighting:frag
-      "geometry_filter:frag:geometry:TEXTURE_FILTERS 1"
       "lighting_targets:frag:lighting:LIGHTING_VARIANT 1"
       "lighting_lit:frag:lighting:LIGHTING_VARIANT 2"
       "lighting_ambient:frag:lighting:LIGHTING_VARIANT 3"
@@ -1059,7 +1059,6 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${genie_shader_gen_dir}/geometry_vert_spv.h
     ${genie_shader_gen_dir}/geometry_frag_spv.h
-    ${genie_shader_gen_dir}/geometry_filter_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
     ${genie_shader_gen_dir}/lighting_targets_frag_spv.h

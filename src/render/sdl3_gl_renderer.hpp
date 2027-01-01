@@ -344,9 +344,9 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   std::unordered_multimap<uint64_t, compiled_pipeline> pipeline_cache_;
   bound_state bound_;
   std::array<GLuint, kMaxUnits> bound_samplers_{};
-  static constexpr int kMipmapSampler = 4;
-  static constexpr int kSamplerObjects = 5;
-  GLuint sampler_objects_[kSamplerObjects]{}; ///< Index: nearest + 2 * repeat, or kMipmapSampler.
+  static constexpr int kMipmapSamplers = 4; ///< The first of one per mipmap limit, from 1.
+  static constexpr int kSamplerObjects = kMipmapSamplers + kMaxMipLevels;
+  GLuint sampler_objects_[kSamplerObjects]{}; ///< Index: nearest + 2 * repeat, or from kMipmapSamplers on.
 
   // Geometry of draw_quads(): a ring of streamed buffers, one VAO, and the
   // indices of every quad.

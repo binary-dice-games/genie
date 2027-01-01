@@ -18,39 +18,19 @@ constexpr std::array<const char*, 13> kDeclaredNames = {
 
 // The bodies follow geometry.frag.glsl, in the common subset of GLSL 4.50,
 // 3.30 and ES 3.00.
-// genie_filtered() is texture_slots.glsl's places_to_read() and slot_filtered(), with the bound
-// sampler doing nearest filtering and the footprint taken from v_uv, so a
-// shader's jumps in uv do not select a mipmap.
+// genie_filtered() is geometry.frag.glsl's pixel_art_uv() and a read through
+// the bound sampler. The derivatives are v_uv's, so that a shader's jumps in
+// uv do not select a mipmap.
 constexpr const char* kSpriteHelpers = R"GLSL(vec4 genie_filtered(sampler2D tex, vec2 uv) {
-  uint filtering = (v_material >> 10u) & 3u;
-  float max_level = float((v_material >> 12u) & 7u);
-  if (filtering == 1u)
-    return textureLod(tex, uv, 0.0);
-  vec2 texels = vec2(textureSize(tex, 0));
-  vec2 dx = dFdx(v_uv) * texels;
-  vec2 dy = dFdy(v_uv) * texels;
-  if (filtering == 2u) {
+  vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
+  if (v_material >> 10u == 1u) {
+    vec2 texels = vec2(textureSize(tex, 0));
     vec2 at = uv * texels;
     vec2 edge = floor(at + 0.5);
-    vec2 width = clamp(sqrt(dx * dx + dy * dy), vec2(0.0001), vec2(1.0));
+    vec2 width = clamp(sqrt(dx * dx + dy * dy) * texels, vec2(0.0001), vec2(1.0));
     uv = (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / texels;
   }
-  // A pixel's footprint is a stretched ellipse on tilted ground: read up to
-  // four places along it, from the mipmap as wide as what is left. Done here,
-  // not by the sampler's anisotropy, so that neither leaves the image's padding.
-  float along = dot(dx, dx), across = dot(dy, dy);
-  vec2 axis = along > across ? dx : dy;
-  float major = sqrt(max(along, across));
-  if (major <= 1.0 || max_level < 0.5)
-    return textureLod(tex, uv, 0.0);
-  float minor = max(abs(dx.x * dy.y - dx.y * dy.x) / major, 1.0);
-  float count = clamp(ceil(major / minor - 0.01), 1.0, 4.0);
-  float level = clamp(log2(max(major / count, minor)), 0.0, max_level);
-  axis *= min(1.0, exp2(max_level) / major) / texels;
-  vec4 sum = vec4(0.0);
-  for (float i = 0.5; i < count; i += 1.0)
-    sum += textureLod(tex, uv + axis * (i / count - 0.5), level);
-  return sum / count;
+  return textureGrad(tex, uv, dx, dy);
 }
 vec4 genie_sprite_albedo(vec2 uv) { return v_color * genie_filtered(albedo_tex, uv); }
 vec2 genie_sprite_normal(vec2 uv) {

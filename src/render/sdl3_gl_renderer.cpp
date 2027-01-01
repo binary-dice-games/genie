@@ -593,7 +593,7 @@ GLuint sdl3_gl_renderer::create_rgba16f_texture(uint32_t width, uint32_t height)
 void sdl3_gl_renderer::make_mipmaps(GLuint tex, uint32_t width, uint32_t height) {
   forget_gl_state();
   glBindTexture(GL_TEXTURE_2D, tex);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(mip_levels_of(width, height)));
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mip_levels_of(width, height));
   gl_.GenerateMipmap(GL_TEXTURE_2D);
   glBindTexture(GL_TEXTURE_2D, 0);
 }
@@ -969,10 +969,11 @@ void sdl3_gl_renderer::bind_textures(
   if (!sampler_objects_[0]) {
     gl_.GenSamplers(kSamplerObjects, sampler_objects_);
     for (int i = 0; i < kSamplerObjects; ++i) {
-      const GLint filter = i & 1 ? GL_NEAREST : GL_LINEAR;
-      const GLint wrap = i & 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-      const bool mipmaps = i == kMipmapSampler;
-      gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : filter);
+      const GLint filter = i < kMipmapSamplers && i & 1 ? GL_NEAREST : GL_LINEAR;
+      const GLint wrap = i < kMipmapSamplers && i & 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+      const int mip_levels = i < kMipmapSamplers ? 0 : i - kMipmapSamplers + 1;
+      gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MIN_FILTER, mip_levels ? GL_LINEAR_MIPMAP_LINEAR : filter);
+      gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MAX_LOD, mip_levels);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_MAG_FILTER, filter);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_WRAP_S, wrap);
       gl_.SamplerParameteri(sampler_objects_[i], GL_TEXTURE_WRAP_T, wrap);
@@ -990,7 +991,9 @@ void sdl3_gl_renderer::bind_textures(
     const gpu_sampler_state state = sampler_state_for(overrides, i, textures[i], batch);
     const bool nearest = state.filter == texture_filter::Nearest;
     const bool repeat = state.wrap == texture_wrap::Repeat;
-    const GLuint sampler = sampler_objects_[state.mipmaps ? kMipmapSampler : (nearest ? 1 : 0) + (repeat ? 2 : 0)];
+    const GLuint sampler = sampler_objects_[state.mip_levels > 0
+            ? kMipmapSamplers + std::min<int>(state.mip_levels, kMaxMipLevels) - 1
+            : (nearest ? 1 : 0) + (repeat ? 2 : 0)];
     if (bound_samplers_[i] != sampler) {
       gl_.BindSampler(static_cast<GLuint>(i), sampler);
       bound_samplers_[i] = sampler;

@@ -4,6 +4,7 @@
 
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
+#include "src/math/texture_filter.hpp"
 #include "src/toolchains/atlas_naming.hpp"
 
 #include <stb_image.h>
@@ -146,9 +147,6 @@ std::string logical_image_key(const std::string& base_name, const std::string& a
   return base_name + "\x1f" + anim_name + "\x1f" + std::to_string(frame);
 }
 
-/// The most mipmaps an atlas can ask for, as many as the renderers make.
-constexpr int32_t kMaxAtlasMipmaps = 6;
-
 constexpr int32_t round_up(int32_t value, int32_t step) {
   return (value + step - 1) / step * step;
 }
@@ -157,51 +155,33 @@ constexpr int32_t round_up(int32_t value, int32_t step) {
 ///        average colour of the visible pixels next to them, so filtering and
 ///        mipmaps blend edges without a dark outline. Alpha stays.
 void bleed_colors(std::vector<uint8_t>& rgba, int w, int h, int reach) {
-  const auto at = [&](int x, int y) { return static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x); };
-  std::vector<uint8_t> has_color(static_cast<size_t>(w) * static_cast<size_t>(h));
-  std::vector<std::pair<int, int>> border;
-  for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x)
-      has_color[at(x, y)] = rgba[at(x, y) * 4 + 3] != 0;
-  const auto each_neighbour = [&](int x, int y, const auto& fn) {
-    for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, h - 1); ++ny)
-      for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx)
-        fn(nx, ny);
-  };
-  const auto touches_color = [&](int x, int y) {
-    bool found = false;
-    each_neighbour(x, y, [&](int nx, int ny) { found = found || has_color[at(nx, ny)]; });
-    return found;
-  };
-  for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x)
-      if (!has_color[at(x, y)] && touches_color(x, y))
-        border.emplace_back(x, y);
-  for (int step = 0; step < reach && !border.empty(); ++step) {
-    for (const auto& [x, y] : border) {
+  std::vector<int> ring(static_cast<size_t>(w) * static_cast<size_t>(h)); // steps from a visible pixel; -1: none yet
+  for (size_t i = 0; i < ring.size(); ++i)
+    ring[i] = rgba[i * 4 + 3] ? 0 : -1;
+  bool grew = true;
+  for (int step = 1; step <= reach && grew; ++step) {
+    grew = false;
+    for (int i = 0; i < w * h; ++i) {
+      if (ring[static_cast<size_t>(i)] >= 0)
+        continue;
+      const int x = i % w, y = i / w;
       int sum[3] = {}, count = 0;
-      each_neighbour(x, y, [&](int nx, int ny) {
-        if (has_color[at(nx, ny)] != 1)
-          return;
-        for (size_t c = 0; c < 3; ++c)
-          sum[c] += rgba[at(nx, ny) * 4 + c];
-        ++count;
-      });
+      for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, h - 1); ++ny)
+        for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+          const auto n = static_cast<size_t>(ny * w + nx);
+          if (ring[n] < 0 || ring[n] == step) // only from the ring before
+            continue;
+          for (size_t c = 0; c < 3; ++c)
+            sum[c] += rgba[n * 4 + c];
+          ++count;
+        }
+      if (count == 0)
+        continue;
       for (size_t c = 0; c < 3; ++c)
-        rgba[at(x, y) * 4 + c] = static_cast<uint8_t>((sum[c] + count / 2) / count);
+        rgba[static_cast<size_t>(i) * 4 + c] = static_cast<uint8_t>((sum[c] + count / 2) / count);
+      ring[static_cast<size_t>(i)] = step;
+      grew = true;
     }
-    // Coloured together, so the order of the walk does not show.
-    std::vector<std::pair<int, int>> next;
-    for (const auto& [x, y] : border)
-      has_color[at(x, y)] = 1;
-    for (const auto& [x, y] : border)
-      each_neighbour(x, y, [&](int nx, int ny) {
-        if (has_color[at(nx, ny)])
-          return;
-        has_color[at(nx, ny)] = 2; // queued
-        next.emplace_back(nx, ny);
-      });
-    border = std::move(next);
   }
 }
 
@@ -1004,12 +984,10 @@ bool texture_atlas_toolchain::process(
   // "mipmaps": how many the renderer may use. A texel of mipmap n covers 2^n
   // pixels and must not reach a neighbour, so they raise the padding; left
   // out, there are as many as the padding allows.
-  int32_t mip_levels = 0;
-  while (mip_levels < kMaxAtlasMipmaps && (2 << mip_levels) <= padding)
-    ++mip_levels;
+  int32_t mip_levels = mip_levels_for_padding(padding);
   if (input.meta)
     mip_levels = input.meta->get_as<int32_t>("mipmaps"_key, mip_levels);
-  if (mip_levels < 0 || mip_levels > kMaxAtlasMipmaps) {
+  if (mip_levels < 0 || mip_levels > kMaxMipLevels) {
     error = "texture_atlas toolchain: \"mipmaps\" must be in [0, 6]";
     return false;
   }

@@ -256,8 +256,9 @@ no loop, no light lookups). A view of a menu or a plainly lit scene pays for
 none of what it does not use.
 
 **Texture filtering.** A component, its layer, the project or the atlas chooses
-nearest, linear or antialiased pixel-art sampling, packed per quad into the
-vertices; textures loaded from files have mipmaps. See
+nearest, linear or antialiased pixel-art sampling: a sampler per texture of a
+draw, and a bit of the vertex for pixel art. Textures loaded from files have
+mipmaps. See
 `spec/73_texture_filtering/DESIGN.md`.
 
 **Rebaked pages.** Both the atlas asset and the renderer cache page textures,

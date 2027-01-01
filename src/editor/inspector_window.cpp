@@ -2884,11 +2884,9 @@ void inspector_window::build_meta_settings_section(
                 {"PixelArt", static_cast<int32_t>(texture_filter::PixelArt)}})});
     const int32_t padding = meta->value("padding", 1);
     fields.emplace_back("padding", field{int32_t{padding}, attr<DisplayName>("Padding")});
-    int32_t allowed = 0;
-    while (allowed < 6 && (2 << allowed) <= padding)
-      ++allowed;
     fields.emplace_back("mipmaps",
-        field{int32_t{meta->value("mipmaps", allowed)}, attr<DisplayName>("Mipmaps"), attr<Range>(0.0, 6.0),
+        field{int32_t{meta->value("mipmaps", mip_levels_for_padding(padding))}, attr<DisplayName>("Mipmaps"),
+            attr<Range>(0.0, double{kMaxMipLevels}),
             attr<Description>("Halved sizes used where the images are drawn smaller than they are, such as far "
                               "ground in perspective. Each one doubles the padding needed (3: 8 pixels).")});
     const int32_t square = meta->value("page_size", 4096);

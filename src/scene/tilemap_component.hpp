@@ -349,8 +349,7 @@ class tilemap_component : public component {
   /// @brief Cached `"texture_filter"`: how the tiles are sampled; none
   ///        (`"Inherit"`): as the layer says (spec/73_texture_filtering).
   std::optional<genie::texture_filter> filter() const {
-    return texture_filter_of(cached_field_or<bison::key_t>(
-        *this, texture_filter_field_, bison::key_t{"texture_filter"}, bison::key_t{"Inherit"}));
+    return texture_filter_of(*this, texture_filter_field_);
   }
 
   /// @brief `"loop"`: false plays each tile animation once.

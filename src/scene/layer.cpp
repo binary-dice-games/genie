@@ -648,18 +648,7 @@ void register_layer() {
           attr<Description>("Screen-space layers only: drawn over the camera's finished post-processing "
                             "(a HUD that stays crisp). Always drawn above post-processed layers."),
           attr<Category>("Rendering"), attr<Order>(7)});
-  proto->addField(
-      "texture_filter"_rkey,
-      field{
-          "Inherit"_rkey,
-          attr<DisplayName>("Texture Filter"),
-          attr<Description>("How the images of this layer are sampled, unless a component says otherwise. "
-                            "\"Nearest\": whole texels, for pixel art at whole-number zooms (a HUD). "
-                            "\"Linear\": smooth. \"PixelArt\": sharp texels with antialiased edges, for pixel "
-                            "art in perspective or isometric views. \"Inherit\": the project's "
-                            "render.texture_filter, then the atlas."),
-          attr<Enum>(Enum::table{{"Inherit", 0}, {"Nearest", 1}, {"Linear", 2}, {"PixelArt", 3}}),
-          attr<Category>("Rendering"), attr<Order>(7)});
+  add_texture_filter_field(*proto, "Rendering", 7);
   proto->addField(
       "sort_mode"_rkey,
       field{
@@ -684,9 +673,6 @@ void register_layer() {
   (void)"Index"_rkey;
   (void)"YSort"_rkey;
   (void)"Axis"_rkey;
-  (void)"Nearest"_rkey;
-  (void)"Linear"_rkey;
-  (void)"PixelArt"_rkey;
   proto->addMethod(
       "parallax_scale"_rkey,
       method{
