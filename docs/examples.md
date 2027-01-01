@@ -264,7 +264,8 @@ writes the whole G-buffer. Stay within the common GLSL 3.30 / ES 3.00 subset
 numbers in errors.
 
 - **Varyings**: `v_uv` (addresses the atlas page, not the image),
-  `v_emissive`, `v_color`, `v_facing`, `v_normal_sign`, `v_normal_turn`.
+  `v_emissive`, `v_color`, `v_facing`, `v_normal_sign`, `v_normal_turn`, `v_haze`
+  (the layer's haze; `genie_finish()` applies it).
 - **Helpers**: `genie_sprite_albedo(uv)` (tint times image),
   `genie_sprite_normal(uv)` (both follow the sprite's
   [texture filter](texture_filtering.md)), `genie_luma`, `genie_hash`, `genie_noise`.

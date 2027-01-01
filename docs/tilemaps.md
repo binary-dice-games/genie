@@ -684,7 +684,10 @@ bottoms and sides; **Horizon** sets the eye height in levels.
 
 **Depth and backgrounds.** A side camera hides the depth rows in front of its
 own (**Level Cull** `All` draws them). A layer with **Backdrop** on keeps
-planar coordinates (x right, -y up) in either pitch, for parallax skies.
+planar coordinates (x right, -y up) in either pitch, for parallax skies. Scenery
+with a **Camera Distance** of its own looks far away with the layer's **Haze**: give
+it the color of the sky, and its opacity says how much the layer fades into it. It
+stays solid, unlike with a see-through *Color*.
 
 **Over MCP.** `paint_tiles` with `depth` takes `[column, level]` cells on that
 row's `south` faces (or the given `face`).

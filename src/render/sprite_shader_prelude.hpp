@@ -26,7 +26,7 @@ namespace bdg::genie::sprite_shader {
 ///        varyings of `geometry.vert.glsl`/`kGeometryVertSrc` and the
 ///        G-buffer outputs. Baked manifests record it;
 ///        `shader_asset::load_contents()` rejects any other value.
-inline constexpr int32_t kPreludeVersion = 1;
+inline constexpr int32_t kPreludeVersion = 2;
 
 /// @brief The prelude's uniform block (`gpu_shader_desc::glsl_uniform_block`).
 inline constexpr std::string_view kUniformBlock = "SpriteUniforms";

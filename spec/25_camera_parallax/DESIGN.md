@@ -150,6 +150,23 @@ content does not move when the camera moves, for a sky backdrop or a HUD.
 - `parallax_scale()` returns `1` for it; the projection code asks the
   layer for its view rather than for a scale (section 3.2).
 
+### 3.5 `layer::"haze"`
+
+An rgba color, default transparent. Everything the layer draws is mixed towards
+it, by its alpha: `rgb = mix(rgb, haze.rgb, haze.a)`. With the color of the sky,
+far scenery fades into it as in real air (aerial perspective) and stays opaque.
+
+- **Not a tint, not an opacity.** A tint multiplies, so it can only darken; an
+  opacity shows the layers behind through the scenery.
+- The coverage of an image is unchanged: nothing appears in its empty parts.
+- It is mixed into the albedo, before the light, which dims the haze too: at
+  night it does not glow. Emissive, normals and shadows are untouched.
+- It travels with every vertex (`packed_vertex::haze`, 4 bytes), so tiles,
+  sprites, particles and text have it, layers still share draw calls, and sprite
+  shaders get it in `genie_finish()`. A complete `#version` shader has none.
+- Set by hand. It does not follow `"camera_distance"`: the right color is the
+  picture's, and a near layer may want one (a dark foreground).
+
 ## 4. Projection model
 
 A point `p` in the coordinates of a layer with scale `s = 1 / d` appears at
@@ -314,6 +331,7 @@ per distance, which nothing requires.
 |---|---|---|---|
 | `"camera_distance"` | `float` | `1.0` | Relative distance from the camera; clamped on read to `>= 0.01` (section 3.1). Persisted. |
 | `"screen_space"` | `bool` | `false` | Layer fixed to the camera position; ignores `"camera_distance"` (section 3.4). Persisted. |
+| `"haze"` | rgba | `(1, 1, 1, 0)` | The color the layer is mixed towards, by its alpha (section 3.5). Persisted. |
 
 ### 7.2 `Layer` methods (bison, `Scriptable`)
 

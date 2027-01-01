@@ -77,7 +77,7 @@ inline constexpr float kFacingBase = 8.0f;
 /// @param normal  Unit length, in view space: x right, y down the screen, z up.
 std::optional<int> facing_code(vec3 normal);
 
-/// @brief The vertex the GPU reads, 28 bytes: `geometry_vertex` with its small
+/// @brief The vertex the GPU reads, 32 bytes: `geometry_vertex` with its small
 ///        fields packed (geometry.vert.glsl decodes it).
 struct packed_vertex {
   float x, y, w;
@@ -87,6 +87,7 @@ struct packed_vertex {
   /// Upright kind, text, flat normal, normal signs and turn, text style or
   /// pixel art, tint scale, offset.
   uint32_t data1;
+  uint8_t haze[4] = {}; ///< The layer's haze: color and, in the last, how much.
 };
 
 /// @brief The second stream of the aux pass (aux_pass.vert.glsl).
@@ -273,6 +274,10 @@ class frame_builder {
   ///        (spec/52_visibility/DESIGN.md 3.4).
   void set_fade(float alpha) { fade_ = alpha; }
 
+  /// @brief The color the quads appended from here on are mixed towards, by
+  ///        its alpha: `layer::haze()`.
+  void set_haze(const color4& haze) { haze_ = haze; }
+
   /// @brief How the quads appended from here on are sampled; none: as their
   ///        albedo texture is registered. Glyphs are not affected.
   void set_filter(std::optional<texture_filter> filter) { filter_ = filter; }
@@ -295,6 +300,7 @@ class frame_builder {
   geometry_vertex last_[4] = {};
   std::optional<rect> clip_;
   float fade_ = 1.0f;
+  color4 haze_;
   std::optional<texture_filter> filter_;
   const deferred_capable_renderer* textures_ = nullptr;
   /// The last answer of sampling_for(), before `filter_`.
