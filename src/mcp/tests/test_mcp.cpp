@@ -1132,6 +1132,30 @@ TEST_F(McpInputTest, ActionsFireWhileTheGameRuns) {
   EXPECT_EQ(fail("send_action", {{"action", "UI/Nope"}})["code"], "not_found");
 }
 
+TEST_F(McpInputTest, GamepadsAndActionsReachOnePlayer) {
+  ok("create_scene", {{"name", "S"}});
+  ok("set_play_state", {{"state", "play"}});
+  EXPECT_EQ(fail("send_action", {{"action", "UI/ui_submit"}, {"player", 1}})["code"], "not_found");
+  with_context([](genie::context& gs) { gs.input_manager->add_player("gamepad2"); });
+
+  const json press = {{"type", "gamepad"}, {"gamepad", 2}, {"control", "button_south"}, {"hold", true}};
+  EXPECT_EQ(ok("send_input", {{"events", {press}}, {"keep_held", true}})["held"],
+      json::array({"gamepad2/button_south"}));
+  with_context([](genie::context& gs) { gs.input_manager->tick(); });
+  const json actions = ok("list_input_actions");
+  EXPECT_EQ(actions["players"], json::parse(R"([{"player": 1, "device": "gamepad2"}])"));
+  EXPECT_EQ(actions["gamepads"], json::array({2}));
+  ok("send_action", {{"action", "UI/ui_submit"}, {"player", 1}, {"hold_ms", 0}});
+  EXPECT_EQ(played_.back().name, "UI/ui_submit#1");
+
+  const json unplug = {{"type", "gamepad"}, {"gamepad", 2}, {"connected", false}};
+  EXPECT_TRUE(ok("send_input", {{"events", {unplug}}})["held"].empty());
+  const json ninth = {{"type", "gamepad"}, {"gamepad", 9}, {"control", "button_south"}};
+  EXPECT_EQ(fail("send_input", {{"events", {ninth}}})["code"], "out_of_range");
+  ok("set_play_state", {{"state", "stop"}});
+  with_context([](genie::context& gs) { EXPECT_TRUE(gs.input_manager->players().empty()); });
+}
+
 TEST_F(McpTest, AgentInfoIsWrittenWithNewContentAndReadBack) {
   json scene = ok("create_scene", {{"name", "S"}, {"layers", {"Actors"}},
                                       {"info", {{"description", "Boss arena"}, {"notes", "Keep the centre clear"}}}});

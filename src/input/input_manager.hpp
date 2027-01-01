@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/events/event_manager.hpp"
+#include "src/input/input_controls.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_gesture_recognizer.hpp"
 #include "src/input/input_injector.hpp"
@@ -43,6 +44,13 @@ struct input_action_info {
   bool enabled = false;              ///< Is its map enabled?
   std::vector<std::string> controls; ///< Keyboard, mouse and gamepad controls bound to it.
   injected_action value;             ///< As resolved by the last tick.
+};
+
+/// @brief A local player and the device it plays with
+///        (`input_manager::add_player()`).
+struct input_player {
+  int number = 0; ///< From 1.
+  std::string device;
 };
 
 class input_manager;
@@ -85,9 +93,14 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
  * `SDL_Event`s -- this needs no renderer-level plumbing change, since the
  * active renderer's own `poll_events()` already calls `SDL_PollEvent()`
  * once per frame, which pumps the queue these query functions read from.
- * Only the first connected gamepad is sampled in v1 (no per-device
- * `source_id`/local-multiplayer scoping -- see spec/12_input/DESIGN.md's "Known
- * limitations" section).
+ * Up to `input_controls::kMaxGamepads` gamepads are sampled, each with a
+ * number it keeps while it is plugged in.
+ *
+ * **Players.** Until a player is added, every device presses the same
+ * actions. `add_player()` and `allow_joining()` give a device to a player:
+ * its bindings then resolve apart, and the events say `player`. Queries
+ * without a player always answer for all devices together
+ * (spec/12_input/DESIGN.md, "Players").
  *
  * **Session-global, not per-scene.** Unlike `physics_manager::tick(scene&)`/
  * `audio_manager::tick(scene&)`, `tick()` here takes no `scene&` -- device
@@ -159,21 +172,74 @@ class input_manager : public bison::dynamic {
   ///        unknown.
   bool is_action_map_enabled(const std::string& name) const;
 
+  /**
+   * @brief Give @p device to a new player, with the lowest free number.
+   *        `player_joined` is published on the next tick.
+   *
+   * From then on what the device presses belongs to that player: events
+   * carry its number, and no longer come from "no player" (0). A control
+   * held right now starts nothing for the new player. The device of a player
+   * may be unplugged; it reads as released until it is back.
+   * @param device  `"gamepad1"` to `"gamepad8"`, `"keyboard"` (with the mouse),
+   *                `"keyboard/<scheme>"` (only the bindings with that
+   *                `"scheme"`) or `"touch"`.
+   * @return The player's number, from 1 (the present one if the device has a
+   *         player already); 0 when there is no room, or when the whole
+   *         keyboard is asked for while a part of it has a player, or the
+   *         other way round.
+   * @throws std::runtime_error if there is no such device name.
+   */
+  int add_player(const std::string& device);
+
+  /// @brief Take player @p player out; its device belongs to no player
+  ///        again. `player_left` is published on the next tick. Nothing
+  ///        happens if there is no such player.
+  void remove_player(int player);
+
+  /// @brief Take every player out and stop joining, without events: a game
+  ///        starts like that, and the editor does it on Stop.
+  void clear_players();
+
+  /// @brief The players, by number.
+  std::vector<input_player> players() const;
+
+  /// @brief The device of @p player, empty if there is no such player.
+  std::string player_device(int player) const;
+
+  /**
+   * @brief From now on, a device without a player that presses @p action (a
+   *        button action of an enabled map, `"<map>/<action>"` or its bare
+   *        name) gets one, as `add_player()` does, until there are
+   *        @p max_players. The press itself only joins.
+   */
+  void allow_joining(const std::string& action, int max_players = input_controls::kMaxGamepads);
+
+  /// @brief Stop `allow_joining()`. The players stay.
+  void stop_joining();
+
+  /// @brief Is gamepad number @p gamepad (from 1) plugged in, as of the last
+  ///        tick? `gamepad_connected` and `gamepad_disconnected` are
+  ///        published when this changes.
+  bool gamepad_connected(int gamepad) const;
+
   /// @brief Resolved pressed state of a `"button"_key` action, as of the
   ///        most recent `tick()`/`debug_tick()` call -- read directly
   ///        rather than via a subscribed event. `false` if @p action_name
   ///        is not found in any currently enabled map.
-  bool action_pressed(const std::string& action_name) const;
+  /// @param player  Of this player's device only; 0: of any device.
+  bool action_pressed(const std::string& action_name, int player = 0) const;
 
   /// @brief Resolved value of an `"axis1d"_key` action, as of the most
   ///        recent `tick()`/`debug_tick()` call. `0.0f` if @p action_name
   ///        is not found in any currently enabled map.
-  float action_value(const std::string& action_name) const;
+  /// @param player  As for action_pressed().
+  float action_value(const std::string& action_name, int player = 0) const;
 
   /// @brief Resolved value of an `"axis2d"_key` action, as of the most
   ///        recent `tick()`/`debug_tick()` call. `{0,0}` if @p action_name
   ///        is not found in any currently enabled map.
-  vec2 action_value2d(const std::string& action_name) const;
+  /// @param player  As for action_pressed().
+  vec2 action_value2d(const std::string& action_name, int player = 0) const;
 
   /**
    * @brief Sample raw device state (keyboard/mouse/gamepad, via SDL3's
@@ -209,7 +275,7 @@ class input_manager : public bison::dynamic {
   ///        Starts as `keyboard_mouse`.
   input_device last_device() const;
 
-  /// @brief The connected gamepad's glyph family: `"xbox"`,
+  /// @brief The glyph family of the first connected gamepad: `"xbox"`,
   ///        `"playstation"`, `"nintendo"` or `"generic"` (the default).
   std::string gamepad_family() const;
 
@@ -262,6 +328,14 @@ class input_manager : public bison::dynamic {
   ///        unique across every device family, so no device qualifier is
   ///        needed here.
   void debug_set_key_down(bison::key_t control, bool down);
+
+  /// @brief Test-only: put gamepad @p gamepad (from 1)'s button or axis
+  ///        @p control at @p value, and plug it in. The two functions around
+  ///        this one reach the first gamepad.
+  void debug_set_gamepad(int gamepad, const std::string& control, float value);
+
+  /// @brief Test-only: plug gamepad @p gamepad (from 1) in or out.
+  void debug_connect_gamepad(int gamepad, bool connected);
 
   /// @brief Test-only: set @p control's analog state (a gamepad axis, or
   ///        mouse position) without touching real SDL state.

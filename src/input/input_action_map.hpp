@@ -40,6 +40,9 @@ namespace bdg::genie {
  *    each role combines.
  *  - `"scale"` (`float`, default `1.0f`) -- multiplier applied to this
  *    binding's sampled contribution before combining.
+ *  - `"scheme"` (`std::string`, default empty) -- keyboard and mouse
+ *    bindings: the part of the keyboard it belongs to, so that two players
+ *    share one (`input_manager::add_player("keyboard/<scheme>")`).
  */
 class input_binding : public bison::dynamic {
  public:

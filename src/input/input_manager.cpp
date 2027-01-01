@@ -25,11 +25,14 @@
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -153,6 +156,60 @@ std::optional<input_device> device_of(key_t control) {
   return it == table.end() ? std::nullopt : std::optional<input_device>{it->second};
 }
 
+/// A device a player can have (input_manager::add_player()).
+struct player_device_id {
+  input_device family = input_device::keyboard_mouse;
+  int gamepad = 0;    ///< From 0.
+  std::string scheme; ///< Of the keyboard: only its bindings. Empty: all.
+};
+
+std::string gamepad_name(int index) {
+  return "gamepad" + std::to_string(index + 1);
+}
+
+std::optional<player_device_id> parse_player_device(const std::string& name) {
+  constexpr std::string_view keyboard = "keyboard";
+  if (name == keyboard)
+    return player_device_id{};
+  if (name.size() > keyboard.size() + 1 && name.compare(0, keyboard.size(), keyboard) == 0 &&
+      name[keyboard.size()] == '/')
+    return player_device_id{input_device::keyboard_mouse, 0, name.substr(keyboard.size() + 1)};
+  if (name == "touch")
+    return player_device_id{input_device::touch, 0, {}};
+  for (int i = 0; i < input_controls::kMaxGamepads; ++i)
+    if (name == gamepad_name(i))
+      return player_device_id{input_device::gamepad, i, {}};
+  return std::nullopt;
+}
+
+/// The family of the device a player needs to use @p control: the sensors and
+/// gestures of a phone go with its touch screen.
+input_device player_family_of(key_t control) {
+  if (const auto device = device_of(control))
+    return *device;
+  return control == key_t{"mouse_x"} || control == key_t{"mouse_y"} ? input_device::keyboard_mouse
+                                                                    : input_device::touch;
+}
+
+std::string gamepad_family_of(SDL_Gamepad* gp) {
+  switch (SDL_GetGamepadType(gp)) {
+  case SDL_GAMEPAD_TYPE_XBOX360:
+  case SDL_GAMEPAD_TYPE_XBOXONE:
+    return "xbox";
+  case SDL_GAMEPAD_TYPE_PS3:
+  case SDL_GAMEPAD_TYPE_PS4:
+  case SDL_GAMEPAD_TYPE_PS5:
+    return "playstation";
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+    return "nintendo";
+  default:
+    return "generic";
+  }
+}
+
 /// The name of a keyboard, mouse or gamepad control (empty if unknown).
 std::string control_name_of(key_t control) {
   static const auto table = [] {
@@ -209,12 +266,66 @@ struct input_manager::impl {
     float gesture_rotation = 0.0f, gesture_delta_rotation = 0.0f;
   };
   // Keyed by "<map_name>/<action_name>" -- an action's resolved state as
-  // of the most recent tick()/debug_tick() call, diffed against on the
-  // next call to decide whether to emit.
-  std::unordered_map<std::string, resolved_state> last_resolved;
+  // of the most recent tick()/debug_tick() call.
+  using action_states = std::unordered_map<std::string, resolved_state>;
+  action_states last_resolved; // of all devices together
+  /// The state of @p action_name for @p player (0: of all devices).
+  const resolved_state* find_action(const std::string& action_name, int player) const {
+    const action_states* states = &last_resolved;
+    if (player != kNoPlayer) {
+      const auto it = players.find(player);
+      if (it == players.end())
+        return nullptr;
+      states = &it->second.last;
+    }
+    for (const auto& map_name : enabled_maps)
+      if (const auto it = states->find(map_name + "/" + action_name); it != states->end())
+        return &it->second;
+    return nullptr;
+  }
+
+  // What the events told so far: of the devices of no player (all of them
+  // without players), and of each player's device. Diffed against on the next
+  // call to decide whether to emit.
+  action_states last_unowned;
+  struct player_state {
+    std::string device;
+    player_device_id id;
+    action_states last;
+  };
+  std::map<int, player_state> players; // by number, from 1
+
+  // Who resolve_action() resolves for: a player's number, or one of these.
+  static constexpr int kEveryone = -1;
+  static constexpr int kNoPlayer = 0;
+
+  // allow_joining(): what each device's join button read on the last tick.
+  std::string join_action;
+  int join_max = 0;
+  bool join_primed = false;
+  std::map<std::string, bool> join_held;
+
+  // Player and gamepad events, published on the next tick: they can come from
+  // a script's call.
+  struct pending_event {
+    key_t channel;
+    int player = 0;
+    std::string device;
+  };
+  std::vector<pending_event> pending;
+
+  // Gamepads by number (from 0). `digital`/`analog` hold them all together.
+  struct gamepad {
+    SDL_JoystickID id = 0; ///< 0: no real one.
+    SDL_Gamepad* handle = nullptr;
+    bool debug = false;    ///< debug_connect_gamepad().
+    bool connected = false;
+    std::unordered_map<key_t, bool, key_t, key_t> digital;
+    std::unordered_map<key_t, float, key_t, key_t> analog;
+  };
+  std::array<gamepad, input_controls::kMaxGamepads> gamepads;
 
   bool sdl_available = false;
-  std::unordered_map<SDL_JoystickID, SDL_Gamepad*> open_gamepads;
   SDL_Sensor* accel_sensor = nullptr; // opened lazily once found; see sample_accelerometer().
 
   // touch0..touch3 slot assignment: slot index -> the OS/browser touch id
@@ -253,11 +364,9 @@ struct input_manager::impl {
   }
 
   ~impl() {
-    for (auto& [id, gp] : open_gamepads) {
-      (void)id;
-      if (gp)
-        SDL_CloseGamepad(gp);
-    }
+    for (const gamepad& pad : gamepads)
+      if (pad.handle)
+        SDL_CloseGamepad(pad.handle);
     if (accel_sensor)
       SDL_CloseSensor(accel_sensor);
     if (sdl_available)
@@ -300,8 +409,9 @@ struct input_manager::impl {
   }
 
   /// Adds what the on-screen controls hold to what the bindings resolved to.
-  void add_overlay_action(const std::string& map, const std::string& name, key_t kind, resolved_state& out) const {
-    if (!overlay || captured)
+  void add_overlay_action(
+      const std::string& map, const std::string& name, key_t kind, int who, resolved_state& out) const {
+    if (!overlay || captured || (who != kEveryone && owner_of(input_device::touch) != who))
       return;
     const std::optional<touch_action> held = overlay->action(map, name);
     if (!held)
@@ -335,10 +445,59 @@ struct input_manager::impl {
   }
 
   void set_control(const std::string& name, float value) {
-    if (gamepad_axis_table().count(name) != 0)
-      analog[key_t{name}] = value;
+    if (const auto [number, control] = parse_injected_control(name);
+        device_of(key_t{control}) == input_device::gamepad)
+      set_gamepad(number - 1, key_t{control}, value);
     else
       digital[key_t{name}] = value != 0.0f;
+  }
+
+  static bool is_gamepad_axis(key_t control) {
+    for (const auto& [name, axis] : gamepad_axis_table())
+      if (key_t{name} == control)
+        return true;
+    return false;
+  }
+
+  void set_gamepad(int index, key_t control, float value) {
+    if (index < 0 || index >= input_controls::kMaxGamepads)
+      return;
+    gamepad& pad = gamepads[static_cast<size_t>(index)];
+    if (is_gamepad_axis(control))
+      pad.analog[control] = value;
+    else
+      pad.digital[control] = value != 0.0f;
+    merge_gamepads(control);
+  }
+
+  /// Puts @p control of all gamepads together: a button any of them presses,
+  /// the axis pushed furthest.
+  void merge_gamepads(key_t control) {
+    if (is_gamepad_axis(control)) {
+      float furthest = 0.0f;
+      for (const gamepad& pad : gamepads)
+        if (const auto it = pad.analog.find(control);
+            it != pad.analog.end() && std::fabs(it->second) > std::fabs(furthest))
+          furthest = it->second;
+      analog[control] = furthest;
+    } else {
+      digital[control] = std::any_of(gamepads.begin(), gamepads.end(), [&](const gamepad& pad) {
+        const auto it = pad.digital.find(control);
+        return it != pad.digital.end() && it->second;
+      });
+    }
+  }
+
+  /// The player whose device @p family is (@p index: of a gamepad, @p scheme:
+  /// of a keyboard binding), or kNoPlayer.
+  int owner_of(input_device family, int index = 0, const std::string& scheme = {}) const {
+    for (const auto& [number, p] : players) {
+      if (p.id.family != family)
+        continue;
+      if (family == input_device::gamepad ? p.id.gamepad == index : p.id.scheme.empty() || p.id.scheme == scheme)
+        return number;
+    }
+    return kNoPlayer;
   }
 
   static SDL_Window* any_window() {
@@ -350,9 +509,17 @@ struct input_manager::impl {
   }
 
   // An injected action's value replaces what its bindings resolved to.
-  void overlay_injected_action(const std::string& path, key_t kind, resolved_state& out) const {
+  void overlay_injected_action(const std::string& action, key_t kind, int who, resolved_state& out) const {
     if (!injector || captured)
       return;
+    std::string path = injected_action_name(action, std::max(who, kNoPlayer));
+    if (who == kEveryone && injected.actions.count(path) == 0 && injected.gestures.count(path) == 0)
+      for (const auto& [number, p] : players)
+        if (const std::string of = injected_action_name(action, number);
+            injected.actions.count(of) != 0 || injected.gestures.count(of) != 0) {
+          path = of;
+          break;
+        }
     if (kind.id == "gesture"_key.id) {
       const auto it = injected.gestures.find(path);
       if (it == injected.gestures.end())
@@ -391,30 +558,58 @@ struct input_manager::impl {
     return text_input_active && is_text_key(control);
   }
 
-  bool is_digital_active(key_t control) const {
-    if (suspended(control))
-      return false;
-    auto it = digital.find(control);
-    return it != digital.end() && it->second;
+  // Runs @p read with the digital and analog states binding @p b has for
+  // @p who: all devices together, a gamepad of that player, or none.
+  template <typename Read>
+  void for_each_source(const input_binding& b, key_t control, int who, Read&& read) const {
+    if (who == kEveryone) {
+      read(digital, analog);
+      return;
+    }
+    const input_device family = player_family_of(control);
+    if (family == input_device::gamepad) {
+      for (int i = 0; i < input_controls::kMaxGamepads; ++i)
+        if (owner_of(family, i) == who)
+          read(gamepads[static_cast<size_t>(i)].digital, gamepads[static_cast<size_t>(i)].analog);
+    } else if (owner_of(family, 0, b.get_as<std::string>("scheme"_key, std::string{})) == who) {
+      read(digital, analog);
+    }
   }
 
-  float analog_raw(key_t control) const {
+  template <typename Digital, typename Analog>
+  static bool is_down(const Digital& buttons, const Analog& axes, key_t control) {
+    if (const auto it = buttons.find(control); it != buttons.end() && it->second)
+      return true;
+    const auto it = axes.find(control);
+    return it != axes.end() && it->second >= 0.5f;
+  }
+
+  bool is_pressed(const input_binding& b, key_t control, int who) const {
     if (suspended(control))
-      return 0.0f;
-    auto it = analog.find(control);
-    return it != analog.end() ? it->second : 0.0f;
+      return false;
+    bool any = false;
+    for_each_source(
+        b, control, who, [&](const auto& buttons, const auto& axes) { any |= is_down(buttons, axes, control); });
+    return any;
   }
 
   // Combined digital(1/0)-or-analog contribution, scaled -- the building
-  // block for Axis1D/Axis2D resolution (see resolve_action()).
-  float sample_scaled(key_t control, float scale) const {
+  // block for Axis1D/Axis2D resolution (see resolve_action()). Of several
+  // gamepads, the one pushed furthest.
+  float sample_scaled(const input_binding& b, key_t control, float scale, int who) const {
     if (suspended(control))
       return 0.0f;
-    if (auto it = digital.find(control); it != digital.end())
-      return (it->second ? 1.0f : 0.0f) * scale;
-    if (auto it = analog.find(control); it != analog.end())
-      return it->second * scale;
-    return 0.0f;
+    float furthest = 0.0f;
+    for_each_source(b, control, who, [&](const auto& buttons, const auto& axes) {
+      float v = 0.0f;
+      if (const auto it = buttons.find(control); it != buttons.end())
+        v = it->second ? 1.0f : 0.0f;
+      else if (const auto at = axes.find(control); at != axes.end())
+        v = at->second;
+      if (std::fabs(v) > std::fabs(furthest))
+        furthest = v;
+    });
+    return furthest * scale;
   }
 
   // Re-samples digital/analog from real SDL state -- everything stays
@@ -456,51 +651,51 @@ struct input_manager::impl {
     analog[key_t{"mouse_x"}] = mx;
     analog[key_t{"mouse_y"}] = my;
 
-    // Only the first connected gamepad is sampled in v1 -- no per-device
-    // source_id/local-multiplayer scoping (spec/12_input/DESIGN.md's "Known
-    // limitations" section).
-    int gp_count = 0;
-    SDL_JoystickID* ids = SDL_GetGamepads(&gp_count);
-    SDL_Gamepad* gp = nullptr;
-    if (ids && gp_count > 0) {
-      SDL_JoystickID id = ids[0];
-      if (auto it = open_gamepads.find(id); it != open_gamepads.end()) {
-        gp = it->second;
-      } else {
-        gp = SDL_OpenGamepad(id);
-        if (gp)
-          open_gamepads[id] = gp;
-      }
+    update_gamepad_slots();
+    bool first = true;
+    for (gamepad& pad : gamepads) {
+      pad.digital.clear();
+      pad.analog.clear();
+      if (!pad.handle)
+        continue;
+      if (std::exchange(first, false))
+        gamepad_family = gamepad_family_of(pad.handle);
+      for (const auto& [name, button] : gamepad_button_table())
+        pad.digital[key_t{name}] = SDL_GetGamepadButton(pad.handle, button);
+      for (const auto& [name, axis] : gamepad_axis_table())
+        pad.analog[key_t{name}] = static_cast<float>(SDL_GetGamepadAxis(pad.handle, axis)) / 32767.0f;
     }
-    if (ids)
-      SDL_free(ids);
-    if (gp) {
-      switch (SDL_GetGamepadType(gp)) {
-      case SDL_GAMEPAD_TYPE_XBOX360:
-      case SDL_GAMEPAD_TYPE_XBOXONE:
-        gamepad_family = "xbox";
-        break;
-      case SDL_GAMEPAD_TYPE_PS3:
-      case SDL_GAMEPAD_TYPE_PS4:
-      case SDL_GAMEPAD_TYPE_PS5:
-        gamepad_family = "playstation";
-        break;
-      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-        gamepad_family = "nintendo";
-        break;
-      default:
-        gamepad_family = "generic";
-        break;
-      }
-    }
-
     for (const auto& [name, button] : gamepad_button_table())
-      digital[key_t{name}] = gp ? SDL_GetGamepadButton(gp, button) : false;
+      merge_gamepads(key_t{name});
     for (const auto& [name, axis] : gamepad_axis_table())
-      analog[key_t{name}] = gp ? static_cast<float>(SDL_GetGamepadAxis(gp, axis)) / 32767.0f : 0.0f;
+      merge_gamepads(key_t{name});
+  }
+
+  /// Closes the gamepads that were unplugged and opens new ones, each in the
+  /// lowest free slot: one that is plugged in again gets its number back.
+  void update_gamepad_slots() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    const std::vector<SDL_JoystickID> present(ids, ids ? ids + count : ids);
+    SDL_free(ids);
+    for (gamepad& pad : gamepads)
+      if (pad.id != 0 && std::find(present.begin(), present.end(), pad.id) == present.end()) {
+        SDL_CloseGamepad(pad.handle);
+        pad.id = 0;
+        pad.handle = nullptr;
+      }
+    for (const SDL_JoystickID id : present) {
+      const auto has = [&](SDL_JoystickID wanted) {
+        return std::find_if(gamepads.begin(), gamepads.end(), [&](const gamepad& pad) { return pad.id == wanted; });
+      };
+      if (has(id) != gamepads.end())
+        continue;
+      const auto free_slot = has(0);
+      if (free_slot == gamepads.end())
+        break;
+      if ((free_slot->handle = SDL_OpenGamepad(id)))
+        free_slot->id = id;
+    }
   }
 
   // Appends every currently active finger (any touch device) to @p out, in
@@ -603,7 +798,9 @@ struct input_manager::impl {
     }
   }
 
-  resolved_state resolve_action(const input_action& action) const {
+  /// Resolves @p action for @p who: kEveryone (all devices together),
+  /// kNoPlayer (the devices no player has) or a player's number.
+  resolved_state resolve_action(const input_action& action, int who) const {
     resolved_state out;
     key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
     float deadzone = action.get_as<float>("deadzone"_key, 0.15f);
@@ -612,8 +809,7 @@ struct input_manager::impl {
       bool any = false;
       action.for_each_binding([&](key_t, input_binding& b) {
         key_t control = b.get_as<key_t>("control"_key, key_t{0U});
-        if (is_digital_active(control) || analog_raw(control) >= 0.5f)
-          any = true;
+        any |= is_pressed(b, control, who);
       });
       out.pressed = any;
       return out;
@@ -625,7 +821,7 @@ struct input_manager::impl {
         key_t control = b.get_as<key_t>("control"_key, key_t{0U});
         key_t role = b.get_as<key_t>("axis_role"_key, "none"_key);
         float scale = b.get_as<float>("scale"_key, 1.0f);
-        float raw = sample_scaled(control, scale);
+        float raw = sample_scaled(b, control, scale, who);
         if (role.id == "negative"_key.id)
           value -= raw;
         else
@@ -645,6 +841,8 @@ struct input_manager::impl {
       // binding wins" tolerance elsewhere, e.g. Button's "any" OR over
       // bindings has no real equivalent notion of ordering to violate
       // here since only one binding makes sense for a gesture action).
+      if (who != kEveryone && owner_of(input_device::touch) != who)
+        return out;
       key_t gesture_control{0U};
       action.for_each_binding([&](key_t, input_binding& b) {
         if (gesture_control.id == 0U)
@@ -675,7 +873,7 @@ struct input_manager::impl {
       key_t control = b.get_as<key_t>("control"_key, key_t{0U});
       key_t role = b.get_as<key_t>("axis_role"_key, "none"_key);
       float scale = b.get_as<float>("scale"_key, 1.0f);
-      float raw = sample_scaled(control, scale);
+      float raw = sample_scaled(b, control, scale, who);
       if (role.id == "negative_x"_key.id)
         x -= raw;
       else if (role.id == "positive_x"_key.id || role.id == "x"_key.id)
@@ -698,6 +896,113 @@ struct input_manager::impl {
     out.value_y = y;
     return out;
   }
+
+  /// resolve_action() with what the on-screen controls and the injector add.
+  resolved_state resolve_all(
+      const input_action& action, const std::string& map, const std::string& name, int who) const {
+    const key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
+    resolved_state out = resolve_action(action, who);
+    add_overlay_action(map, name, kind, who, out);
+    overlay_injected_action(map + "/" + name, kind, who, out);
+    return out;
+  }
+
+  /// Runs @p fn(action, map name, action name) for the actions of enabled maps.
+  template <typename Fn>
+  void for_each_enabled_action(Fn&& fn) const {
+    for (const auto& map_name : enabled_maps)
+      if (const auto it = maps.find(map_name); it != maps.end())
+        it->second->for_each_action([&](key_t, input_action& action) {
+          if (const std::string name = action.get_as<std::string>("name"_key, std::string{}); !name.empty())
+            fn(action, map_name, name);
+        });
+  }
+
+  /// What is held now, as the state the next events are told against.
+  void rebase(action_states& states, int who) const {
+    for_each_enabled_action([&](const input_action& action, const std::string& map, const std::string& name) {
+      states[map + "/" + name] = resolve_all(action, map, name, who);
+    });
+  }
+
+  int add_player(const std::string& device, const player_device_id& id) {
+    for (const auto& [number, p] : players) {
+      if (p.device == device)
+        return number;
+      if (id.family == input_device::keyboard_mouse && p.id.family == id.family &&
+          (id.scheme.empty() || p.id.scheme.empty()))
+        return 0;
+    }
+    int number = 1;
+    while (players.count(number) != 0)
+      ++number;
+    if (number > input_controls::kMaxGamepads)
+      return 0;
+    player_state& p = players[number];
+    p.device = device;
+    p.id = id;
+    rebase(p.last, number);
+    pending.push_back({"player_joined"_key, number, device});
+    return number;
+  }
+
+  /// allow_joining(): a player for each device whose join button went down.
+  void join_players() {
+    if (join_action.empty())
+      return;
+    std::map<std::string, bool> held;
+    for_each_enabled_action([&](const input_action& action, const std::string& map, const std::string& name) {
+      if (name != join_action && map + "/" + name != join_action)
+        return;
+      action.for_each_binding([&](key_t, input_binding& b) {
+        const key_t control = b.get_as<key_t>("control"_key, key_t{0U});
+        const input_device family = player_family_of(control);
+        if (suspended(control))
+          return;
+        if (family == input_device::gamepad) {
+          for (int i = 0; i < input_controls::kMaxGamepads; ++i) {
+            const gamepad& pad = gamepads[static_cast<size_t>(i)];
+            held[gamepad_name(i)] |= is_down(pad.digital, pad.analog, control);
+          }
+          return;
+        }
+        const std::string scheme = b.get_as<std::string>("scheme"_key, std::string{});
+        held[family == input_device::touch ? "touch" : scheme.empty() ? "keyboard" : "keyboard/" + scheme] |=
+            is_down(digital, analog, control);
+      });
+      if (overlay && !captured)
+        if (const auto touched = overlay->action(map, name))
+          held["touch"] |= touched->pressed;
+    });
+    for (const auto& [device, down] : held) {
+      const auto before = join_held.find(device);
+      const bool was = before == join_held.end() ? !join_primed : before->second;
+      if (!down || was || static_cast<int>(players.size()) >= join_max)
+        continue;
+      if (const auto id = parse_player_device(device); owner_of(id->family, id->gamepad, id->scheme) == kNoPlayer)
+        add_player(device, *id);
+    }
+    join_held = std::move(held);
+    join_primed = true;
+  }
+
+  /// Notes which gamepads came and went since the last tick.
+  void update_gamepad_connections() {
+    for (int i = 0; i < input_controls::kMaxGamepads; ++i) {
+      gamepad& pad = gamepads[static_cast<size_t>(i)];
+      const bool now = pad.id != 0 || pad.debug || injected.gamepads.count(i + 1) != 0;
+      if (now == pad.connected)
+        continue;
+      pad.connected = now;
+      pending.push_back({now ? "gamepad_connected"_key : "gamepad_disconnected"_key, owner_of(input_device::gamepad, i),
+          gamepad_name(i)});
+    }
+  }
+
+  /// Sends an event to each channel of @p action if @p resolved differs from
+  /// @p prev, which it then replaces.
+  void emit_change(event_manager* events, const input_action& action, const std::string& action_name, int player,
+      const resolved_state& resolved, resolved_state& prev, channel_set& touched) const;
 };
 
 // ── construction ─────────────────────────────────────────────────────────
@@ -775,12 +1080,13 @@ void input_manager::disable_action_map(const std::string& name) {
   // for this map would diff against the pre-disable resolved_state (which
   // it never got a chance to update while disabled) and see no change.
   std::string prefix = name + "/";
-  for (auto it = impl_->last_resolved.begin(); it != impl_->last_resolved.end();) {
-    if (it->first.compare(0, prefix.size(), prefix) == 0)
-      it = impl_->last_resolved.erase(it);
-    else
-      ++it;
-  }
+  const auto drop = [&](impl::action_states& states) {
+    std::erase_if(states, [&](const auto& s) { return s.first.compare(0, prefix.size(), prefix) == 0; });
+  };
+  drop(impl_->last_resolved);
+  drop(impl_->last_unowned);
+  for (auto& [number, p] : impl_->players)
+    drop(p.last);
 }
 
 bool input_manager::is_action_map_enabled(const std::string& name) const {
@@ -789,28 +1095,73 @@ bool input_manager::is_action_map_enabled(const std::string& name) const {
 
 // ── polling API ──────────────────────────────────────────────────────────
 
-bool input_manager::action_pressed(const std::string& action_name) const {
-  for (const auto& map_name : impl_->enabled_maps) {
-    if (auto it = impl_->last_resolved.find(map_name + "/" + action_name); it != impl_->last_resolved.end())
-      return it->second.pressed;
-  }
-  return false;
+bool input_manager::action_pressed(const std::string& action_name, int player) const {
+  const impl::resolved_state* state = impl_->find_action(action_name, player);
+  return state && state->pressed;
 }
 
-float input_manager::action_value(const std::string& action_name) const {
-  for (const auto& map_name : impl_->enabled_maps) {
-    if (auto it = impl_->last_resolved.find(map_name + "/" + action_name); it != impl_->last_resolved.end())
-      return it->second.value;
-  }
-  return 0.0f;
+float input_manager::action_value(const std::string& action_name, int player) const {
+  const impl::resolved_state* state = impl_->find_action(action_name, player);
+  return state ? state->value : 0.0f;
 }
 
-vec2 input_manager::action_value2d(const std::string& action_name) const {
-  for (const auto& map_name : impl_->enabled_maps) {
-    if (auto it = impl_->last_resolved.find(map_name + "/" + action_name); it != impl_->last_resolved.end())
-      return vec2{it->second.value_x, it->second.value_y};
-  }
-  return vec2{0.0f, 0.0f};
+vec2 input_manager::action_value2d(const std::string& action_name, int player) const {
+  const impl::resolved_state* state = impl_->find_action(action_name, player);
+  return state ? vec2{state->value_x, state->value_y} : vec2{0.0f, 0.0f};
+}
+
+// ── players ──────────────────────────────────────────────────────────────
+
+int input_manager::add_player(const std::string& device) {
+  const auto id = parse_player_device(device);
+  if (!id)
+    throw std::runtime_error("genie::input_manager: no device \"" + device +
+        "\" (gamepad1 to gamepad8, keyboard, keyboard/<scheme> or touch)");
+  return impl_->add_player(device, *id);
+}
+
+void input_manager::remove_player(int player) {
+  const auto it = impl_->players.find(player);
+  if (it == impl_->players.end())
+    return;
+  impl_->pending.push_back({"player_left"_key, player, it->second.device});
+  impl_->players.erase(it);
+  impl_->rebase(impl_->last_unowned, impl::kNoPlayer); // what it holds starts nothing
+}
+
+void input_manager::clear_players() {
+  impl_->players.clear();
+  impl_->pending.clear();
+  stop_joining();
+  impl_->rebase(impl_->last_unowned, impl::kNoPlayer);
+}
+
+std::vector<input_player> input_manager::players() const {
+  std::vector<input_player> out;
+  for (const auto& [number, p] : impl_->players)
+    out.push_back({number, p.device});
+  return out;
+}
+
+std::string input_manager::player_device(int player) const {
+  const auto it = impl_->players.find(player);
+  return it == impl_->players.end() ? std::string{} : it->second.device;
+}
+
+void input_manager::allow_joining(const std::string& action, int max_players) {
+  impl_->join_action = action;
+  impl_->join_max = max_players;
+  impl_->join_primed = false;
+  impl_->join_held.clear();
+}
+
+void input_manager::stop_joining() {
+  impl_->join_action.clear();
+}
+
+bool input_manager::gamepad_connected(int gamepad) const {
+  return gamepad >= 1 && gamepad <= input_controls::kMaxGamepads &&
+      impl_->gamepads[static_cast<size_t>(gamepad - 1)].connected;
 }
 
 // ── tick() / debug hooks ─────────────────────────────────────────────────
@@ -820,11 +1171,33 @@ void input_manager::tick() {
 }
 
 void input_manager::debug_set_key_down(key_t control, bool down) {
-  impl_->digital[control] = down;
+  if (device_of(control) == input_device::gamepad)
+    impl_->set_gamepad(0, control, down ? 1.0f : 0.0f);
+  else
+    impl_->digital[control] = down;
 }
 
 void input_manager::debug_set_axis_value(key_t control, float value) {
-  impl_->analog[control] = value;
+  if (device_of(control) == input_device::gamepad)
+    impl_->set_gamepad(0, control, value);
+  else
+    impl_->analog[control] = value;
+}
+
+void input_manager::debug_set_gamepad(int gamepad, const std::string& control, float value) {
+  debug_connect_gamepad(gamepad, true);
+  impl_->set_gamepad(gamepad - 1, key_t{control}, value);
+}
+
+void input_manager::debug_connect_gamepad(int gamepad, bool connected) {
+  impl::gamepad& pad = impl_->gamepads.at(static_cast<size_t>(gamepad - 1));
+  pad.debug = connected;
+  if (connected)
+    return;
+  for (auto& [control, down] : std::exchange(pad.digital, {}))
+    impl_->merge_gamepads(control);
+  for (auto& [control, value] : std::exchange(pad.analog, {}))
+    impl_->merge_gamepads(control);
 }
 
 void input_manager::debug_inject_touch_points(const std::vector<touch_point>& touches) {
@@ -974,6 +1347,10 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
     for (auto& [control, value] : impl_->analog)
       if (!(control == key_t{"mouse_x"}) && !(control == key_t{"mouse_y"}))
         value = 0.0f;
+    for (impl::gamepad& pad : impl_->gamepads) {
+      pad.digital.clear();
+      pad.analog.clear();
+    }
     impl_->current_touches.clear();
   }
 
@@ -1002,96 +1379,106 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
   impl_->gestures.update(impl_->current_touches, now);
 
   channel_set touched;
-
-  for (const auto& map_name : impl_->enabled_maps) {
-    auto map_it = impl_->maps.find(map_name);
-    if (map_it == impl_->maps.end())
+  impl_->update_gamepad_connections();
+  impl_->join_players();
+  for (const impl::pending_event& e : std::exchange(impl_->pending, {})) {
+    if (!events_)
       continue;
-
-    map_it->second->for_each_action([&](key_t, input_action& action) {
-      std::string action_name = action.get_as<std::string>("name"_key, std::string{});
-      if (action_name.empty())
-        return;
-
-      impl::resolved_state resolved = impl_->resolve_action(action);
-      impl_->add_overlay_action(map_name, action_name, action.get_as<key_t>("kind"_key, "button"_key), resolved);
-      impl_->overlay_injected_action(
-          map_name + "/" + action_name, action.get_as<key_t>("kind"_key, "button"_key), resolved);
-      impl::resolved_state& prev = impl_->last_resolved[map_name + "/" + action_name];
-
-      std::vector<key_t> channels = action.channels();
-      if (channels.empty()) {
-        prev = resolved;
-        return;
-      }
-
-      key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
-      bool changed = false;
-      key_t phase{0U};
-      if (kind.id == "button"_key.id) {
-        changed = resolved.pressed != prev.pressed;
-        phase = resolved.pressed ? "started"_key : "canceled"_key;
-      } else if (kind.id == "axis1d"_key.id) {
-        changed = std::fabs(resolved.value - prev.value) >= kAxisChangeEpsilon;
-        phase = "performed"_key;
-      } else if (kind.id == "gesture"_key.id) {
-        // Diffs a flag the recognizer set explicitly this tick, not the
-        // payload fields -- see resolved_state::gesture_changed's doc
-        // comment (an unchanged-value repeat, e.g. two taps at the same
-        // spot, must still emit).
-        changed = resolved.gesture_changed;
-        phase = resolved.gesture_phase;
-      } else {
-        float dx = resolved.value_x - prev.value_x;
-        float dy = resolved.value_y - prev.value_y;
-        changed = (dx * dx + dy * dy) >= (kAxisChangeEpsilon * kAxisChangeEpsilon);
-        phase = "performed"_key;
-      }
-
-      if (changed && events_) {
-        for (key_t channel : channels) {
-          auto payload = dynamic_ptr{key_t{0U}, {}};
-          payload["action"_key] = action_name;
-          payload["phase"_key] = phase;
-          if (kind.id == "button"_key.id) {
-            payload["pressed"_key] = resolved.pressed;
-          } else if (kind.id == "axis1d"_key.id) {
-            payload["value"_key] = resolved.value;
-          } else if (kind.id == "gesture"_key.id) {
-            // Every field is always present ("flat, not a tagged
-            // union") -- only the ones
-            // documented for the bound gesture type are meaningful, see
-            // gesture_result's doc comment. "gesture" names which type
-            // fired, for a channel fed by more than one gesture-bound
-            // action.
-            payload["gesture"_key] = resolved.gesture_control;
-            payload["x"_key] = resolved.gesture_x;
-            payload["y"_key] = resolved.gesture_y;
-            payload["delta_x"_key] = resolved.gesture_delta_x;
-            payload["delta_y"_key] = resolved.gesture_delta_y;
-            payload["value_x"_key] = resolved.gesture_value_x;
-            payload["value_y"_key] = resolved.gesture_value_y;
-            payload["direction"_key] = resolved.gesture_direction;
-            payload["speed"_key] = resolved.gesture_speed;
-            payload["scale"_key] = resolved.gesture_scale;
-            payload["delta_scale"_key] = resolved.gesture_delta_scale;
-            payload["rotation"_key] = resolved.gesture_rotation;
-            payload["delta_rotation"_key] = resolved.gesture_delta_rotation;
-          } else {
-            payload["value_x"_key] = resolved.value_x;
-            payload["value_y"_key] = resolved.value_y;
-          }
-          events_->send(channel, key_t{0U}, payload);
-          touched.insert(channel);
-        }
-      }
-
-      prev = resolved;
-    });
+    auto payload = dynamic_ptr{key_t{0U}, {}};
+    payload["player"_key] = static_cast<int32_t>(e.player);
+    payload["device"_key] = e.device;
+    events_->send(e.channel, key_t{0U}, payload);
+    touched.insert(e.channel);
   }
+
+  impl_->for_each_enabled_action([&](const input_action& action, const std::string& map, const std::string& name) {
+    const std::string path = map + "/" + name;
+    const auto emit = [&](int player, const impl::resolved_state& resolved, impl::resolved_state& prev) {
+      impl_->emit_change(events_.get(), action, name, player, resolved, prev, touched);
+    };
+    const impl::resolved_state everyone = impl_->resolve_all(action, map, name, impl::kEveryone);
+    impl_->last_resolved[path] = everyone;
+    emit(impl::kNoPlayer, impl_->players.empty() ? everyone : impl_->resolve_all(action, map, name, impl::kNoPlayer),
+        impl_->last_unowned[path]);
+    for (auto& [number, p] : impl_->players)
+      emit(number, impl_->resolve_all(action, map, name, number), p.last[path]);
+  });
 
   if (events_ && !touched.empty())
     events_->dispatch(touched);
+}
+
+void input_manager::impl::emit_change(event_manager* events, const input_action& action, const std::string& action_name,
+    int player, const resolved_state& resolved, resolved_state& prev, channel_set& touched) const {
+  const std::vector<key_t> channels = action.channels();
+  if (channels.empty()) {
+    prev = resolved;
+    return;
+  }
+
+  key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
+  bool changed = false;
+  key_t phase{0U};
+  if (kind.id == "button"_key.id) {
+    changed = resolved.pressed != prev.pressed;
+    phase = resolved.pressed ? "started"_key : "canceled"_key;
+  } else if (kind.id == "axis1d"_key.id) {
+    changed = std::fabs(resolved.value - prev.value) >= kAxisChangeEpsilon;
+    phase = "performed"_key;
+  } else if (kind.id == "gesture"_key.id) {
+    // Diffs a flag the recognizer set explicitly this tick, not the
+    // payload fields -- see resolved_state::gesture_changed's doc
+    // comment (an unchanged-value repeat, e.g. two taps at the same
+    // spot, must still emit).
+    changed = resolved.gesture_changed;
+    phase = resolved.gesture_phase;
+  } else {
+    float dx = resolved.value_x - prev.value_x;
+    float dy = resolved.value_y - prev.value_y;
+    changed = (dx * dx + dy * dy) >= (kAxisChangeEpsilon * kAxisChangeEpsilon);
+    phase = "performed"_key;
+  }
+
+  if (changed && events) {
+    for (key_t channel : channels) {
+      auto payload = dynamic_ptr{key_t{0U}, {}};
+      payload["action"_key] = action_name;
+      payload["phase"_key] = phase;
+      payload["player"_key] = static_cast<int32_t>(player);
+      if (kind.id == "button"_key.id) {
+        payload["pressed"_key] = resolved.pressed;
+      } else if (kind.id == "axis1d"_key.id) {
+        payload["value"_key] = resolved.value;
+      } else if (kind.id == "gesture"_key.id) {
+        // Every field is always present ("flat, not a tagged
+        // union") -- only the ones
+        // documented for the bound gesture type are meaningful, see
+        // gesture_result's doc comment. "gesture" names which type
+        // fired, for a channel fed by more than one gesture-bound
+        // action.
+        payload["gesture"_key] = resolved.gesture_control;
+        payload["x"_key] = resolved.gesture_x;
+        payload["y"_key] = resolved.gesture_y;
+        payload["delta_x"_key] = resolved.gesture_delta_x;
+        payload["delta_y"_key] = resolved.gesture_delta_y;
+        payload["value_x"_key] = resolved.gesture_value_x;
+        payload["value_y"_key] = resolved.gesture_value_y;
+        payload["direction"_key] = resolved.gesture_direction;
+        payload["speed"_key] = resolved.gesture_speed;
+        payload["scale"_key] = resolved.gesture_scale;
+        payload["delta_scale"_key] = resolved.gesture_delta_scale;
+        payload["rotation"_key] = resolved.gesture_rotation;
+        payload["delta_rotation"_key] = resolved.gesture_delta_rotation;
+      } else {
+        payload["value_x"_key] = resolved.value_x;
+        payload["value_y"_key] = resolved.value_y;
+      }
+      events->send(channel, key_t{0U}, payload);
+      touched.insert(channel);
+    }
+  }
+
+  prev = resolved;
 }
 
 // ── registration ─────────────────────────────────────────────────────────
@@ -1102,7 +1489,7 @@ void register_input_manager() {
   for (const char* name : {"action", "phase", "started", "canceled", "performed", "pressed", "value", "value_x",
            "value_y", "gesture", "x", "y", "delta_x", "delta_y", "direction", "speed", "scale", "delta_scale",
            "rotation", "delta_rotation", "tap", "long_press", "pan", "swipe", "pinch", "rotate", "left", "right", "up",
-           "down"})
+           "down", "player", "device"})
     register_key_name(hash(name), name);
   auto proto = dynamic_ptr{"__GenieInputManager"_rkey, {}};
   proto->addMethod(
@@ -1173,33 +1560,38 @@ void register_input_manager() {
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             result["value"_key] =
-                static_cast<input_manager&>(self).action_pressed(p.as<std::string>("action_name"_key));
+                static_cast<input_manager&>(self).action_pressed(
+                p.as<std::string>("action_name"_key), p.get_as<int32_t>("player"_key, 0));
             return result;
           },
           attr<DisplayName>("action_pressed"),
           attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str", "player:int"}),
           attr<Description>("Resolved pressed state of a \"button\" action, as of the most recent tick(). "
-                            "Params: \"action_name\" (string). Returns \"value\" (bool).")});
+                            "Params: \"action_name\" (string), \"player\" (int, default 0: any device). "
+                            "Returns \"value\" (bool).")});
   proto->addMethod(
       "action_value"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             result["value"_key] =
-                static_cast<input_manager&>(self).action_value(p.as<std::string>("action_name"_key));
+                static_cast<input_manager&>(self).action_value(
+                p.as<std::string>("action_name"_key), p.get_as<int32_t>("player"_key, 0));
             return result;
           },
           attr<DisplayName>("action_value"),
           attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str", "player:int"}),
           attr<Description>("Resolved value of an \"axis1d\" action, as of the most recent tick(). Params: "
-                            "\"action_name\" (string). Returns \"value\" (float).")});
+                            "\"action_name\" (string), \"player\" (int, default 0: any device). "
+                            "Returns \"value\" (float).")});
   proto->addMethod(
       "action_value2d"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            vec2 v = static_cast<input_manager&>(self).action_value2d(p.as<std::string>("action_name"_key));
+            vec2 v = static_cast<input_manager&>(self).action_value2d(
+                p.as<std::string>("action_name"_key), p.get_as<int32_t>("player"_key, 0));
             dynamic result;
             result["x"_key] = v.x;
             result["y"_key] = v.y;
@@ -1207,9 +1599,86 @@ void register_input_manager() {
           },
           attr<DisplayName>("action_value2d"),
           attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str", "player:int"}),
           attr<Description>("Resolved value of an \"axis2d\" action, as of the most recent tick(). Params: "
-                            "\"action_name\" (string). Returns \"x\"/\"y\" (float).")});
+                            "\"action_name\" (string), \"player\" (int, default 0: any device). "
+                            "Returns \"x\"/\"y\" (float).")});
+  proto->addMethod(
+      "add_player"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] = static_cast<int32_t>(
+                static_cast<input_manager&>(self).add_player(p.as<std::string>("device"_key)));
+            return result;
+          },
+          attr<DisplayName>("add_player"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"device:str"}),
+          attr<Description>("Give a device to a new local player; its events then carry the player's number, and it "
+                            "no longer presses for player 0. Params: \"device\" (string): \"gamepad1\" to "
+                            "\"gamepad8\", \"keyboard\", \"keyboard/<scheme>\" or \"touch\". Returns \"value\" "
+                            "(int), the player's number, 0 when it cannot.")});
+  proto->addMethod(
+      "remove_player"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<input_manager&>(self).remove_player(p.as<int32_t>("player"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("remove_player"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"player:int"}),
+          attr<Description>("Take a local player out. Params: \"player\" (int).")});
+  proto->addMethod(
+      "player_device"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] = static_cast<input_manager&>(self).player_device(p.as<int32_t>("player"_key));
+            return result;
+          },
+          attr<DisplayName>("player_device"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"player:int"}),
+          attr<Description>("The device of a local player, empty if there is no such player. Params: \"player\" (int). "
+                            "Returns \"value\" (string).")});
+  proto->addMethod(
+      "allow_joining"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<input_manager&>(self).allow_joining(
+                p.as<std::string>("action"_key), p.get_as<int32_t>("max_players"_key, input_controls::kMaxGamepads));
+            return dynamic{};
+          },
+          attr<DisplayName>("allow_joining"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"action:str", "max_players:int"}),
+          attr<Description>("Let every device without a player join as one by pressing a button action, which sends "
+                            "player_joined. Params: \"action\" (string), \"max_players\" (int, default 8).")});
+  proto->addMethod(
+      "stop_joining"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<input_manager&>(self).stop_joining();
+            return dynamic{};
+          },
+          attr<DisplayName>("stop_joining"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("No more players join; those there stay.")});
+  proto->addMethod(
+      "gamepad_connected"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] = static_cast<input_manager&>(self).gamepad_connected(p.as<int32_t>("gamepad"_key));
+            return result;
+          },
+          attr<DisplayName>("gamepad_connected"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"gamepad:int"}),
+          attr<Description>("Is a gamepad plugged in? Params: \"gamepad\" (int), from 1. Returns \"value\" (bool).")});
   proto->addMethod(
       "show_touch_controls"_rkey,
       method{

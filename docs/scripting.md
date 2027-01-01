@@ -380,7 +380,8 @@ distance 0 if the circle moves into it, and none if it moves away.
 `genie.publish`.
 
 An action of an input map publishes on its channels when it changes. Its params are
-`action` (the name) and `phase` (`'started'`, `'performed'` or `'canceled'`), and
+`action` (the name), `phase` (`'started'`, `'performed'` or `'canceled'`), `player` (0, or
+the [local player](input.md#local-players) whose device it was), and
 
 | Kind of action | Params |
 |---|---|

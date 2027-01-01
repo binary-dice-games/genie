@@ -37,6 +37,9 @@ input_binding_record parse_binding(const dynamic& raw, const std::string& contex
   if (!input_controls::is_valid_axis_role(b.axis_role))
     fail(at + " has unknown \"axis_role\" '" + b.axis_role + "'");
   b.scale = raw.get_as<float>("scale"_key, 1.0f);
+  b.scheme = raw.get_as<std::string>("scheme"_key, std::string{});
+  if (!b.scheme.empty() && b.device != "keyboard" && b.device != "mouse")
+    fail(at + " has a \"scheme\", which only keyboard and mouse bindings take");
   return b;
 }
 
@@ -140,6 +143,8 @@ std::string input_maps_to_json(const std::vector<input_map_record>& maps) {
           binding["axis_role"] = b.axis_role;
         if (b.scale != 1.0f)
           binding["scale"] = number(b.scale);
+        if (!b.scheme.empty())
+          binding["scheme"] = b.scheme;
         bindings.push_back(std::move(binding));
       }
       actions.push_back(json{{"name", a.name}, {"kind", a.kind}, {"deadzone", number(a.deadzone)},
@@ -169,6 +174,7 @@ std::vector<uint8_t> encode_input_maps(const std::vector<input_map_record>& maps
         (*bn)[key_t{"control"}] = b.control;
         (*bn)[key_t{"axis_role"}] = b.axis_role;
         (*bn)[key_t{"scale"}] = b.scale;
+        (*bn)[key_t{"scheme"}] = b.scheme;
         return bn;
       });
       return an;
@@ -196,6 +202,7 @@ std::vector<input_map_record> decode_input_maps(const uint8_t* bytes, size_t siz
           b.control = get<std::string>(bn, "control");
           b.axis_role = get<std::string>(bn, "axis_role");
           b.scale = get<float>(bn, "scale");
+          b.scheme = get<std::string>(bn, "scheme");
           a.bindings.push_back(std::move(b));
         });
         m.actions.push_back(std::move(a));

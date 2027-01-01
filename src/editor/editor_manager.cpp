@@ -4,6 +4,7 @@
 #include "src/editor/animation_session.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -515,6 +516,8 @@ void request_simulation_frame(context& ctx) {
 void set_simulation(context& ctx, context::simulation_state st) {
   ctx.simulation.store(static_cast<int32_t>(st), std::memory_order_release);
   ctx.simulation_clock_reset.store(true, std::memory_order_release);
+  if (st == context::simulation_state::stopped && ctx.input_manager)
+    ctx.input_manager->clear_players();
   request_simulation_frame(ctx);
 }
 

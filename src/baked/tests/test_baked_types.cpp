@@ -74,11 +74,19 @@ TEST(BakedInputMap, JsonReadsBackAsTheSameMaps) {
   const auto maps = bdg::genie::baked::input_maps_from_json(
       R"({"action_maps":[{"name":"Player","actions":[{"name":"Move","kind":"axis2d","deadzone":0.2,
           "channels":["move"],"bindings":[
-            {"device":"keyboard","control":"w","axis_role":"negative_y"},
+            {"device":"keyboard","control":"w","axis_role":"negative_y","scheme":"left"},
             {"device":"gamepad","control":"left_stick_x","axis_role":"x","scale":0.5}]}]}]})");
   const std::string json = bdg::genie::baked::input_maps_to_json(maps);
   EXPECT_EQ(bdg::genie::baked::input_maps_from_json(json), maps);
   EXPECT_NE(json.find("\"deadzone\": 0.2,"), std::string::npos) << json;
+  EXPECT_EQ(maps.at(0).actions.at(0).bindings.at(0).scheme, "left");
+  const auto bytes = baked::encode_input_maps(maps);
+  EXPECT_EQ(baked::decode_input_maps(bytes.data(), bytes.size()), maps);
+}
+
+TEST(BakedInputMap, OnlyTheKeyboardAndMouseHaveSchemes) {
+  EXPECT_THROW(baked::input_maps_from_json(R"({"action_maps":[{"name":"P","actions":[{"name":"A","bindings":[
+      {"device":"gamepad","control":"button_south","scheme":"left"}]}]}]})"), std::runtime_error);
 }
 
 // ── Cursors ──────────────────────────────────────────────────────────────────

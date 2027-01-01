@@ -34,6 +34,7 @@ input_action_map_ptr build_action_map(const baked::input_map_record& record) {
       (*binding)["control"_key] = key_t{b.control};
       (*binding)["axis_role"_key] = key_t{b.axis_role};
       (*binding)["scale"_key] = b.scale;
+      (*binding)["scheme"_key] = b.scheme;
       action->add_binding(key_t{static_cast<hash_t>(i)}, binding);
     }
     for (const auto& channel : a.channels) {

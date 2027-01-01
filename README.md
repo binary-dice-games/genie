@@ -70,7 +70,8 @@ async requests on a worker thread and hierarchical (HPA*) search for long paths.
 [navigation](spec/17_navigation/DESIGN.md)
 
 **Input and audio.** Action maps for keyboard, mouse, gamepad, touch and
-gestures; spatialized sound and music crossfades from WAV, MP3, FLAC or Ogg
+gestures, [local players](docs/input.md#local-players) with a device each;
+spatialized sound and music crossfades from WAV, MP3, FLAC or Ogg
 Vorbis files. [Input](spec/12_input/DESIGN.md), [audio](spec/10_audio/DESIGN.md),
 [sound formats](docs/importing.md#sounds-wav-mp3-flac-ogg)
 
@@ -215,6 +216,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/texture_filtering.md](docs/texture_filtering.md) | Nearest, linear or antialiased pixel art per project, layer, component or atlas; mipmaps and atlas padding. |
 | [docs/perspective.md](docs/perspective.md) | Ground perspective: the camera setting, Flat/Upright objects, tilemap floors and walls, limits. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
+| [docs/input.md](docs/input.md) | Input maps, actions in scripts, local players with a device each |
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, touch buttons and sticks, panels, widget events, settings bindings, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
 | [docs/importing.md](docs/importing.md) | Importing assets from other formats: sounds (WAV, MP3, FLAC, Ogg Vorbis), sprite sheets, Tiled `.tmx` maps (top-down and side view) and `.tsx` tilesets, Aseprite sprites and animations, GLB 3D models rendered to sprites and tilesets. |

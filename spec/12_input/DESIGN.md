@@ -41,7 +41,8 @@ outside a config asset):
   `"positive_y"`/`"negative_y"` for an Axis2D 4-way composite half, e.g.
   WASD, or `"x"`/`"y"` for a whole analog axis feeding one Axis2D
   component, e.g. a gamepad stick or a touch slot's position), `"scale"`
-  (`float`, default `1.0f`).
+  (`float`, default `1.0f`), `"scheme"` (`std::string`, keyboard and mouse
+  only: the part of the keyboard, see "Players").
 - **`input_action`** (`"InputAction"`) — a named, semantic action:
   `"name"` (`std::string`), `"kind"` (`key_t`, default `"button"_key`:
   `"button"`/`"axis1d"`/`"axis2d"`/`"gesture"` — see "Gestures" below for
@@ -217,10 +218,9 @@ event-driven path (`"channels"`), never `action_pressed()`/`action_value()`/
 This needs no renderer-level plumbing change: `sdl3_gpu_renderer::poll_events()`
 already calls `SDL_PollEvent()` in a loop once per frame, which pumps the
 queue these global-query functions read from — `input_manager` simply reads
-state that already exists by the time it ticks. Only the **first connected
-gamepad** and the **first `SDL_SENSOR_ACCEL` device** are sampled (no
-per-device `source_id`/local-multiplayer scoping, see "Known limitations"
-below).
+state that already exists by the time it ticks. Up to
+`input_controls::kMaxGamepads` gamepads and the **first `SDL_SENSOR_ACCEL`
+device** are sampled.
 
 
 
@@ -259,7 +259,8 @@ borrowed from Unity's `InputAction.CallbackContext.phase`), `"pressed"`
 the gesture section above for which are meaningful per type). These names and
 the channels' are registered, so that scripts can read them. `source_id`
 is always `key_t{0U}` (global — no per-entity scoping, see "Known
-limitations").
+limitations"). `"player"` (`int32`) is the local player whose device it was, 0
+for a device of no player.
 
 **Self-dispatch, with a dynamic channel set.** `event_manager::send()` only
 enqueues; `dispatch()` is never invoked implicitly (`spec/08_events/DESIGN.md`)
@@ -297,6 +298,41 @@ gesture tests (tap/long_press/swipe's elapsed-time thresholds) stay fully
 deterministic this way. `debug_tick()` resolves + emits against only that
 injected state, never touching SDL.
 
+## Players
+
+Local multiplayer: several people at one screen, a device each. A player is a
+number (from 1, the lowest free) and a device name: `"gamepad1"`..`"gamepad8"`,
+`"keyboard"`, `"keyboard/<scheme>"` or `"touch"`. `add_player()` and
+`allow_joining()` make them; they belong to the session, not to a scene, and the
+editor's Stop clears them.
+
+**One map for all.** A game keeps a single "Player" map. Each tick resolves every
+action of it once per listener: each player, the devices no player has (0), and
+all devices together. The queries' default is the last, so menus, the UI's
+navigation and prompts work with any device and did not change; without players
+the last two are the same and resolved once. Rejected: a map per player, which
+repeats every binding and lets a controls screen change one of them only, and an
+`input_manager` per player, which would read the devices several times and give
+scripts several objects to ask.
+
+**Every press is told once**, to the one it belongs to. A binding without a
+`"scheme"` is heard by a `"keyboard"` player but not by one with a part of the
+keyboard: with two of those, Escape stays player 0's instead of pausing twice.
+
+**Joining.** `allow_joining(action, max)` watches that action per device and adds
+a player on a rising edge, before the actions are resolved: the new player's
+state starts from what is held, so that the press that joined throws nothing.
+Buttons held since before joining opened do not count.
+
+**Gamepads** have a slot each, the lowest free when they are plugged in, kept
+until they are unplugged. A player keeps its device name meanwhile and reads
+neutral; the next gamepad in that slot carries on. All gamepads together read as
+the button any presses and the axis pushed furthest.
+
+`player_joined`, `player_left`, `gamepad_connected` and `gamepad_disconnected`
+(`"player"`, `"device"`) are sent at the start of the next tick, never from
+inside a script's call.
+
 ## Injected input (`input_injector.hpp/.cpp`)
 
 Synthetic input for agents (MCP `send_input`/`send_action`) and tests. Each
@@ -309,7 +345,10 @@ A step reaches two consumers in the same frame:
   platform backend's NewFrame and `ImGui::NewFrame()`.
 - **`input_manager`**, which overlays the held keys, buttons, gamepad controls
   and pointer on the devices it samples (`set_injector()`), and replaces what
-  an injected action's bindings resolved to. Events, `action_pressed()` and
+  an injected action's bindings resolved to. Gamepad controls name their
+  gamepad (`injected_control_name()`, `"gamepad2/button_south"`), which counts as
+  plugged in from then on; an action can be one player's
+  (`injected_action_name()`, `"Player/Throw#2"`). Events, `action_pressed()` and
   the rest follow as from a device.
 
 SDL events are not synthesised: `tick()` samples SDL's global device state,
@@ -416,11 +455,10 @@ this same frame, not one frame late.
 
 ## Known limitations
 
-1. **No per-entity/local-multiplayer scoping** — `source_id` is always
-   `key_t{0U}` (global). Split-screen/local co-op (per-gamepad `source_id`,
-   or N independent `input_manager` instances) is unimplemented.
-2. **Only the first connected gamepad, and the first accelerometer, are
-   sampled** — no multi-gamepad or multi-sensor support.
+1. **No scoping by entity** — `source_id` is always `key_t{0U}` (global);
+   which player pressed is in the payload (see "Players").
+2. **Only the first accelerometer is sampled.** Gamepads are told apart by the
+   order they were plugged in, not recognised by model or serial number.
 3. **No mouse relative/locked mode.** Mouse position/delta as a plain analog
    control is in scope; window-relative capture is not — no per-session
    manager currently has access to the renderer's `SDL_Window*` (owned by
