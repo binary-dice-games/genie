@@ -1,17 +1,24 @@
-"""One level: the keys of the party, who is still in it, and how it ends."""
+"""One level: the torch and the keys of the party, points, who is still in it, and how it ends."""
+import math
 import genie
 from genie import Behaviour, Param
+import scripts.arcade.data as data
 import scripts.arcade.run as run
 
 
 class Level(Behaviour):
     next: str = Param('scenes/party.scene', 'Next Level', hint='The scene its stairs lead to')
     pause: float = Param(2.0, hint='Seconds between its end and the next level')
-
+    more: float = Param(60.0, 'Torch For Finishing', hint='Seconds the torch burns longer after this level')
+    burns: bool = Param(True, 'Torch Burns', hint='Off: no end and no dimming, to try a level')
+    starts: float = Param(0.0, 'Torch At Start', hint='Seconds, to try a level; 0: what the last level left')
     unhurt: bool = Param(False, 'Nobody Is Hurt', hint='On: heroes lose no health, to try a level')
 
     def on_create(self):
         run.unhurt = self.unhurt
+        if self.starts > 0:
+            run.torch = self.starts
+        self.told = 0               # the seconds last told
         self.keys = 0
         self.unlocked = []          # the doors that took one
         self.below = 0              # so many heroes took the stairs
@@ -23,16 +30,41 @@ class Level(Behaviour):
     def on_start(self):
         genie.nav.bake_async(self.scene)
         self.tell_keys()
+        self.tell_time()
 
-    # ── Keys ─────────────────────────────────────────────────────────────────
+    def on_tick(self, dt):
+        if self.over or not self.burns or not genie.scene.find_by_tag('hero'):
+            return
+        run.torch = max(0.0, run.torch - dt)
+        self.tell_time()
+        if run.torch == 0:
+            self.over = True
+            genie.publish('torches_out')
+            self.start(self.leave('THE TORCH IS DEAD', False))
+
+    # ── Torch, points and keys ─────────────────────────────────────────────────────────────────
+
+    def tell_time(self):
+        seconds = math.ceil(run.torch)
+        if seconds != self.told:
+            self.told = seconds
+            genie.publish('time_changed', seconds=seconds)
 
     def tell_keys(self):
         genie.publish('keys_changed', keys=self.keys)
 
     def on_picked_up(self, event):
-        if event['params']['kind'] == 'key':
+        what = event['params']
+        if what['kind'] == 'key':
             self.keys += 1
             self.tell_keys()
+        elif what['kind'] == 'spare-torch' and not self.over:
+            run.torch += data.TORCH['spare']
+            self.tell_time()
+        if what['points'] > 0:
+            player = run.players[what['player']]
+            player['points'] += what['points']
+            genie.publish('points_changed', player=what['player'], points=player['points'])
 
     def unlock(self, door):
         """Said by a door a hero touches."""
@@ -54,15 +86,15 @@ class Level(Behaviour):
             return
         self.over = True
         if self.below:
-            self.start(self.leave('LEVEL DONE', self.next))
+            self.start(self.leave('LEVEL DONE', True))
         else:
-            self.start(self.leave('GAME OVER', run.FIRST))
+            self.start(self.leave('GAME OVER', False))
 
-    def leave(self, text, scene):
+    def leave(self, text, won):
         genie.publish('message', text=text)
-        yield genie.wait_seconds(self.pause)
-        if self.below:
-            run.next_level()
+        yield genie.wait_seconds(self.pause if won else 2 * self.pause)     # time to compare the points
+        if won:
+            run.next_level(self.more)
         else:
             run.again()
-        genie.scene.load(scene)
+        genie.scene.load(self.next if won else run.FIRST)

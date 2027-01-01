@@ -19,7 +19,7 @@ paint once, then go on in the editor.
     Below the plan, a line `12,5 giant` gives the monster or building in that cell a strain, counted from
     0 in the upper left. `K` with the strain king is the King.
 
-NEXT has the scene that the stairs of a level lead to.
+LEVELS has what is special about a level, such as the scene its stairs lead to.
 """
 import json
 import os
@@ -32,8 +32,13 @@ URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
 DOORS = {'-': 'door', '=': 'door_wide', '|': 'door_side', '$': 'door_wide_side'}
-HORDE = ['horde']                   # levels to see many monsters: nobody is hurt, and the buildings are busy
-NEXT = {'party': 'scenes/below.scene'}
+HORDE = ['horde']                   # levels to see many monsters: the buildings are busy
+LEVELS = {                          # parameters of level.py; levels to try something have no end
+    'party': {'next': 'scenes/below.scene'},
+    'torch': {'starts': 45.0},
+    'dark_room': {'burns': False}, 'fight': {'burns': False}, 'strains': {'burns': False},
+    'horde': {'burns': False, 'unhurt': True},
+}
 BUILDINGS = {'1': 'burrow', '2': 'hut', '3': 'barracks', '4': 'shrine'}
 
 
@@ -233,8 +238,7 @@ def main():
     make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
          info='Nearly nothing: the light comes from torches and heroes.')
     make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')
-    make('Level', *start, script('level.py', 'Level', **({'next': NEXT[name]} if name in NEXT else {}),
-                                  **({'unhurt': True} if name in HORDE else {})),
+    make('Level', *start, script('level.py', 'Level', **LEVELS.get(name, {})),
          info='Prepares the paths of the monsters, has the keys of the party, and knows when the level is over.')
     furnish(plan)
     call('create_layer', name='UI', fields={'screen_space': True, 'after_post_processing': True})

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "A hero: walks and throws as its player wants, and can be hurt. Fallen it is a gravestone.",
+  "description": "A hero: walks and throws as its player wants, picks things up, and can be hurt. Its light and view shrink as the torch dies. Fallen it is a gravestone.",
   "tags": [
     "script"
   ],

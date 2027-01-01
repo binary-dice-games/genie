@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "What lies on the floor until a hero touches it. So far: keys.",
+  "description": "What lies on the floor until a hero touches it: keys, coins, treasure, food, torches. drop() makes one.",
   "tags": [
     "script"
   ],

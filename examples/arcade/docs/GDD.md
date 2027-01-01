@@ -7,8 +7,8 @@ Numbers are starting values, to be tuned by playing. What was decided is in
 ## 1. Summary
 
 - **Pitch:** up to four heroes on one screen fight their way down a dark dungeon: throw
-  weapons, smash the buildings the monsters pour out of, find keys, open doors, and take
-  the stairs down before the time runs out. Nine levels, one score.
+  weapons, smash the buildings the monsters pour out of, find keys, open doors, take
+  the stairs down, and **collect as many points as they can before their torch dies**. Nine levels, one torch.
 - **Working title in the game:** *Nine Floors Down*.
 - **Genre, view, session length:** arcade action in the style of *Gauntlet* (1985), seen from
   above; 3 to 4 minutes a level, half an hour for a whole run.
@@ -24,7 +24,8 @@ Numbers are starting values, to be tuned by playing. What was decided is in
 See a little of the dungeon, decide where to go, fight through what comes out of the dark.
 **Monsters never stop coming while their building stands**, so the players must push forward
 to the building instead of holding a corner. Keys open doors to treasure, power-ups and the
-way on. The clock rewards speed, treasure rewards detours: that is the choice in every level.
+way on. What falls out of monsters and buildings has to be fetched, and the torch burns all the while: going on gives time,
+detours give points. That is the choice in every level.
 
 ## 3. Controls
 
@@ -117,19 +118,25 @@ about 26 x 15 cells.
 - Every level has at least as many keys in reach as doors on the way to the stairs: nobody can get stuck.
 - Gates have no lock. A lever somewhere in the level opens them.
 
-### Time and points
+### Points
 
-| Points for | |
-|---|---|
-| Monster | 10 to 250 (section 5), to whoever hit it last |
-| Building | 100, 200 or 300, by its strength |
-| Coins, treasure | 50, 200 |
-| Each second left | 10 to every hero on the stairs |
+**Points lie on the floor.** Killing gives none: who wants them has to walk there and pick them up, whoever did the killing.
 
-- The clock starts at the time of the level (section 6). The level ends when **all living heroes** have taken the
-  stairs; who goes first waits below and is safe.
-- **At 0:00 the torches go out**, one after the other, and each hero loses 1 health a second. The level can
-  still be finished, without a bonus.
+| Dropped by | What | Worth |
+|---|---|---|
+| Monster | Coins; 7 in 100 also drop food | 10 to 250 (section 5). Gone after 15 seconds; they blink before |
+| Building | A treasure, and a torch | 100, 200 or 300, by its strength. They stay |
+| The level | Coins, treasure | 50, 200 |
+
+### The torch
+
+- **The party has one torch for the whole run.** It begins with 2:00 and never stops burning while somebody is in a level.
+- **More time:** finishing a level (section 6), and every torch one picks up: 20 seconds. Each building leaves one. Monsters
+  leave none, as they never stop coming.
+- **In the last minute it dies slowly.** The light of the heroes dims, and light and view shrink evenly to about a third. In the last
+  10 seconds it flickers. A new torch brings all of it back at once.
+- **At 0:00 it is dead:** all torches on the walls go out, and the run is over. The points collected until then count.
+- A level ends when **all living heroes** have taken the stairs; who goes first waits below and is safe.
 
 ## 5. Objects
 
@@ -214,18 +221,19 @@ Taken by touching; the others see who took it.
 
 ## 6. Levels and progression
 
-| # | Name | Cells | Time | New in it | Buildings |
+| # | Name | Cells | Torch | New in it | Buildings |
 |---|---|---|---|---|---|
-| 1 | The Cellar | 40 x 32 | 2:00 | walking, throwing, one key, one door; rats | 2 burrows |
-| 2 | Goblin Market | 44 x 36 | 2:30 | columns, chests, cold torches; goblins | 2 burrows, 2 huts |
-| 3 | The Balcony | 44 x 44 | 3:00 | **raised floor, ramps**, dropping down; cave strain | 4 |
-| 4 | Barracks | 52 x 40 | 3:00 | levers and gates, spikes; orcs | 5 |
-| 5 | The Dark Hall | 48 x 48 | 3:30 | hardly any torch burns; fire strain, which glows | 6 |
-| 6 | Shrine | 52 x 44 | 3:30 | shamans on platforms; giants | 6 |
-| 7 | The Well | 48 x 56 | 4:00 | **two raised floors** around a deep middle | 7 |
-| 8 | Maze of Gates | 60 x 48 | 4:00 | everything, in a maze; few keys | 8 |
-| 9 | The King's Floor | 56 x 56 | 5:00 | the King carries the key to the last stairs | 9 |
+| 1 | The Cellar | 40 x 32 | 1:00 | walking, throwing, one key, one door; rats | 2 burrows |
+| 2 | Goblin Market | 44 x 36 | 1:15 | columns, chests, cold torches; goblins | 2 burrows, 2 huts |
+| 3 | The Balcony | 44 x 44 | 1:30 | **raised floor, ramps**, dropping down; cave strain | 4 |
+| 4 | Barracks | 52 x 40 | 1:30 | levers and gates, spikes; orcs | 5 |
+| 5 | The Dark Hall | 48 x 48 | 1:45 | hardly any torch burns; fire strain, which glows | 6 |
+| 6 | Shrine | 52 x 44 | 1:45 | shamans on platforms; giants | 6 |
+| 7 | The Well | 48 x 56 | 2:00 | **two raised floors** around a deep middle | 7 |
+| 8 | Maze of Gates | 60 x 48 | 2:00 | everything, in a maze; few keys | 8 |
+| 9 | The King's Floor | 56 x 56 | none | the King carries the key to the last stairs | 9 |
 
+- **Torch:** the time that finishing the level adds. First guesses, until you have played them.
 - Every new thing is shown alone and safely first, then with enemies.
 - **Ways are two cells wide or more.** Giants and the King fit through two cells. Through a single one no monster finds
   its way: a hole for heroes and weapons only.
@@ -233,7 +241,7 @@ Taken by touching; the others see who took it.
   blue torches. The same tiles, tinted.
 - **More players, more enemies:** each player after the first raises the limit of every building by 2.
   Health and damage stay as they are.
-- **Won:** the last stairs. **Lost:** all heroes have fallen. Both lead to the score table.
+- **Won:** the last stairs. **Over:** the torch is dead, or all heroes have fallen. Both lead to the score table.
 - The party is saved after each level. *Continue* goes on from there; a lost run cannot be continued.
 
 ## 7. Screens and UI
@@ -254,10 +262,10 @@ Taken by touching; the others see who took it.
 - **Hero selection:** each player joins with their own *Throw* button, chooses left and right, and presses it
   again when ready. The game starts when everyone who joined is ready.
 - **Level title:** "3 - THE BALCONY" for 2 seconds on black, then the light opens.
-- **HUD, in one row at the top:** for each player the color, hero, health bar, score, potions and power-ups;
-  at the right the time and the party's keys. An empty place says *join*: a player can **join at any time**.
+- **HUD, at the top:** for each player the color, hero and health, **and the points below the name**; potions and power-ups;
+  at the right the party's keys and how long the torch still burns, red in the last 30 seconds. An empty place says *join*: a player can **join at any time**.
 - **Camera:** all heroes share one picture. It follows their middle, and nobody can walk out of it.
-- **Level done:** for each hero monsters, treasure, time bonus and total; then the next level.
+- **Level done:** for each hero the points, and the time the torch gains; then the next level.
 - **Game over / You did it:** the score; who is among the best ten enters three letters with the stick.
 - **Scores:** the ten best heroes: letters, hero, level reached, points.
 - **Pause:** Resume, Settings, Give Up. **Settings:** music and effects volume, brightness, fullscreen.
@@ -276,7 +284,7 @@ The kit has no sounds; they are made for this game.
 | Food, power-up, key, coin | sparkle, its name rises | a chime for each kind |
 | Door, gate | swings open, the light spreads | creak, chain |
 | Blue potion | a white wave of light from the hero | boom |
-| 30 seconds left; 0:00 | the clock turns red; torches go out | ticking; a gong |
+| The last minute; 30 seconds; 0:00 | light and view shrink; the time turns red; all torches go out | crackling; ticking; a gong |
 | Monsters near but unseen | | their steps and squeaks, from their side |
 
 Music: title, three for the dungeon (one for each three levels), the King, game over.
@@ -293,21 +301,23 @@ Music: title, three for the dungeon (one for each three levels), the King, game 
 - [ ] Heroes and monsters use the ramps; both can be on a raised floor and under its edge at once.
 - [ ] No level can become impossible, whatever order keys and doors are used in.
 - [ ] Each strain is told from the others at a glance.
+- [ ] Points come only from what is picked up, and are shown under the name at once.
+- [ ] Light and view shrink in the last minute of the torch, and a new torch brings them back.
 - [ ] The points on the result screen add up; the ten best are still there after a restart.
 - [ ] With 80 monsters on screen and four heroes the game keeps 60 frames a second.
 
 ## 10. Decisions
 
-You chose the proposal at every point.
+You chose the proposal at every point, and changed 2 and 6 after step 6.
 
 | # | Question | Decided | Not taken |
 |---|---|---|---|
 | 1 | Does a hero stand still while throwing? | Yes, as in *Gauntlet* | Walk and throw, looking in the direction held when throwing began |
-| 2 | What happens at 0:00? | Torches go out, health drains | Only the bonus is lost; or the level is lost |
+| 2 | What happens at 0:00? | The torch of the party is dead, and the run is over. One clock for the run, not one for each level | Torches go out, health drains, the level goes on |
 | 3 | Fallen heroes | Back at the next level, if another one gets there | Back after 15 seconds; or a few lives each |
 | 4 | Keys | Shared by the party | Each hero has their own, as in *Gauntlet* |
 | 5 | Power-ups | Kept until the hero falls | End with the level; or after some seconds |
-| 6 | Score | Each hero has their own, and the table lists heroes | One score for the party |
+| 6 | Score | Each hero has their own, from what they pick up, and the table lists heroes | One score for the party; points for a kill |
 | 7 | The fourth hero: the kit has no barbarian | Made from the knight's frames ([art guide](ART_GUIDE.md#the-barbarian)) | Three heroes |
 | 8 | How many levels at first? | 1 to 3, then your review, then 4 to 9 | All nine at once |
 | 9 | The King at the end | Yes: a large orc with a key, no new mechanic | Only the stairs |

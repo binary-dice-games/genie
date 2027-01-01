@@ -28,6 +28,8 @@ class Hero(Behaviour):
 
     def on_start(self):
         self.lamp = self.object.find_child('Lamp').light
+        self.eye = self.object.get_component('VisionComponent')
+        self.reach = (self.lamp.range, self.lamp.inner_range, self.eye.range)      # with a fresh torch
 
     def become(self, player, kind, health):
         """Said by who makes the hero."""
@@ -83,12 +85,20 @@ class Hero(Behaviour):
             self.show('walk' if length > 0 else 'idle')
 
     def shine(self):
+        """Its lamp is the torch of the party: as that dies, light and view shrink."""
+        part = run.light()
+        if part > 0:
+            self.lamp.range, self.lamp.inner_range = self.reach[0] * part, self.reach[1] * part
+            self.eye.range = self.reach[2] * part
         here, lamps = self.object.pose.position, 0.0
         for hero in genie.scene.find_by_tag('hero'):        # itself too
             there = hero.pose.position
             away = math.sqrt((there.x - here.x) ** 2 + (there.y - here.y) ** 2)
             lamps += max(0.0, 1 - away / self.lamp.range)
-        self.lamp.intensity = self.brightness / max(1.0, lamps)
+        bright = self.brightness * (0.4 + 0.6 * part) if part > 0 else 0.0
+        if run.torch < 10:
+            bright *= 0.85 + 0.15 * math.sin(genie.time.time * 23)
+        self.lamp.intensity = bright / max(1.0, lamps)
 
     def throw(self):
         self.flying = [shot for shot in self.flying if shot]
@@ -100,15 +110,22 @@ class Hero(Behaviour):
         weapon = self.numbers['weapon']
         prefab = 'prefabs/fireball.prefab' if weapon == 'fireball' else 'prefabs/shot.prefab'
         shot = genie.scene.instantiate(prefab, name='Shot' + str(self.player), layer='World')
-        shot.pose.set_position(here.x + x * 6, here.y + y * 6, here.z)
-        genie.send(shot, 'fly', x, y, weapon, self.numbers['strength'], self.player)
+        shot.pose.set_position(here.x, here.y, here.z)      # in front of him may be inside a wall
+        genie.send(shot, 'fly', x, y, weapon, self.numbers['strength'])
         self.flying.append(shot)
         self.wait = self.pause
         self.show('attack', loop=False)
 
+    def take(self, kind, points):
+        """Said by a thing it touches."""
+        if kind == 'food':
+            self.health = min(100, self.health + data.FOOD)
+            self.tell()
+        genie.publish('picked_up', kind=kind, points=points, player=self.player)
+
     # ── Health ───────────────────────────────────────────────────────────────
 
-    def hit(self, strength, player):
+    def hit(self, strength):
         """Something hits it, with a strength its armor makes smaller."""
         if self.health <= 0 or self.safe > 0 or self.below:
             return

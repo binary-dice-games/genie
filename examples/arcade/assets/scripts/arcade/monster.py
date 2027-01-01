@@ -4,6 +4,7 @@ import random
 import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
+import scripts.arcade.pickup as pickup
 
 CELL = 16
 BODY = 5                            # the radius of its Rigidbody at size 1
@@ -185,7 +186,7 @@ class Monster(Behaviour):
                 elif hero and hero.has_tag('hero'):
                     here, there = self.object.pose.position, hero.pose.position
                     if math.sqrt((there.x - here.x) ** 2 + (there.y - here.y) ** 2) < (self.arm() + 0.3) * CELL:
-                        genie.send(hero, 'hit', self.numbers['strength'], 0)
+                        genie.send(hero, 'hit', self.numbers['strength'])
 
     def shoot(self, hero):
         here, there = self.object.pose.position, hero.pose.position
@@ -193,9 +194,9 @@ class Monster(Behaviour):
         away = max(math.sqrt(x * x + y * y), 1.0)
         spell = genie.scene.instantiate('prefabs/spell.prefab', name='Spell', layer='World')
         spell.pose.set_position(here.x + x / away * 6, here.y + y / away * 6, here.z)
-        genie.send(spell, 'fly', x / away, y / away, 'fireball', self.numbers['strength'], 0)
+        genie.send(spell, 'fly', x / away, y / away, 'fireball', self.numbers['strength'])
 
-    def hit(self, strength, player):
+    def hit(self, strength):
         """A weapon hits it."""
         if self.health <= 0:
             return
@@ -212,7 +213,14 @@ class Monster(Behaviour):
             self.object.rigidbody.set_linear_velocity(0, 0)
             self.object.rigidbody.collides_with = 'None'
             self.show('death', loop=False)
-            genie.publish('monster_down', points=self.numbers['points'], player=player)
+            self.leave_things()
+
+    def leave_things(self):
+        """Coins for its points, and now and then food."""
+        here = self.object.pose.position
+        pickup.drop(here.x, here.y, here.z, 'coins', self.numbers['points'], data.GOES)
+        if random.random() < data.DROPS_FOOD:
+            pickup.drop(here.x + 8, here.y, here.z, 'food', 0, data.GOES)
 
     def on_animation_end(self, name):
         if self.health <= 0:

@@ -295,6 +295,22 @@ def stairs(game):
     game.look('stairs_2_on_them', 37, 17, 42, 21)
 
 
+def goblins_fall(game):
+    """Walks at the nearest goblin and throws, until none is left."""
+    end = time.time() + 25
+    while game.living('goblin') and time.time() < end:
+        here = game.place(1)
+        there = [o['components']['PoseComponent']['position'] for o in game.living('goblin')]
+        ways = [(p[0] / 16 - here[0], p[1] / 16 - here[1]) for p in there]
+        if ways:
+            x, y = min(ways, key=lambda way: math.hypot(*way))
+            away = max(math.hypot(x, y), 0.01)
+            game.send(pad(1, 'left_stick_x', value=x / away * 0.5, hold=True),
+                      pad(1, 'left_stick_y', value=y / away * 0.5, hold=True),
+                      pad(1, 'button_south', hold=True), keep=True)
+    game.send({'type': 'release_all'})
+
+
 def fight(game):
     def joined():
         game.send(pad(1, 'button_south'))
@@ -323,18 +339,7 @@ def fight(game):
     check(0 < most <= 2, 'never more than two in the air')
     game.look('fight_1_heap', 5, 2, 9, 6)
 
-    end = time.time() + 25
-    while game.living('goblin') and time.time() < end:
-        here = game.place(1)
-        there = [o['components']['PoseComponent']['position'] for o in game.living('goblin')]
-        ways = [(p[0] / 16 - here[0], p[1] / 16 - here[1]) for p in there]
-        if ways:
-            x, y = min(ways, key=lambda way: math.hypot(*way))
-            away = max(math.hypot(x, y), 0.01)
-            game.send(pad(1, 'left_stick_x', value=x / away * 0.5, hold=True),
-                      pad(1, 'left_stick_y', value=y / away * 0.5, hold=True),
-                      pad(1, 'button_south', hold=True), keep=True)
-    game.send({'type': 'release_all'})
+    goblins_fall(game)
     check(not game.living('goblin'), 'and its goblins can be killed')
     time.sleep(3.5)
     check(not game.living('goblin'), 'no more come out of a heap')
@@ -475,6 +480,69 @@ def below(game):
     check(there == [health, 50, last], 'all are there, the fallen one with 50 health %s' % there)
 
 
+def torch(game):
+    def text(name):
+        return game.field(name, 'TextComponent', 'text')
+
+    def left():
+        minutes, seconds = text('Time').split(':')
+        return int(minutes) * 60 + int(seconds)
+
+    def reach():
+        """How far the hero's lamp and eyes reach."""
+        hero = game.call('get_object', object=game.find('Hero1'))
+        lamp = next(c['id'] for c in hero['children'] if c['name'] == 'Lamp')
+        lamp = game.call('get_object', object=lamp)['components']['LightComponent']
+        return lamp['range'], hero['components']['VisionComponent']['range']
+
+    def kill(name):
+        """Throws to the north until it is gone."""
+        game.send(pad(1, 'left_stick_y', value=-0.5, hold=True), {'type': 'wait', 'ms': 60}, {'type': 'release_all'})
+        end = time.time() + 15
+        while game.living(name) and time.time() < end:
+            game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 200}, keep=True)
+        game.send({'type': 'release_all'})
+        check(not game.living(name), 'the %s falls' % name)
+
+    joins(game, 1, pad(1, 'button_south'))
+    check(text('Points1') == '0', 'a hero begins without points')
+    game.walk(1, (5, 8))
+    kill('Hut')
+    time.sleep(0.5)
+    check(game.all('treasure') and game.all('spare-torch'), 'a hut leaves a treasure and a torch')
+    game.look('torch_1_drops', 0, 0, 30, 14)
+    before, points = left(), int(text('Points1'))
+    game.walk(1, (5, 5.5), (4.5, 4.9), (5.5, 4.9))
+    game.until(lambda: not game.all('spare-torch') and not game.all('treasure'), 'both to be taken')
+    check(left() > before + 10, 'a torch gives time (%d, then %d seconds)' % (before, left()))
+    check(int(text('Points1')) >= points + 100, 'and the treasure points (%s)' % text('Points1'))
+
+    goblins_fall(game)
+    check(not game.living('goblin'), 'nobody is left to hunt him')
+    game.walk(1, (5, 7), (13.5, 6.5), (20.5, 7.5))
+    points = int(text('Points1'))
+    kill('Goblin')
+    check(int(text('Points1')) == points, 'killing alone gives no points')
+    game.until(lambda: game.all('coins'), 'the coins it drops')
+    game.walk(1, (20.5, 4.8))
+    game.until(lambda: int(text('Points1')) >= points + 20, 'the points for its coins')
+
+    lamp, eyes = reach()
+    game.until(lambda: left() <= 8, 'the torch to burn down', 60)
+    late = reach()
+    game.look('torch_2_late', 0, 0, 30, 14)
+    check(late[0] < lamp * 0.8 and late[1] < eyes * 0.8, 'light and view shrink (%d, then %d)' % (lamp, late[0]))
+    points = text('Points1')
+    game.until(lambda: text('Message') == 'THE TORCH IS DEAD', 'the torch to die', 20)
+    check(text('Points1') == points, 'the points are still shown')
+    game.look('torch_3_dead', 0, 0, 30, 14)
+
+    def again():
+        return game.find('Door') and game.find('Hero1') and not game.find('Message') is None and left() > 60
+    game.until(again, 'a new run', 15)
+    check(text('Points1') == '0', 'which begins without points and with a fresh torch')
+
+
 def strains(game):
     joins(game, 1, pad(1, 'button_south'))
 
@@ -536,8 +604,8 @@ def horde(game):
     check(all(1 <= x <= 59 and 1 <= y <= 41 for x, y in places), 'and walls still stop him')
 
 
-SCENES = {'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party', 'join': 'heroes',
-          'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
+SCENES = {'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
+          'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
 def main():
@@ -545,7 +613,7 @@ def main():
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
-         'strains': strains, 'horde': horde}[what](game)
+         'strains': strains, 'horde': horde, 'torch': torch}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

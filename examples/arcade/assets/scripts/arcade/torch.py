@@ -10,6 +10,13 @@ class Torch(Behaviour):
     brightness: float = Param(1.0, hint='Intensity of its light at its brightest')
     flicker: float = Param(0.08, hint='How far it dims now and then; the reach never does')
 
+    def on_create(self):
+        self.subscribe('torches_out', self.on_out)
+
+    def on_out(self, event):
+        self.lit = False
+        self.show()
+
     def on_start(self):
         self.moment = random.random() * 10      # no two flicker together
         self.glow = self.object.find_child('Glow').light

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The run: who plays and what each hero takes from level to level.",
+  "description": "The run: who plays, what each hero takes from level to level, and how long the torch of the party burns.",
   "tags": [
     "script"
   ],

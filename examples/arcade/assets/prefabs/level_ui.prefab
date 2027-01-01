@@ -253,6 +253,219 @@
         },
         "key": "#3d39de68",
         "node": "#90394f44"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 90.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [98.0, 40.0],
+              "offset_min": [8.0, 24.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Points1",
+          "sibling_order": 7
+        },
+        "key": "#b05769ff",
+        "node": "#ff1a2fe8"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 90.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [254.0, 40.0],
+              "offset_min": [164.0, 24.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Points2",
+          "sibling_order": 8
+        },
+        "key": "#412cae1b",
+        "node": "#01bc7a22"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 90.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [410.0, 40.0],
+              "offset_min": [320.0, 24.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Points3",
+          "sibling_order": 9
+        },
+        "key": "#afd7cea6",
+        "node": "#b75a2336"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 90.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [566.0, 40.0],
+              "offset_min": [476.0, 24.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Points4",
+          "sibling_order": 10
+        },
+        "key": "#ecb6ee87",
+        "node": "#e8ffc689"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.996, 0.906, 0.38, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 40.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 0.0],
+              "anchor_min": [1.0, 0.0],
+              "offset_max": [2.0, 64.0],
+              "offset_min": [-38.0, 48.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Time",
+          "sibling_order": 11
+        },
+        "key": "#e4113af6",
+        "node": "#1923e8c4"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/things.atlas#spare-torch"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 0.0],
+              "anchor_min": [1.0, 0.0],
+              "offset_max": [-42.0, 66.0],
+              "offset_min": [-62.0, 46.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "TorchIcon",
+          "sibling_order": 12
+        },
+        "key": "#1b5cb65a",
+        "node": "#65983dab"
       }
     ],
     "class": "Object",
@@ -261,7 +474,7 @@
         "class": "AgentInfoComponent",
         "fields": {
           "authored_by": "#c424f79f",
-          "description": "What is drawn over a level: for now the health of each player."
+          "description": "What is drawn over a level: health and points of each player, keys, the torch, and messages."
         }
       },
       {

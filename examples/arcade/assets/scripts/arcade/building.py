@@ -3,6 +3,7 @@ import math
 import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
+import scripts.arcade.pickup as pickup
 
 CELL = 16
 
@@ -78,7 +79,7 @@ class Building(Behaviour):
                 return False
         return True
 
-    def hit(self, strength, player):
+    def hit(self, strength):
         """A weapon hits it."""
         if self.health <= 0:
             return
@@ -93,5 +94,9 @@ class Building(Behaviour):
             self.object.get_component('OccluderComponent').enabled = False
             if self.light:
                 genie.scene.destroy(self.light)
-            genie.publish('building_destroyed', points=self.numbers['points'], player=player)
-            genie.publish('shake', x=self.object.pose.position.x, y=self.object.pose.position.y)
+            here = self.object.pose.position
+            points = self.numbers['points'] * self.whole // 10      # 100, 200 or 300
+            pickup.drop(here.x - 8, here.y + CELL, here.z, 'treasure', points)
+            pickup.drop(here.x + 8, here.y + CELL, here.z, 'spare-torch')
+            genie.publish('building_destroyed')
+            genie.publish('shake', x=here.x, y=here.y)

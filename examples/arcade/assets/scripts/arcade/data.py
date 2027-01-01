@@ -41,6 +41,7 @@ STRAINS = {
 
 MOST = 80                           # monsters in a level; buildings wait when there are more
 
+# `points` is what the treasure is worth that a building of the weakest kind leaves.
 # A building sends out `pack` monsters every so many seconds, while fewer than `limit` of its own live.
 BUILDINGS = {
     'burrow':   {'makes': 'rat',    'pack': 3, 'every': 6.0, 'limit': 6, 'points': 100},
@@ -48,6 +49,14 @@ BUILDINGS = {
     'barracks': {'makes': 'orc',    'pack': 1, 'every': 3.0, 'limit': 4, 'points': 100},
     'shrine':   {'makes': 'shaman', 'pack': 1, 'every': 3.0, 'limit': 4, 'points': 100, 'light': True},
 }
+
+
+# The torch of the party, in seconds. Below `dims` its light and the view shrink, down to the part `least`.
+TORCH = {'start': 120.0, 'dims': 60.0, 'least': 0.35, 'spare': 20.0}
+
+FOOD = 25                           # health from a piece of food
+DROPS_FOOD = 0.07                   # of all monsters, so many drop some
+GOES = 15.0                         # seconds until what a monster dropped is gone
 
 
 def monster(kind, strain):

@@ -1,12 +1,17 @@
-"""What stands over the game: each player's hero and health, the keys of the party, and messages."""
+"""What stands over the game: each player's hero, health and points, the torch, the keys of the party, and messages."""
 import genie
 from genie import Behaviour
 import scripts.arcade.run as run
+
+YELLOW, RED = [0.996, 0.906, 0.38, 1.0], [0.894, 0.231, 0.267, 1.0]
+SOON = 30                           # seconds
 
 
 class Hud(Behaviour):
     def on_create(self):
         self.subscribe('hero_health', self.on_health)
+        self.subscribe('points_changed', lambda e: self.write_points(e['params']['player'], e['params']['points']))
+        self.subscribe('time_changed', self.on_time)
         self.subscribe('keys_changed', lambda e: self.write('Keys', str(e['params']['keys'])))
         self.subscribe('message', lambda e: self.write('Message', e['params']['text']))
 
@@ -19,6 +24,19 @@ class Hud(Behaviour):
         hero = event['params']
         player = str(hero['player'])
         self.write('Player' + player, player + ' ' + hero['kind'].upper() + ' ' + str(hero['health']))
+
+        if hero['player'] in run.players:
+            self.write_points(hero['player'], run.players[hero['player']]['points'])
+
+    def write_points(self, player, points):
+        self.write('Points' + str(player), str(points))
+
+    def on_time(self, event):
+        """How long the torch still burns; red when it will not be long."""
+        left = event['params']['seconds']
+        seconds = str(left % 60)
+        self.write('Time', str(left // 60) + ':' + ('0' if left % 60 < 10 else '') + seconds)
+        self.object.find_child('Time').text.color = RED if left < SOON else YELLOW
 
     def write(self, name, text):
         self.object.find_child(name).text.text = text

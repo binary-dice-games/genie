@@ -274,6 +274,35 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - Two strings beside each other are not joined in our Python: `'a' 'b'` is a syntax error.
 - **Try:** another row in `STRAINS`; `MOST` at 200; *Density* of the hero at 1.
 
+## Step 7, first part: points and the torch
+
+- **Goal:** your change of the rules. Points lie on the floor and have to be fetched; the party has one torch, and when it
+  dies the run is over.
+- **Did:**
+  - *Scripts:* `pickup.py` got `drop()`, which makes a thing and tells it what it is, what it is worth and how long it stays. `monster.py` and
+    `building.py` call it when they fall. `run.py` has the torch, in seconds, and `light()`: how much of light and view is left. `level.py` burns
+    it, `hero.py` multiplies the *Range* of its Light and of its Vision with `light()`. The numbers are in `data.py`: `TORCH`, `GOES`, `DROPS_FOOD`.
+  - *Art:* a torch to pick up, `spare-torch` in the atlas `things`, drawn by `tools/make_art.py`.
+  - *Prefab* `pickup`, by hand: drag `key` into the scene, *Unpack Prefab*, in the Script slot *Kind* `coins`, drag it to `prefabs`.
+  - *Prefab* `level_ui`: Texts `Points1` to `Points4`, white, 90 x 16, *Offset Min* Y 24, each at the X of the name above it; `Time` and the
+    Sprite `TorchIcon` (*Emissive* 1) below the keys, anchored at the upper right.
+  - *Scene* `torch` from `art/levels/torch.txt`: the Script of `Level` has *Torch At Start* 45. In the scenes to try something, `dark_room`, `fight`,
+    `strains` and `horde`, *Torch Burns* is off.
+- **Why:** before, one could win points from a safe corner. Now the points lie where the monsters come from. And the clock is no number
+  in a corner: it gets dark.
+- **Check:** a hut leaves a treasure and a torch, its goblins coins: ![](images/14_drops.png)
+  Seven seconds left: ![](images/15_dying_torch.png)
+  `tests/play.py` `torch`, from the first coin to the new run.
+- **Learned:**
+  - **Time must not come from monsters.** They never stop coming, so a party could stand before a hut and live forever. Buildings
+    are counted, and so are their torches.
+  - **Light and view must shrink together.** A viewer with *Requires Light* sees all that is lit, so with only a smaller lamp the
+    places near wall torches would stay in sight from far away.
+  - **Look at a test that fails once in fifteen.** A heavy hero (step 6) can squeeze a goblin into a corner until both stand on the same spot.
+    His sword began 6 pixels before him, in the wall, and never hit it. Now it begins where he stands.
+  - One prefab for all pickups is enough: they differ in a picture and in what the hero does with them.
+- **Try:** `least` in `TORCH` at 0.1; `GOES` at 3.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).

@@ -49,7 +49,7 @@ The 32 colors of the kit's `Palette.png`. Most used:
 | Light | Color | Fully bright, in cells | Reach, in cells |
 |---|---|---|---|
 | Ambient | `#8c99e6`, very weak | | everywhere |
-| Hero | warm white `#ffd18c` | 4 | 9, with a lantern 12 |
+| Hero | warm white `#ffd18c` | 4 | 9, with a lantern 12; down to 3 as the torch dies |
 | Torch, levels 1 to 6 | `#ff8c40`, flickers | 2.5 | 7 |
 | Torch, levels 7 to 9 | `#40b0ff` | 2.5 | 7 |
 | Fireball, shrine, fire strain | `#ff6a20` | 1 | 4 |
@@ -172,7 +172,7 @@ All of it on one page: the scene `art`.
 | `art/own/barbarian.png`, 8 x 15 frames as the knight's | `tools/make_art.py` |
 | `textures/dungeon/own_color.png` and `own_normal.png`: faces of walls, columns, platforms, ramps, stairs | the same |
 | `textures/buildings/`: four buildings in four states | the same |
-| `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring | the same |
+| `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring, a torch to pick up | the same |
 | Touch controls, app icon | the same, with step 9 |
 | All sounds and music | `tools/make_audio.py` |
 

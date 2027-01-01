@@ -487,6 +487,9 @@ AXE = ['...WWe.....', '..Weeeo....', '.WeeedooW..', '.Weedoooee.', '..eddooeed.'
 SWORD = ['.........WW', '........Wee', '.......Wee.', '......Wee..', '.....Wee...', '.y..Wee....', '.yyWee.....', '..yye......',
          '..oyy......', '.oo.yy.....', 'yo.........']
 
+SPARE_TORCH = ['....R.....', '...RO..R..', '...OYR.O..', '..ROYYOR..', '..OYWYYO..', '..ROWWYR..', '...OYYO...', '...nttn...',
+               '....oo....', '....on....', '....oo....', '....on....', '....nn....']
+
 
 def ring():
     """Under a hero's feet, white: the player's color tints it."""
@@ -502,7 +505,8 @@ def things():
         picture = drawn(weapon)
         cells += [picture.rotate(-90 * turn) for turn in range(4)]      # quarter turns keep every pixel
     cells.append(ring())
-    sheet = Image.new('RGBA', (T * 8, T * 3))
+    cells.append(drawn(SPARE_TORCH))
+    sheet = Image.new('RGBA', (T * 8, T * 4))
     for i, cell in enumerate(cells):
         sheet.paste(cell, (i % 8 * T, i // 8 * T))
     sheet.save(sheet_path('assets', 'textures', 'things', 'own_color.png'))
