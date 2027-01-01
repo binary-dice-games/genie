@@ -1795,6 +1795,35 @@ TEST_F(RenderViewportDeferredTest, MeshWithCustomShaderAppendsCustomTextureAfter
   sa.stop();
 }
 
+// A sprite never shows as the built-in shader draws it while its own one is
+// loading; one that failed to load does.
+TEST_F(RenderViewportDeferredTest, ASpriteIsDrawnOnceItsShaderIsLoaded) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_shader_test_scene(*gs);
+  const auto shader = gs->asset_manager->find("shaders/toon.shader", "ShaderAsset"_key);
+  ASSERT_NE(shader, nullptr);
+  auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
+  const auto sprites_drawn = [&](bison::key_t state) {
+    {
+      const auto lock = shader->write_lock();
+      (*shader)["state"_key] = state;
+    }
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    size_t vertices = 0;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        vertices += draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
+    return vertices / 4;
+  };
+  EXPECT_EQ(sprites_drawn("loading"_key), 1u); // the plain one
+  EXPECT_EQ(sprites_drawn("loaded"_key), 2u);
+  EXPECT_EQ(sprites_drawn("failed"_key), 2u);
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, MeshWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();

@@ -372,13 +372,28 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   });
 }
 
-scene_ptr context::begin_scene_frame() {
+scene_ptr context::shown_scene() const {
+  if (has_ticked_scene)
+    return ticked_scene;
+  return scene_waiting || !scene_manager ? nullptr : scene_manager->active_scene();
+}
+
+scene_ptr context::begin_scene_frame(deferred_capable_renderer* gpu) {
   if (!scene_manager)
     return nullptr;
   scene_manager->apply_switch();
   if (package_manager)
     package_manager->process_pending(); // after the switch: acquire before release
   scene_ptr current = scene_manager->active_scene();
+  const simulation_state state = simulation_now();
+  if (state == simulation_state::stopped)
+    start_gate.reset();
+  const bool runs = state == simulation_state::running || pending_steps.load(std::memory_order_acquire) > 0;
+  scene_waiting = runs && current && asset_manager &&
+      !start_gate.ready(*current, scene_manager->global_scene().get(), *asset_manager, resource_dir, gpu);
+  scene_manager->set_started(current != nullptr && !scene_waiting);
+  if (scene_waiting)
+    return nullptr;
   if (has_ticked_scene && ticked_scene != current) {
     // Extensions and scripts first: their stop/destroy code may still use the
     // other managers.

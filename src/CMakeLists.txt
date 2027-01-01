@@ -431,6 +431,7 @@ add_library(genie_core STATIC
   server/scene_manager.cpp
   loading/asset_dependencies.cpp
   loading/scene_loader.cpp
+  loading/scene_start.cpp
   persistence/save_file.hpp
   persistence/save_file.cpp
   persistence/save_directory.hpp

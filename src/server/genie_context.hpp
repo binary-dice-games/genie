@@ -13,6 +13,7 @@
 // (spec/05_server/DESIGN.md's "`genie::context`" section).
 #include "src/config/game_time.hpp"
 #include "src/input/input_injector.hpp"
+#include "src/loading/scene_start.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/server/capture_hooks.hpp"
 
@@ -397,6 +398,15 @@ class context : public wish::context {
   ///        `on_disable`/`on_destroy`. Render thread only.
   scene_ptr ticked_scene;
   bool has_ticked_scene = false;
+  /// @brief Holds a scene's start until its assets are loaded. Render thread only.
+  scene_start start_gate;
+  /// @brief The active scene is not loaded far enough to start: nothing is
+  ///        simulated, and the game view keeps showing `ticked_scene`. Render
+  ///        thread only.
+  bool scene_waiting = false;
+  /// @brief What a view of the active scene draws: the scene simulated this
+  ///        frame, so one that has not started is never shown. Null: nothing yet.
+  scene_ptr shown_scene() const;
   /// @brief Whether the simulation was stopped last frame (the performance
   ///        history restarts on Play/Stop). Render thread only.
   std::optional<bool> perf_was_stopped;
@@ -405,9 +415,13 @@ class context : public wish::context {
    * @brief Apply a pending scene switch and, if the active scene instance
    *        changed (switch, replace or unload), release every manager's
    *        runtime state for the old one (spec/35_async_loading section 4).
-   * @return The scene to tick this frame, or `nullptr`.
+   *
+   * While the simulation runs, a scene that has not started yet waits for its
+   * assets (`start_gate`): the old one keeps its state, unsimulated, until then.
+   * @param gpu Receives the images the scene waits for; may be null.
+   * @return The scene to tick this frame; `nullptr` if there is none or it waits.
    */
-  scene_ptr begin_scene_frame();
+  scene_ptr begin_scene_frame(deferred_capable_renderer* gpu = nullptr);
 #ifndef GENIE_PLAYER_ONLY
   /// @brief After a package build: reloads the loaded assets it baked anew, so
   ///        the editor shows them, and brings the loaded scenes' instances of

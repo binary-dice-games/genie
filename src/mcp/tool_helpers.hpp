@@ -38,7 +38,8 @@ scene_handle find_scene(tool_context& tc, const std::string& name);
 
 /**
  * @brief The scene a call targets: `args["scene"]` if given, else the
- *        editor's active scene, else the first loaded scene.
+ *        editor's active scene, else the one that runs, else the first
+ *        loaded scene.
  * @throws tool_error `not_found` if none can be resolved.
  */
 scene_handle resolve_scene(tool_context& tc, const json& args);

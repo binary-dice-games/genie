@@ -12,6 +12,13 @@ namespace bdg::genie::app {
 using bdg::bison::operator""_key;
 namespace bison = bdg::bison;
 
+namespace {
+
+/// `genie::kLoadingScreenName`, whose header needs the server's libraries.
+constexpr const char* kLoadingScreenName = "__loading";
+
+} // namespace
+
 std::string app_client::scene_name_for(const std::string& scene_path) {
   return std::filesystem::path{scene_path}.stem().string();
 }
@@ -22,7 +29,6 @@ void app_client::setup() {
   // With a loading screen (game only) the scene loads in the background and
   // the shell shows the screen meanwhile (spec/35_async_loading section 5).
   const bool in_background = !editor && !options_.loading_scene.empty();
-  constexpr const char* kLoadingName = "__loading";
   // The game language before anything is shown (spec/44_game_ui section
   // 7.3): --lang, else the saved choice, else the system language.
   try {
@@ -44,7 +50,7 @@ void app_client::setup() {
       throw app_error(kExitSceneLoad, "cannot load scene " + path + ": " + e.what());
     }
   };
-  load_now(in_background ? options_.loading_scene : options_.scene_path, in_background ? kLoadingName : name);
+  load_now(in_background ? options_.loading_scene : options_.scene_path, in_background ? kLoadingScreenName : name);
 
   if (!options_.input_maps.empty()) {
     auto input = find_manager("input_manager").get();
@@ -81,16 +87,20 @@ void app_client::setup() {
   shell.set(std::move(fields)).get();
   proxies_.push_back(std::move(shell));
 
-  if (!in_background) {
-    start_network();
-    return;
-  }
+  if (in_background)
+    load_behind_screen(name);
+  if (!editor)
+    wait_for_start();
+  start_network();
+}
+
+void app_client::load_behind_screen(const std::string& name) {
   try {
     auto loader = instantiate("genie"_key, "__GenieSceneLoader"_key).get();
     bison::dynamic params;
     params["path"_key] = options_.scene_path;
     params["name"_key] = name;
-    params["loading_scene"_key] = std::string{kLoadingName};
+    params["loading_scene"_key] = std::string{kLoadingScreenName};
     const auto request = loader.call("load_async"_key, std::move(params)).get().get_as<int32_t>("request"_key);
     while (!should_quit_ || !should_quit_()) {
       bison::dynamic query;
@@ -106,7 +116,15 @@ void app_client::setup() {
   } catch (const std::exception& e) {
     throw app_error(kExitSceneLoad, "cannot load scene " + options_.scene_path + ": " + e.what());
   }
-  start_network();
+}
+
+void app_client::wait_for_start() {
+  auto scenes = find_manager("scene_manager").get();
+  while (!should_quit_ || !should_quit_()) {
+    if (scenes.call("started"_key, bison::dynamic{}).get().get_as<bool>("started"_key, false))
+      return;
+    std::this_thread::sleep_for(std::chrono::milliseconds{16});
+  }
 }
 
 void app_client::start_network() {
@@ -139,6 +157,8 @@ void app_client::start_network() {
 
 void app_client::on_session() {
   setup();
+  if (options_.on_ready)
+    options_.on_ready();
   std::cout << kReadyMarker << std::endl;
   while (!should_quit_ || !should_quit_())
     std::this_thread::sleep_for(std::chrono::milliseconds{16});

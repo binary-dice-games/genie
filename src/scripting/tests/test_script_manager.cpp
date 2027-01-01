@@ -2516,6 +2516,69 @@ class Gate(Behaviour):
   EXPECT_EQ(scenes_->active(), "Main"_key); // until the script calls set_active
 }
 
+// With a loading screen in the project (config "loading.scene"), load() shows
+// it while the level loads behind it.
+/// A scene "Main" whose script loads "level.scene", in a project whose loading
+/// screen is @p screen.
+class LoadingScreenTest : public ScriptManagerTest {
+ protected:
+  void load_level_with(const std::string& screen) {
+    for (const char* name : {"level", "wait"}) {
+      scenes_->create(bdg::bison::key_t{name});
+      scenes_->save(bdg::bison::key_t{name}, std::string{name} + ".scene");
+      scenes_->unload(bdg::bison::key_t{name});
+    }
+    genie::config::load_layers({extensions::from_json(R"({"loading": {"scene": ")" + screen + R"("}})")});
+    loader_ = genie::scene_loader::instantiate(scenes_, assets_, events_, res_);
+    genie::script_services svc;
+    svc.scenes = scenes_;
+    svc.loader = loader_;
+    svc.events = events_;
+    svc.assets = assets_;
+    svc.coroutines = coroutines_;
+    svc.resource_dir = res_;
+    scripts_ = genie::script_manager::instantiate(svc, relaxed_limits());
+    write("scripts/gate.py", R"(
+import genie
+from genie import Behaviour
+class Gate(Behaviour):
+    def on_start(self):
+        genie.scene.load('level.scene')
+)");
+    register_key_name(bdg::bison::hash("Main"), "Main");
+    add_object("Gate", 0, 0, {"scripts/gate.py"});
+  }
+
+  void TearDown() override {
+    genie::config::load_layers({});
+    ScriptManagerTest::TearDown();
+  }
+
+  std::shared_ptr<genie::scene_loader> loader_;
+};
+
+TEST_F(LoadingScreenTest, LoadShowsTheProjectsLoadingScreen) {
+  load_level_with("wait.scene");
+  const auto before = scenes_->find("Main"_key);
+  frames(1);
+  EXPECT_EQ(scenes_->find("Main"_key), before); // not replaced yet
+  loader_->pump(nullptr, 4.0f);
+  scenes_->apply_switch();
+  EXPECT_EQ(scenes_->active(), bdg::bison::key_t{genie::kLoadingScreenName});
+  for (int i = 0; i < 2000 && loader_->pump(nullptr, 4.0f); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  scenes_->apply_switch();
+  EXPECT_EQ(scenes_->active(), "Main"_key);
+  EXPECT_NE(scenes_->find("Main"_key), before);
+}
+
+TEST_F(LoadingScreenTest, AMissingScreenDoesNotKeepTheLevelFromLoading) {
+  load_level_with("missing.scene");
+  const auto before = scenes_->find("Main"_key);
+  frames(1);
+  EXPECT_NE(scenes_->find("Main"_key), before);
+}
+
 // ── The script walk (spec/66 CPU-3) ─────────────────────────────────────────
 
 TEST_F(ScriptManagerTest, TheSceneIsWalkedOnlyWhenItsStructureChanges) {

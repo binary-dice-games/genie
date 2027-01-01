@@ -16,10 +16,12 @@
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -317,6 +319,10 @@ TEST_F(GenieContextTest, ScriptsOfAReplacedSceneGetTheirLastCallsWithTheirObject
   };
   const auto frame = [&] {
     ctx_->begin_scene_frame();
+    for (int i = 0; i < 2000 && ctx_->scene_waiting; ++i) { // for the script to load
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+      ctx_->begin_scene_frame();
+    }
     ctx_->script_manager->tick(0.016f);
     ctx_->script_manager->late_tick(0.016f);
     ctx_->event_manager->dispatch();

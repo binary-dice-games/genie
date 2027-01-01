@@ -148,7 +148,7 @@ tools that supply a correct inverse (`set_transform`); there is no generic
 ### 5.1 Conventions
 
 - **Object address:** `{"scene": "name", "id": 123}`; `scene` defaults to the
-  active scene and may be omitted; a bare integer means an id in the active
+  active scene (in a game the running one) and may be omitted; a bare integer means an id in that
   scene. The stable object `"id"` is canonical
   ([../09_editor/DESIGN.md](../09_editor/DESIGN.md) section 1). Responses
   always give `id` plus a readable `path` ("Layer/Parent/Child").

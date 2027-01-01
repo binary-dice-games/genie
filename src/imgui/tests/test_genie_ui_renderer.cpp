@@ -17,6 +17,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -252,6 +254,14 @@ std::string make_wav_bytes() {
   put_u32(data_bytes);
   out.append(data_bytes, '\0'); // silence -- only playback/position wiring is under test
   return out;
+}
+
+// Ticks until the active scene has started, which waits for its assets.
+void update_until_started(wish::imgui_renderer& renderer, genie::context& gs) {
+  for (int i = 0; i < 2000 && !gs.scene_manager->started(); ++i) {
+    genie::update_session(renderer, gs);
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
 }
 
 // Builds a scene with one layer holding an AudioListenerComponent object at
@@ -592,7 +602,7 @@ TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionU
   auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
   mock_scene_renderer renderer;
 
-  genie::update_session(renderer, *gs);
+  update_until_started(renderer, *gs);
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
   auto pos1 = gs->audio_manager->debug_source_position(source_id);
   EXPECT_NEAR(pos1.x, 10.0f, 0.01f);
@@ -610,6 +620,50 @@ TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionU
   EXPECT_NEAR(pos2.x, 70.0f, 0.01f);
   EXPECT_NEAR(pos2.y, -30.0f, 0.01f);
 
+  sa.stop();
+}
+
+// ── A scene starts once it is loaded (spec/35_async_loading section 5) ──────
+
+TEST_F(RenderViewportTest, ScriptsStartWhenTheAssetsOfTheirSceneAreLoaded) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  std::ofstream(gs->resource_dir / "starter.py") << "import genie\n"
+                                                    "class Starter(genie.Behaviour):\n"
+                                                    "    def on_start(self):\n"
+                                                    "        genie.publish('started')\n";
+  int starts = 0;
+  const auto sub = gs->event_manager->subscribe("started"_key, [&](const auto&) { ++starts; });
+  auto obj = genie::object::create("starter");
+  auto scripts = dynamic::instantiate<genie::script_component>("genie"_key, "ScriptComponent"_key);
+  scripts->add_slot("starter.py");
+  obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(scripts)});
+  auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  layer->add_object("starter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
+
+  // No asset loads while every worker waits here.
+  std::promise<void> gate;
+  const std::shared_future<void> opened = gate.get_future().share();
+  for (unsigned i = 0; i < gs->asset_manager->pool().worker_count(); ++i)
+    gs->asset_manager->pool().submit([opened]() -> genie::load_pool::finisher {
+      opened.wait();
+      return {};
+    });
+  gs->scene_manager->add("StartScene"_key, sc);
+  mock_scene_renderer renderer;
+  for (int i = 0; i < 3; ++i)
+    genie::update_session(renderer, *gs);
+  EXPECT_EQ(starts, 0);
+  gate.set_value();
+  for (int i = 0; i < 2000 && starts == 0; ++i) {
+    genie::update_session(renderer, *gs);
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
+  EXPECT_EQ(starts, 1);
+  gs->event_manager->unsubscribe(sub);
   sa.stop();
 }
 
@@ -667,7 +721,7 @@ TEST_F(RenderViewportTest, TwoViewportsOnTheSameSceneObserveOneTickNotTwo) {
   auto vp2 = make_viewport(320, 240, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
   mock_scene_renderer renderer;
 
-  genie::update_session(renderer, *gs);
+  update_until_started(renderer, *gs);
   in_frame([&] { genie::render_viewport(renderer, *vp1, *gs); });
   auto pos_from_vp1 = gs->audio_manager->debug_source_position(source_id);
   in_frame([&] { genie::render_viewport(renderer, *vp2, *gs); });

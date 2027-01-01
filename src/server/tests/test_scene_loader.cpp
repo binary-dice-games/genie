@@ -5,18 +5,23 @@
 
 #include "src/assets/animation_asset.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/prefab_asset.hpp"
+#include "src/assets/script_asset.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
-#include "src/scene/sprite_component.hpp"
+#include "src/scene/prefab_codec.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -311,6 +316,183 @@ TEST_F(SceneLoaderTest, AnImageTrackNeedsItsAtlases) {
   EXPECT_EQ(deps[0].klass, "AtlasAsset"_key);
   EXPECT_EQ(deps[0].path, "textures/a.atlas");
   EXPECT_EQ(deps[1].path, "textures/b.atlas");
+}
+
+bool names(const std::vector<genie::asset_dependency>& deps, bdg::bison::key_t klass, const std::string& path) {
+  return std::any_of(deps.begin(), deps.end(), [&](const auto& d) { return d.klass == klass && d.path == path; });
+}
+
+TEST_F(SceneLoaderTest, AScriptNamesTheModulesItImportsAndTheAssetsItQuotes) {
+  auto script = dynamic::instantiate<genie::script_asset>("genie"_key, "ScriptAsset"_key);
+  ASSERT_TRUE(script->set_source(R"(
+"""The table's rules."""
+import genie, scripts.game.data as data
+from scripts.game.ball import Ball
+from scripts.game import (rules)
+# it's played with 'prefabs/cue.prefab'
+BALLS = {"big": "prefabs/big_ball.prefab", 'icon': 'ui/icons.atlas#ball'}
+def name(n):
+    return 'scenes/' + n + '.scene', f'prefabs/{n}.prefab', 'http://a.b/c.png', 'a.b'
+)"));
+  std::vector<genie::asset_dependency> deps;
+  genie::collect_asset_dependencies(*script, "scripts/a.py", deps);
+  for (const char* module : {"scripts/game/data.py", "scripts/game/ball.py", "scripts/game/rules.py"})
+    EXPECT_TRUE(names(deps, "ScriptAsset"_key, module)) << module;
+  EXPECT_TRUE(names(deps, "PrefabAsset"_key, "prefabs/big_ball.prefab"));
+  EXPECT_TRUE(names(deps, "PrefabAsset"_key, "prefabs/cue.prefab"));
+  EXPECT_TRUE(names(deps, "AtlasAsset"_key, "ui/icons.atlas"));
+  for (const auto& d : deps) {
+    EXPECT_TRUE(d.optional) << d.path;
+    EXPECT_EQ(d.path.find("http"), std::string::npos);
+    EXPECT_NE(d.path, "a.b");
+  }
+}
+
+TEST_F(SceneLoaderTest, APrefabNeedsWhatItsObjectsDo) {
+  auto prefab = dynamic::instantiate<genie::prefab_asset>("genie"_key, "PrefabAsset"_key);
+  auto obj = genie::object::create("ball");
+  auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  sprite->set_image("ball.atlas#eight");
+  sprite->set_shader_name("ball.shader");
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  auto scripts = dynamic::instantiate<genie::script_component>("genie"_key, "ScriptComponent"_key);
+  scripts->add_slot("roll.py");
+  scripts->set_param(0, "spark"_key, field{std::string{"spark.prefab"}});
+  obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(scripts)});
+  ASSERT_TRUE(prefab->set_text(genie::to_prefab_text(*obj)));
+
+  std::vector<genie::asset_dependency> deps;
+  genie::collect_asset_dependencies(*prefab, "ball.prefab", deps);
+  EXPECT_TRUE(names(deps, "AtlasAsset"_key, "ball.atlas"));
+  EXPECT_TRUE(names(deps, "ShaderAsset"_key, "ball.shader"));
+  EXPECT_TRUE(names(deps, "ScriptAsset"_key, "roll.py"));
+  EXPECT_TRUE(names(deps, "PrefabAsset"_key, "spark.prefab")); // a script's parameter
+}
+
+TEST_F(SceneLoaderTest, AButtonNeedsTheImagesAndSoundsOfItsStates) {
+  auto obj = genie::object::create("button");
+  auto button = dynamic::create_instance("genie"_key, "UiButtonComponent"_key);
+  button["pressed_image"_key] = std::string{"ui.atlas#pressed"};
+  button["press_sound"_key] = std::string{"click.wav"};
+  obj->set_component("UiButtonComponent"_key, button);
+  std::vector<genie::asset_dependency> deps;
+  genie::collect_object_dependencies(*obj, deps);
+  EXPECT_TRUE(names(deps, "AtlasAsset"_key, "ui.atlas"));
+  EXPECT_TRUE(names(deps, "SoundAsset"_key, "click.wav"));
+}
+
+// ── The start of a scene (spec/35_async_loading section 5) ──────────────────
+
+class SceneStartTest : public SceneLoaderTest {
+ protected:
+  void SetUp() override {
+    SceneLoaderTest::SetUp();
+    ASSERT_NE(ctx_->begin_scene_frame(), nullptr); // the menu runs
+  }
+
+  void TearDown() override {
+    unblock();
+    SceneLoaderTest::TearDown();
+  }
+
+  /// Keeps every worker busy, so that no asset loads until unblock().
+  void block() {
+    std::shared_future<void> gate = gate_.get_future().share();
+    for (unsigned i = 0; i < ctx_->asset_manager->pool().worker_count(); ++i)
+      ctx_->asset_manager->pool().submit([gate]() -> genie::load_pool::finisher {
+        gate.wait();
+        return {};
+      });
+    blocked_ = true;
+  }
+
+  void unblock() {
+    if (std::exchange(blocked_, false))
+      gate_.set_value();
+  }
+
+  /// Frames until a scene runs.
+  genie::scene_ptr run() {
+    for (int i = 0; i < 2000; ++i) {
+      if (genie::scene_ptr sc = ctx_->begin_scene_frame())
+        return sc;
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    return nullptr;
+  }
+
+  std::promise<void> gate_;
+  bool blocked_ = false;
+};
+
+TEST_F(SceneStartTest, ASceneStartsOnceItsAssetsAreLoadedOrFailed) {
+  auto& scenes = *ctx_->scene_manager;
+  const genie::scene_ptr menu = scenes.active_scene();
+  block();
+  const genie::scene_ptr world = scenes.load("world.scene", "menu"_key); // over the active one
+  for (int i = 0; i < 3; ++i)
+    EXPECT_EQ(ctx_->begin_scene_frame(), nullptr);
+  EXPECT_TRUE(ctx_->scene_waiting);
+  EXPECT_FALSE(scenes.started());
+  EXPECT_EQ(ctx_->shown_scene(), menu); // the old picture stays
+  unblock();
+  EXPECT_EQ(run(), world); // its atlas does not exist: that holds nothing
+  EXPECT_TRUE(scenes.started());
+  EXPECT_EQ(ctx_->shown_scene(), world);
+}
+
+TEST_F(SceneStartTest, AStartedSceneIsNotHeldByWhatItAddsLater) {
+  auto& scenes = *ctx_->scene_manager;
+  const genie::scene_ptr world = scenes.load("world.scene", "menu"_key);
+  ASSERT_EQ(run(), world);
+  block();
+  auto obj = genie::object::create("late");
+  auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  sprite->set_image("other.atlas#late");
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  layer->add_object("late"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  world->add_layer("Extra"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
+  EXPECT_EQ(ctx_->begin_scene_frame(), world);
+}
+
+TEST_F(SceneStartTest, AStoppedSimulationHoldsNothingAndPlayStartsAnew) {
+  auto& scenes = *ctx_->scene_manager;
+  const auto set = [&](genie::context::simulation_state state) {
+    ctx_->simulation.store(static_cast<int32_t>(state));
+  };
+  block();
+  set(genie::context::simulation_state::stopped);
+  const genie::scene_ptr world = scenes.load("world.scene", "menu"_key);
+  EXPECT_EQ(ctx_->begin_scene_frame(), world); // the editor shows it as it loads
+  set(genie::context::simulation_state::running);
+  EXPECT_EQ(ctx_->begin_scene_frame(), nullptr);
+  EXPECT_EQ(ctx_->shown_scene(), world);
+  unblock();
+  EXPECT_EQ(run(), world);
+}
+
+TEST_F(SceneStartTest, AFileAScriptOnlySeemsToNameIsNoFailure) {
+  std::ofstream(ctx_->resource_dir / "talk.py") << "SAVE = 'there_is_no.prefab'\n";
+  auto& scenes = *ctx_->scene_manager;
+  auto sc = scenes.create("talk"_key);
+  auto obj = genie::object::create("talker");
+  auto scripts = dynamic::instantiate<genie::script_component>("genie"_key, "ScriptComponent"_key);
+  scripts->add_slot("talk.py");
+  obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(scripts)});
+  auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  layer->add_object("talker"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
+  scenes.save("talk"_key, "talk.scene");
+
+  genie::scene_load_request request;
+  request.path = "talk.scene";
+  request.name = "next";
+  const auto status = finish(ctx_->scene_loader->load_async(request));
+  EXPECT_EQ(status.state, genie::scene_load_state::done);
+  EXPECT_TRUE(status.failed_assets.empty());
+  EXPECT_EQ(ctx_->asset_manager->find("there_is_no.prefab", "PrefabAsset"_key), nullptr);
+  EXPECT_NE(ctx_->asset_manager->find("talk.py", "ScriptAsset"_key), nullptr);
 }
 
 } // namespace

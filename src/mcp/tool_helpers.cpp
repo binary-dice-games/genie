@@ -52,6 +52,10 @@ scene_handle resolve_scene(tool_context& tc, const json& args) {
   if (auto active = tc.em.active_scene(); active.id && tc.ctx.scene_manager)
     if (auto sc = tc.ctx.scene_manager->find(active))
       return {active, sc};
+  // In a game: the running scene, not the loading screen that stays loaded.
+  if (auto running = tc.ctx.scene_manager ? tc.ctx.scene_manager->active() : key_t{0U}; running.id)
+    if (auto sc = tc.ctx.scene_manager->find(running))
+      return {running, sc};
   scene_handle first{key_t{0U}, nullptr};
   if (tc.ctx.scene_manager)
     tc.ctx.scene_manager->for_each_scene([&](key_t k, scene&) {

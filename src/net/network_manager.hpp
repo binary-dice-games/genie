@@ -150,6 +150,10 @@ class network_manager : public bison::dynamic {
   void receive();
   /// @brief Compare and send, at most `tick_rate` times per second.
   void send();
+  /// @brief In place of both while the scene is still loading: pings the
+  ///        peers, so they do not drop this one. What they send is kept for
+  ///        the next receive().
+  void keep_alive();
   /// @brief `receive()` + `send()` regardless of the tick rate (tests), with
   ///        `simulate(sim_dt)` between them.
   void debug_step(double sim_dt = 0.0);
@@ -422,6 +426,7 @@ class network_manager : public bison::dynamic {
   net_settings settings_;
   std::shared_ptr<host_adapter> adapter_;
   std::unique_ptr<net_driver> driver_;
+  std::vector<net_driver_event> held_events_; ///< polled by keep_alive(), for receive()
   net_state state_ = net_state::offline;
   net_mode mode_ = net_mode::client_server;
   uint8_t local_peer_ = kHostPeer;

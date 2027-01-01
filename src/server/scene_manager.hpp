@@ -12,6 +12,7 @@
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -116,6 +117,13 @@ class scene_manager : public bison::dynamic {
   /// @brief Key of the last active scene that was not a loading screen, or a
   ///        zero key. Zero too once that scene is unloaded or replaced.
   bison::key_t previous() const;
+
+  /// @brief Whether the active scene runs: false while it waits for its
+  ///        assets (spec/35_async_loading section 5). Any thread.
+  bool started() const { return started_.load(std::memory_order_acquire); }
+
+  /// @brief Called by the session tick every frame.
+  void set_started(bool started) { started_.store(started, std::memory_order_release); }
 
   /// @brief Apply a pending set_active(). Called once per frame, before any
   ///        scene is ticked.
@@ -249,6 +257,7 @@ class scene_manager : public bison::dynamic {
   std::weak_ptr<package_manager> packages_;
 
   mutable bison::synchronized<switch_state> switch_;
+  std::atomic<bool> started_{false};
   std::filesystem::path resource_dir_;
   std::function<void(scene&)> on_loaded_;
   std::function<void(bison::key_t)> on_claimed_;

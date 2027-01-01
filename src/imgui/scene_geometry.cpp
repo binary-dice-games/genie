@@ -137,6 +137,7 @@ class scene_walk {
   void add_sprite(const mesh_cell_ref& cell, const view_2d& lv);
   sprite_program custom_program(
       shader_asset& shader, const sprite_component& sprite, const resolved_surface_image& image);
+  bool awaits_shader(const item_surface& surface);
   void receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
       const rect& uv, ImTextureID albedo);
   float object_alpha(const object& obj);
@@ -454,7 +455,7 @@ void scene_walk::add_sprite_caster(const mesh_cell_ref& c) {
   object& obj = *c.obj;
   const sprite_item item = layer_->surfaced_item(c.item, am_, lv_);
   const item_surface& surface = item.surface;
-  if (!surface.sprite || !surface.casts || surface.flat || !visible_in_tree(obj))
+  if (!surface.sprite || !surface.casts || surface.flat || !visible_in_tree(obj) || awaits_shader(surface))
     return;
   const float alpha = object_alpha(obj);
   if (alpha <= 0.0f)
@@ -803,6 +804,16 @@ sprite_program scene_walk::custom_program(
   return program;
 }
 
+/// Whether the sprite's own shader is still on its way. It then shows up with
+/// it, as it does with its image, rather than drawn as the built-in one first.
+/// An offscreen render is not repeated, so it draws what it has.
+bool scene_walk::awaits_shader(const item_surface& surface) {
+  if (!surface.custom_shader || f_.offscreen)
+    return false;
+  const shader_asset* shader = surface.sprite->resolved_shader(am_);
+  return shader && shader->state() == "loading"_key;
+}
+
 void scene_walk::receive_shadow(const sprite_item& item, int cell_index, const transform2d& world, const view_2d& lv,
     const rect& uv, ImTextureID albedo) {
   object& obj = *item.at.obj;
@@ -822,7 +833,7 @@ void scene_walk::receive_shadow(const sprite_item& item, int cell_index, const t
 void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
   const sprite_item item = layer_->surfaced_item(cell.item, am_, lv_);
   const item_surface& surface = item.surface;
-  if (!surface.sprite)
+  if (!surface.sprite || awaits_shader(surface))
     return;
   const auto resolved = image_of(item);
   if (!resolved)

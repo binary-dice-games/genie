@@ -422,7 +422,12 @@ struct script_runtime::impl
   /// Objects a save restore attached: on_restore after their on_start
   /// (spec/43_persistence section 6.3).
   std::set<std::uint32_t> pending_restore;
-  std::vector<std::pair<std::string, key_t>> pending_loads;
+  struct scene_load {
+    std::string path;
+    key_t name;
+    key_t asked_by; ///< Scene of the script that called genie.scene.load().
+  };
+  std::vector<scene_load> pending_loads;
   std::vector<key_t> pending_unloads;
   std::set<std::string> pending_reload;
   bool reload_all = false;
@@ -1960,6 +1965,8 @@ struct script_runtime::impl
   void destroy_scene_instances(bool global_only) {
     walk_stale = true;
     const key_t global = scene_manager::global_key();
+    // A load the old scene still asked for does not replace the next one.
+    std::erase_if(pending_loads, [&](const scene_load& l) { return (l.asked_by == global) == global_only; });
     std::vector<inst_key> gone;
     for (auto& [k, inst] : instances)
       if ((inst->scene == global) == global_only)
@@ -2368,6 +2375,28 @@ struct script_runtime::impl
     }
   }
 
+  /// @brief Whether a load of @p name shows the project's loading screen
+  ///        (config "loading.scene"), loading that on its first use. Only over
+  ///        the active scene, and not in a network session: the joined players
+  ///        would be sent to the loading screen's scene.
+  bool shows_loading_screen(key_t name) {
+    const std::string screen = config::get_as<std::string>("loading.scene", "");
+    const key_t screen_name{kLoadingScreenName};
+    if (screen.empty() || !svc.loader || name != svc.scenes->active() || name == screen_name ||
+        !lookup_registered_key_name(name.id)) // the loader names scenes by their text
+      return false;
+    if (const auto net = svc.network ? svc.network() : nullptr; net && net->active())
+      return false;
+    try {
+      if (!svc.scenes->find(screen_name))
+        svc.scenes->load(screen, screen_name);
+      return true;
+    } catch (const std::exception& e) { // change the scene without it
+      log_error(kLogComponent, "cannot load the loading screen " + screen + ": " + e.what());
+      return false;
+    }
+  }
+
   void apply_loads() {
     if (!svc.scenes)
       return;
@@ -2377,9 +2406,17 @@ struct script_runtime::impl
       return;
     auto loads = std::move(pending_loads);
     pending_loads.clear();
-    for (auto& [path, name] : loads) {
+    for (const auto& [path, name, asked_by] : loads) {
       try {
-        svc.scenes->load(path, name);
+        if (shows_loading_screen(name)) {
+          scene_load_request request;
+          request.path = path;
+          request.name = key_name(name);
+          request.loading_scene = kLoadingScreenName;
+          svc.loader->load_async(request);
+        } else {
+          svc.scenes->load(path, name);
+        }
       } catch (const std::exception& e) {
         log_error(
             kLogComponent,
@@ -2956,7 +2993,7 @@ struct script_runtime::impl
       if (name.id == 0)
         return ValueError(
             "load(): no scene name given and no calling script scene");
-      rt->pending_loads.emplace_back(py_tostr(py_arg(0)), name);
+      rt->pending_loads.push_back({py_tostr(py_arg(0)), name, rt->current_scene});
       py_newnone(py_retval());
       return true;
     });

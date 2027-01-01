@@ -772,6 +772,13 @@ void network_manager::send() {
     flush_events(); // the session timed out: no receive() follows to deliver session_ended
 }
 
+void network_manager::keep_alive() {
+  if (state_ == net_state::offline || !driver_)
+    return;
+  driver_->poll(held_events_); // also what sends the pings on their way
+  send_pings();
+}
+
 void network_manager::debug_step(double sim_dt) {
   receive();
   update_display();

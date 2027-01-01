@@ -130,6 +130,23 @@ TEST_F(McpTest, ProtocolErrors) {
 
 // ── Reflection ───────────────────────────────────────────────────────────────
 
+TEST_F(McpTest, InAGameToolsActOnTheSceneThatRuns) {
+  // A loading screen stays loaded, and its name sorts first.
+  bdg::bison::key_t running{0U};
+  with_context([&](genie::context& gs) {
+    using bdg::bison::dynamic;
+    using bdg::bison::key_t;
+    for (const char* name : {"__loading", "menu"})
+      gs.scene_manager->add(key_t{name}, dynamic::instantiate<genie::scene>(key_t{"genie"}, key_t{"Scene"}));
+    gs.scene_manager->set_active(key_t{"menu"});
+    gs.editor_manager->set_active_scene(key_t{0U}); // no editor chose one
+    gs.begin_scene_frame();
+    running = gs.scene_manager->active();
+  });
+  EXPECT_EQ(running, bdg::bison::key_t{"menu"});
+  EXPECT_EQ(call("get_editor_state")["active_scene"], genie::mcp::key_name(running));
+}
+
 TEST_F(McpTest, DescribeClassUsesRealFieldNames) {
   json d = ok("describe_class", {{"class", "PoseComponent"}});
   std::set<std::string> fields;

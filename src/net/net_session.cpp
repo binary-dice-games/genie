@@ -251,6 +251,7 @@ void network_manager::end_session(const std::string& reason, bool notify) {
       driver_->close(link);
     driver_.reset();
   }
+  held_events_.clear();
   peers_.clear();
   link_peers_.clear();
   pending_links_.clear();
@@ -280,7 +281,7 @@ void network_manager::receive() {
   check_host_scene();
   if (state_ == net_state::hosting || state_ == net_state::connected)
     scan(); // object pointers are valid for this frame from here on
-  std::vector<net_driver_event> events;
+  std::vector<net_driver_event> events = std::exchange(held_events_, {});
   driver_->poll(events);
   for (auto& ev : events) {
     if (!driver_)

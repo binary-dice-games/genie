@@ -129,7 +129,7 @@ view_pointer read_view_pointer(const context& gs) {
 
 bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
-  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running ||
+  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running || gs.scene_waiting ||
       (gs.input_manager && gs.input_manager->captured())) {
     if (gs.input_manager && gs.input_manager->text_input_active()) {
       gs.input_manager->set_text_input_active(false);
