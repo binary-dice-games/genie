@@ -1,7 +1,7 @@
 # Arcade — Art Guide
 
 What every asset must look and sound like, precise enough to make a new one
-that fits. Status: **draft, to be reviewed**.
+that fits. Status: **approved**.
 
 ## 1. Direction
 

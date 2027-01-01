@@ -1,8 +1,8 @@
 # Arcade — Technical Design Document
 
-How [GDD.md](GDD.md) is built with the editor and scripts alone. Status: **draft, to be reviewed**.
-What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). Open engine gaps are in
-[section 8](#8-risks-and-engine-gaps); **gaps 1 and 2 touch the heart of the game** and need a decision before building.
+How [GDD.md](GDD.md) is built with the editor and scripts alone. Status: **approved**.
+What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). The engine gaps found on the way are in
+[section 8](#8-risks-and-engine-gaps): the five the game needs are closed.
 
 ## 1. Overview
 
@@ -22,8 +22,8 @@ What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). Ope
 
 - **One world unit is one pixel of the art;** a tile, and the scene's *Cell Size*, is 16.
 - 1280 x 720, *nearest* filter. Camera: *View* `Top`, *Orthographic Size* 120 (26.7 x 15 cells), *Level Cull* `All`.
-- **Perspective 0.15** (proposed): walls show their inner sides and platforms look raised. The price: pixels are not
-  all the same size. 0 keeps them even. *Your choice, [question 1](#11-open-questions).*
+- **Perspective 0.15**: walls show their inner sides and platforms look raised. The price: pixels are not
+  all the same size. 0 keeps them even.
 - Camera *HDR* on, *Tonemapper* `ACES`: without it, four lights side by side turn the floor white (measured).
 - `"physics": {"units_per_meter": 16, "layers": ["Hero", "Monster", "Building", "Shot"]}`, scene *Gravity* 400 for falling off edges.
 - `"input_maps": ["input/arcade.inputmap"]`, `"folders": ["../shared"]`, one startup package.
@@ -35,6 +35,8 @@ What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). Ope
 | Torch | `Point`, range 90 to 110, *Occlusion*, no cast shadows; its sprite *Emissive* |
 | Hero's viewer | range 260, softness 3, **Requires Light**: what is dark is not seen |
 | Map | Vision Map on the tilemap |
+| Fog | `fog_of_war` from `projects/demo/assets/postfx`, *Memory Light* 0.35: remembered places in gray, also where no light is left |
+| Monsters | *Hide When Unseen*, *Visible Threshold* 0.6: none that stands mostly in the gray |
 | Characters | *Receive Shadows* **off**: otherwise all who stand below a hero's light are black (measured) |
 
 **Limits of one picture:** 16 lights and 4 that cast shadows; 4 viewers. So 4 heroes, at most 8 torches in any view of 27 x 15 cells,
@@ -50,7 +52,7 @@ and 4 glowing shots or monsters; a validator script checks the torches of each l
 | `Tileset.png` (19 x 11 tiles) | The atlas's `"slices"`, 16 x 16, and a `stamps` entry in the tileset | Tiles `kit@<column>,<row>`, for floors and for every face of a block (measured) |
 | `BigDoor_*`, `Door_*`, `Chest*`, `Fire1`, `Lever*`, `Spikes` strips | Importer `sheet`, one `.meta` for each frame size | Animations |
 | Objects that the kit has as single pictures (barrels, key, coins ...), arrow, fireball | Importer `sheet`, one frame each | Images with readable names |
-| `TileMap1.png`, bars, buttons | `"slices"` cannot take out the 48 x 48 frames: **gap 5** | |
+| `TileMap1.png`, bars, buttons | The atlas's `"slices"` with `offset`, `spacing` and named `pieces` with borders (measured) | Window frames, bars, buttons, by name |
 | `Dungeon Tileset.tmx` | Not needed. The importer `tiled` takes it too (measured), but it is a picture of the sheet, not a level | |
 
 **Our own art** is made the same way: `tools/make_art.py` draws whole sheets in the kit's layout (`dungeon.png` and its normal map,
@@ -65,6 +67,9 @@ and 4 glowing shots or monsters; a validator script checks the torches of each l
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
 
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
+- **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
+  So a room with a platform has walls one level taller than the platform, or its hero looks into the next room.
+  The validator checks it.
 - **UI:** screen space, *Canvas* 640 x 360. HUD, pause, level result are one prefab, `level_ui`.
 - Levels are painted over MCP by `tools/paint_level.py` from a plan in text (one character a cell, one plan
   for each floor); afterwards they are edited by hand like any map.
@@ -112,8 +117,9 @@ heroes it sleeps.
 
 ## 7. Input, collision, UI, audio, saving
 
-**Input.** What we want is one action map, `Player` (*Move*, *Throw*, *Potion*, *Pause*), and four players that each listen to
-one device. genie cannot do that yet: **gap 1**. The two halves of the keyboard would be two bindings of the same map.
+**Input.** One action map, `Player` (*Move*, *Throw*, *Potion*, *Pause*), for four
+[local players](../../../docs/input.md#local-players) with a device each. In `heroes.scene`, `allow_joining('Player/Throw', 4)`; the
+events then say which player. The two halves of the keyboard are bindings of this map with the schemes `left` and `right`.
 
 | | Hero | Monster | Building, wall, door | Hero's shot | Monster's shot |
 |---|---|---|---|---|---|
@@ -129,15 +135,22 @@ one device. genie cannot do that yet: **gap 1**. The two halves of the keyboard 
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 are closed** in the engine, 6 to 11 wait.
+
+**Closed**
+
+| # | The game needs | The engine had | Now |
+|---|---|---|---|
+| 1 | Up to four players, each with their own device | Only the first gamepad was read, and all devices pressed the same actions | [Local players](../../../docs/input.md#local-players): join by pressing a button, events and queries by player, gamepads that come and go, and eight simulated ones for tests |
+| 2 | Light, sight and fog on raised floors | They knew only the ground | [Levels](../../../docs/occlusion.md#levels): a light or an eye belongs to the floor under it, only what stands on that level stops it, and a raised floor is lit where it is ([picture](#raised-floors)) |
+| 3 | Remembered places in gray, in a dark dungeon | `fog_of_war` grayed the lit picture: nearly black without light | Its parameter *Memory Light* shows the art without its light. The effect is copied from the demo project, as the engine's other effects are |
+| 4 | Monsters that are never seen in gray places | Shown whole as soon as one corner of the feet was seen | *Visible Threshold* on the Sight Target |
+| 5 | Pictures out of a whole sheet | `"slices"` cut an even grid from the corner, and nothing else | `offset`, `spacing` and named `pieces` ([game UI](../../../docs/game_ui.md)) |
+
+**Open, for later**
 
 | # | The game needs | The engine now | Suggestion | Needed for |
 |---|---|---|---|---|
-| **1** | Up to four players, each with their own device | Only the **first gamepad** is read, and all devices press the same actions | Players in the input system: join with the device that pressed, bindings per player, events that say which player, connect and disconnect; a gamepad number in MCP's `send_input` for tests | **local multiplayer** |
-| **2** | Light, sight and fog on raised floors | They know only the ground. A hero on a platform lights the floor about one cell too low, and sees nothing beyond the platform's own block to the west and north ([picture](#raised-floors)) | Lights, viewers, occluders and vision maps with a level: blocks of the own level and above stop light and sight, and a raised floor is lit where it is, not where it is drawn. It is step 6 of `spec/54_tilemap_levels` | **level 3 and on** |
-| 3 | Remembered places in gray, in a dark dungeon | `fog_of_war` grays the lit picture, so where no light is left they are nearly black. Also, the effect is only in the demo project | A parameter *Memory Light* that shows the unlit art; ship the effect with the engine, as others. *Tried in the trial as a changed copy: 2 lines, looks right* | the look, all levels |
-| 4 | Monsters that are never seen in gray places | *Hide When Unseen* shows the whole monster as soon as one corner of its feet is seen; the rest of it stands in the gray | A threshold on Sight Target, or cut the sprite at the edge of what is seen | the look |
-| 5 | Pictures out of a whole sheet | `"slices"` cuts an even grid from the corner, and nothing else. The kit's window frames are 48 x 48 and start at 16, 16, every 64 | In `"slices"`: `offset` and `spacing`, and named rectangles (`"frame": [16, 16, 48, 48]`) | HUD and menus |
 | 6 | Several characters in one atlas, each a sheet with a row for each animation | `sheet` takes *either* several files *or* the rows of one: 7 characters make 7 imports and 7 atlases | Rows for every file | nothing; tidier |
 | 7 | Naming a cut tile, such as *floor cracked* | Pieces are `kit@9,3`; `"loose"` refuses them, only a stamp takes them | `"loose"` accepts pieces; names for pieces | nothing; readable maps |
 | 8 | Colored strains of a monster | A sprite's *Color* multiplies: green goblins turn to mud | *Hue* and *Saturation* on sprites. Without it: our shader, which works | nothing |
@@ -145,7 +158,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
 
-Small ones: the docs say a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
+Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
 **Other risks**
 
@@ -159,11 +172,16 @@ Small ones: the docs say a sprite with a shader of its own is not darkened by a 
 
 ![Left: hero on the ground. Right: hero on the platform](images/00_platform.png)
 
-*The same room. Right, the hero stands on the platform: everything to the left stays black, though nothing is in the way.*
+*Before. Right, the hero stands on the platform: everything to the left stays black, though nothing is in the way.*
+
+![Left: hero on the platform. Right: the same with two walls standing on it](images/01_platform_levels.png)
+
+*Now. Left, the hero sees and lights the platform and the floor around it. Right, two walls that stand on the platform cut both.
+Note how the light passes over the low walls of the room: that is why rooms with platforms get taller ones.*
 
 ## 9. Build order
 
-0. **Decide on the gaps.** 1 and 2 first, in the engine; 3 to 5 are small.
+0. ~~Close gaps 1 to 5 in the engine.~~ Done.
 1. **Project and input:** settings, layers, input map, a room with four boxes that four devices move.
 2. **Art:** imports of the kit, our sheets, a page with everything beside each other. *You look at it.*
 3. **The dark room:** light, sight, memory, torches, a platform. *You try it on your machine.*
@@ -180,17 +198,17 @@ Small ones: the docs say a sprite with a shader of its own is not darkened by a 
 ## 10. Testing
 
 - **With real input** (`tests/play.py` over MCP, by ctest): join, walk, throw, open a door, take the stairs; a building
-  never exceeds its limit; points add up; four players move apart, once gap 1 is closed.
+  never exceeds its limit; points add up; four players move apart, with simulated gamepads.
 - **Every level, by a script on its plan:** all keys, levers and stairs can be reached in every order; at most 8 torches in a view.
 - **By eye:** screenshots on both renderers, in the dark, at a door, on a platform.
 - **By hand:** feel, difficulty and a game with four, by you.
 
-## 11. Open questions
+## 11. Decisions
 
-| # | Question | Proposed | Instead |
+You chose the proposal at every point.
+
+| # | Question | Decided | Not taken |
 |---|---|---|---|
 | 1 | Perspective of the camera | 0.15: height is seen | 0: even pixels, the look of the original |
-| 2 | Gap 1, several gamepads | Close it in the engine first; it is what every local multiplayer game needs | Two players at one keyboard first, gamepads later |
-| 3 | Gap 2, light and sight by level | Close it before step 3 | Build levels 1 and 2, which are flat, meanwhile |
-| 4 | Gaps 3, 4, 5 | Close them before step 2 and 3: each is small | |
-| 5 | Gaps 6 to 11 | Later, or never | Name those you want |
+| 2 | Gaps 1 to 5 | Closed in the engine before building | Building around them |
+| 3 | Gaps 6 to 11 | Later, or never | |

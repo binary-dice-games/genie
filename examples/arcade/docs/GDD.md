@@ -1,8 +1,8 @@
 # Arcade — Game Design Document
 
-What the game is; [TDD.md](TDD.md) says how it is built. Status: **draft, to be reviewed**.
-Numbers are starting values, to be tuned by playing. Points that need a decision are in
-[section 10](#10-open-questions).
+What the game is; [TDD.md](TDD.md) says how it is built. Status: **approved**.
+Numbers are starting values, to be tuned by playing. What was decided is in
+[section 10](#10-decisions).
 
 ## 1. Summary
 
@@ -288,11 +288,11 @@ Music: title, three for the dungeon (one for each three levels), the King, game 
 - [ ] The points on the result screen add up; the ten best are still there after a restart.
 - [ ] With 80 monsters on screen and four heroes the game keeps 60 frames a second.
 
-## 10. Open questions
+## 10. Decisions
 
-What is written above is the proposal. Each of these is easy to change now and hard later.
+You chose the proposal at every point.
 
-| # | Question | Proposed | Instead |
+| # | Question | Decided | Not taken |
 |---|---|---|---|
 | 1 | Does a hero stand still while throwing? | Yes, as in *Gauntlet* | Walk and throw, looking in the direction held when throwing began |
 | 2 | What happens at 0:00? | Torches go out, health drains | Only the bonus is lost; or the level is lost |

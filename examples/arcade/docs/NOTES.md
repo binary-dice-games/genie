@@ -66,24 +66,34 @@ tiles; pictures are from `sdl3_gl` with software rendering.
 | Window frames of `TileMap1.png` | `"slices"` has no offset or spacing (gap 5) |
 | Tiled file | Right, with animated doors and chests; not needed |
 
+## Before building: the five gaps closed
+
+- **Did:** each in the engine, as a change of its own with tests and docs; then the trials above again.
+- **Check:** ![](images/01_platform_levels.png)
+- **Learned:**
+  - On a platform, light and sight pass over the walls of the level below. A room with a platform needs walls one level
+    taller than the platform.
+  - A light without a *Floor Pivot* of its own stands 40 units below its object: in an empty test scene the bright spot seemed misplaced.
+  - Four players need no second action map: they share `Player`, and each press is told once, with the player's number.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
 
 | # | The game needs | What the engine does | How it was found | User's decision |
 |---|---|---|---|---|
-| 1 | A device for each player | Reads the first gamepad only; all devices press the same actions | Read in `src/input/input_manager.cpp` and `spec/12`; no trial | open |
-| 2 | Light, sight and fog on raised floors | Ground only | Trial, and the open step 6 of `spec/54` | open |
-| 3 | Gray memory in the dark | Nearly black; effect only in the demo project | Trial | open |
-| 4 | No monster in gray places | Shown whole when a corner is seen | Trial | open |
-| 5 | Pictures at any place of a sheet | Even grid from the corner only | Read in the atlas toolchain | open |
-| 6 | Rows of several sheets in one import | Refused | Trial | open |
-| 7 | Names for cut tiles | Refused in `"loose"` | Trial | open |
-| 8 | Hue on sprites | Multiplies only | Trial | open |
-| 9 | Normal maps from flat art | No tool | Read | open |
-| 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | open |
-| 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | open |
-| | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | open |
+| 1 | A device for each player | Reads the first gamepad only; all devices press the same actions | Read in `src/input/input_manager.cpp` and `spec/12`; no trial | closed in the engine first |
+| 2 | Light, sight and fog on raised floors | Ground only | Trial, and the open step 6 of `spec/54` | closed in the engine first |
+| 3 | Gray memory in the dark | Nearly black; effect only in the demo project | Trial | closed in the engine first |
+| 4 | No monster in gray places | Shown whole when a corner is seen | Trial | closed in the engine first |
+| 5 | Pictures at any place of a sheet | Even grid from the corner only | Read in the atlas toolchain | closed in the engine first |
+| 6 | Rows of several sheets in one import | Refused | Trial | later |
+| 7 | Names for cut tiles | Refused in `"loose"` | Trial | later |
+| 8 | Hue on sprites | Multiplies only | Trial | later |
+| 9 | Normal maps from flat art | No tool | Read | later |
+| 10 | Camera for several heroes | Planned in `spec/47`, `48` | Read | later |
+| 11 | Shared paths for crowds | Planned later in `spec/59` | Read, not measured | later |
+| | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial
 
