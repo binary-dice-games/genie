@@ -2317,6 +2317,10 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
     state.accumulator -= time_step;
     ++steps;
   }
+  // What is over the limit is dropped, not owed: else the scene would run too
+  // fast for a while, even after the game was paused.
+  if (state.accumulator >= time_step)
+    state.accumulator = std::fmod(state.accumulator, time_step);
   state.last_steps = steps;
 }
 

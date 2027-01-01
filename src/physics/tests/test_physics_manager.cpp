@@ -2207,6 +2207,15 @@ TEST_F(BallTest, StepRateSetsTheStepsOfATick) {
   EXPECT_EQ(physics->step_rate(), 30);
 }
 
+TEST_F(BallTest, AStallIsNotCaughtUpLater) {
+  physics->tick(*sc);
+  physics->reset_clock(10.0f); // a long stall
+  physics->tick(*sc);
+  EXPECT_EQ(physics->last_step_count(*sc), 5);
+  physics->tick(*sc); // at once: as in a pause, hardly any time is due
+  EXPECT_LT(physics->last_step_count(*sc), 5);
+}
+
 TEST_F(BallTest, RestitutionCombineChoosesTheRule) {
   const auto rebound = [&](const char* ball_rule, const char* wall_rule) {
     std::tie(sc, lyr) = make_scene();

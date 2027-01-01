@@ -115,7 +115,9 @@ keeps its own `std::chrono::steady_clock`-based accumulator per scene and
 steps Box2D in fixed steps, by default 1/60 s (`b2World_Step(world, 1.0f/60.0f, 4)`,
 matching [hello.html](https://box2d.org/documentation/hello.html)'s own
 recommended `timeStep`/`subStepCount`), capped at 5/60 s per `tick()` call to
-avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
+avoid a stall turning into a catch-up spiral. Time over the cap is dropped, not
+owed: the scene slows down for that frame instead of running too fast
+afterwards, which went on even while the game was paused. `tick()` is the real per-frame
 hook, called once per loaded scene from `update_session()`
 (`src/server/session_tick.cpp`), right before `audio_manager->tick()` (so
 a body that moved this frame is already at its post-step position by the time
