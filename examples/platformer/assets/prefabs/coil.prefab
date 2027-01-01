@@ -15,10 +15,8 @@
       {
         "class": "AnimatedSpriteComponent",
         "fields": {
-          "animation": "flash",
           "frame_rate": 20.0,
-          "image": "textures/traps.atlas#coil",
-          "playing": false
+          "image": "textures/traps.atlas#coil"
         }
       },
       {

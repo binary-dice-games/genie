@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The dynamite: rushes at the hero; can only be defeated while it is dazed.",
+  "description": "The dynamite: walks its route, rushes at the hero; can only be defeated while it is dazed.",
   "tags": [
     "enemy"
   ],

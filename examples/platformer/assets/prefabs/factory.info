@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "description": "Tilemap imported from factory.tmx: one child per Tiled layer.",
+  "description": "Ground of the Factory levels, solid. From art/levels/factory.tmx.",
   "tags": [
     "kind:prefab",
     "imported:tiled"
   ],
-  "authored_by": "human"
+  "authored_by": "ai"
 }

@@ -19,6 +19,9 @@
         "Enemy"
       ]
     },
+    "render": {
+      "texture_filter": "PixelArt"
+    },
     "video": {
       "width": 1280,
       "height": 720
@@ -37,7 +40,7 @@
     }
   },
   "info": {
-    "description": "A side-scrolling platformer in perspective: run, jump, collect coins and stars, stomp enemies, reach the flag. An example for users of the engine: art and Tiled maps imported from their own files, a world of blocks seen from the side, with the editor and Python scripts only.",
+    "description": "A 2D side-scrolling platformer with parallax: run, jump, collect coins and stars, stomp enemies, reach the flag. An example for users of the engine: art and Tiled maps imported from their own files, with the editor and Python scripts only.",
     "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
     "tags": [
       "genre:platformer",

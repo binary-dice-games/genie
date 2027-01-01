@@ -16,10 +16,9 @@ class Coil(Behaviour):
     def work(self):
         yield genie.wait_seconds(self.delay)
         while True:
-            self.object.anim.playing = False
-            self.object.get_component('SpriteComponent').image = 'textures/traps.atlas#coil_flash_01'
+            self.object.anim.animation = ''         # the picture of its Sprite: no spark
             yield genie.wait_seconds(self.rest)
-            self.object.anim.playing = True
+            self.object.anim.animation = 'flash'
             yield genie.wait_seconds(0.12)          # the first small sparks are a warning
             self.object.trigger.collides_with = 'Hero'
             genie.publish('coil_flashed', x=self.object.pose.position.x)

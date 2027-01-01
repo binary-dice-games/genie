@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "description": "Tilemap imported from meadow.tmx: one child per Tiled layer.",
+  "description": "Ground of the Meadow levels, solid. From art/levels/meadow.tmx.",
   "tags": [
     "kind:prefab",
     "imported:tiled"
   ],
-  "authored_by": "human"
+  "authored_by": "ai"
 }

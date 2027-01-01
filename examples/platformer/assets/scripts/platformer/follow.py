@@ -7,7 +7,7 @@ import scripts.platformer.level as level
 class Follow(Behaviour):
     ahead: float = Param(28.0, hint='How far the camera looks ahead, in units')
     speed: float = Param(5.0, hint='How fast it follows; higher is stiffer')
-    low: float = Param(118.0, 'Lowest Height')
+    low: float = Param(120.0, 'Lowest Height')
     high: float = Param(170.0, 'Highest Height')
     view: vec2 = Param(vec2(426.7, 240.0), hint='What a 16:9 picture shows, for which the heights are made')
 

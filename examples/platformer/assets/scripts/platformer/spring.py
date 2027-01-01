@@ -15,6 +15,6 @@ class Spring(Behaviour):
             self.start(self.jump())
 
     def jump(self):
-        self.object.anim.playing = True
+        self.object.anim.animation = 'jump'
         yield genie.wait_seconds(7 / 20)
-        self.object.anim.playing = False
+        self.object.anim.animation = ''             # the picture of its Sprite: pressed together

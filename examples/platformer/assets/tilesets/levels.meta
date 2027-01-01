@@ -3,7 +3,13 @@
     "importer": "tiled",
     "sources": [
       "../../art/levels/meadow.tmx",
-      "../../art/levels/factory.tmx"
+      "../../art/levels/meadow-far.tmx",
+      "../../art/levels/meadow-hills.tmx",
+      "../../art/levels/meadow-front.tmx",
+      "../../art/levels/factory.tmx",
+      "../../art/levels/factory-far.tmx",
+      "../../art/levels/factory-hills.tmx",
+      "../../art/levels/factory-front.tmx"
     ],
     "options": {
       "view": "side"

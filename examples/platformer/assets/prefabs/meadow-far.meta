@@ -1,0 +1,9 @@
+{
+  "toolchain": "prefab",
+  "sources": [
+    {
+      "role": "prefab",
+      "path": "meadow-far.prefab"
+    }
+  ]
+}
