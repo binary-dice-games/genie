@@ -1204,6 +1204,47 @@ TEST_F(RenderViewportDeferredTest, PerspectiveSpritesStandUpOrLieInTheGround) {
   EXPECT_NEAR(clip_w[1], 1.0f - 0.4f * 125.0f / 360.0f, 0.01f); // top-left of "Back" at y = -25
 }
 
+TEST_F(RenderViewportDeferredTest, PerspectiveSlantsASpriteWithAGroundDepth) {
+  // A door 16 long and 16 high right of the camera: its near end, then its
+  // top, which runs toward the middle of the view (spec/49 DESIGN 3.10).
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/one.atlas", "chair");
+  gs->asset_manager->load("textures/one.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/one.atlas");
+  auto obj = genie::object::create("Door");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(100.0f, 0.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 48.0f;
+  (*mesh)["ground_depth"_key] = 16.0f;
+  (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  add_perspective_camera(*lyr, 0.4f);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("door.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("door.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  (*vp)["game_view"_key] = true;
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  const auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  const auto &top = quads[0], &face = quads[1];
+  EXPECT_LT(top.p2.x - top.p1.x, top.p3.x - top.p4.x) << "a trapezoid";
+  EXPECT_LT(top.p1.x, top.p4.x - 0.5f) << "its left side leans toward the middle";
+  EXPECT_NEAR(top.p4.x, face.p1.x, 0.01f) << "the two meet";
+  EXPECT_NEAR(top.p3.y, face.p2.y, 0.01f);
+  EXPECT_NEAR(top.v0.w, 1.0f - 0.4f * 142.0f / 360.0f, 0.01f) << "its far end stands at y = -8";
+}
+
 TEST_F(RenderViewportDeferredTest, PerspectiveScalesASpriteAboutItsFloorPivot) {
   // A "stick" stands at y = 20; a "flame" 50 units higher has a floor pivot
   // down to the same point, so it shares the stick's ground scale and keeps
