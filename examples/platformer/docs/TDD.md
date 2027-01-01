@@ -162,7 +162,7 @@ that its Sprite shows its own image. Stopping with *Playing* would keep the fram
 
 ## 8. Risks and engine gaps
 
-**1 to 7 and what building and playing found (9 to 27) are closed; 8 comes later, 28 is open. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
+**1 to 7 and what building and playing found (9 to 28) are closed; 8 comes later. All are in the notes. None was worked around** ([rules](../../CLAUDE.md#when-the-engine-falls-short)).
 How each was found is in [NOTES](NOTES.md).
 
 | # | The game needs | The engine now | Suggestion | Needed for |
