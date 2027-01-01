@@ -22,6 +22,4 @@ class Sound(Behaviour):
             self.subscribe(channel, self.on_event)
 
     def on_event(self, event):
-        source = self.object.get_component('AudioSourceComponent')
-        source.sound_name = 'audio/sfx/' + SOUNDS[event['channel']] + '.wav'
-        source.play()
+        genie.audio.play_sound('audio/sfx/' + SOUNDS[event['channel']] + '.wav')

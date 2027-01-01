@@ -18,9 +18,15 @@ void audio_source::set_sound_name(const std::string& name) {
   resolved_sound_.reset();
 }
 
+const std::string& audio_source::sound_name() const {
+  return cached_field(*this, sound_name_field_, "sound_name"_key)->as<std::string>();
+}
+
 sound_asset* audio_source::resolved_sound(asset_manager& manager) {
-  if (!resolved_sound_) {
-    const auto& name = cached_field(*this, sound_name_field_, "sound_name"_key)->as<std::string>();
+  const std::string& name = sound_name();
+  if (!resolved_sound_ || resolved_name_ != name) {
+    resolved_sound_.reset();
+    resolved_name_ = name;
     if (name.empty())
       return nullptr;
     try {

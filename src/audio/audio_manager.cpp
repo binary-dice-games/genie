@@ -16,6 +16,8 @@
 #include "src/scripting/script_attributes.hpp"
 
 #include "src/audio/audio_manager.hpp"
+#include "src/audio/browser_output.hpp"
+#include "src/audio/main_thread.hpp"
 #include "src/config/config.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
@@ -44,39 +46,11 @@
 #include <unordered_set>
 #include <utility>
 
-#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-#include <emscripten/proxying.h>
-#include <emscripten/threading.h>
-#endif
-
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 namespace {
-
-// Runs @p fn on the browser main thread and waits for it, in the browser
-// (Emscripten pthreads) build; elsewhere just calls it. miniaudio's Web
-// Audio backend reaches window.miniaudio and AudioContext through EM_ASM,
-// which only exist on the main thread, while an audio_manager is built and
-// destroyed on an RMI worker thread (spec/20_webassembly/DESIGN.md section
-// 7). The main thread keeps servicing proxied calls even while it waits on
-// a lock, so this can't deadlock against the render frame.
-template <typename Fn>
-void run_on_browser_main_thread(Fn&& fn) {
-#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
-  if (!emscripten_is_main_browser_thread()) {
-    using fn_t = std::remove_reference_t<Fn>;
-    emscripten_proxy_sync(
-        emscripten_proxy_get_system_queue(),
-        emscripten_main_runtime_thread_id(),
-        [](void* arg) { (*static_cast<fn_t*>(arg))(); },
-        &fn);
-    return;
-  }
-#endif
-  fn();
-}
 
 ma_attenuation_model attenuation_model_of(key_t model) {
   if (model.id == "None"_key.id)
@@ -220,6 +194,8 @@ struct audio_manager::engine_impl {
   // thread (see run_on_browser_main_thread()); the destructor tears such an
   // engine, but not its sounds, down there too.
   bool created_on_main_thread = false;
+  /// Plays the mix in the browser build, where the engine then has no device.
+  std::unique_ptr<browser_output> browser;
   // The bus tree (spec/44_game_ui section 9.5): master -> music, sfx.
   // spatial_group (audio sources on Sfx, video audio) and ui sounds feed
   // the sfx bus; music_group (play_music) and spatial_music_group (audio
@@ -244,6 +220,7 @@ struct audio_manager::engine_impl {
   struct live_sound {
     ma_sound sound{};
     std::string name; ///< The file, for the memory report.
+    std::string asset; ///< The source's `sound_name` it was started with.
     key_t last_play_state{0U};
     std::int32_t last_request_id = 0;
   };
@@ -308,6 +285,7 @@ struct audio_manager::engine_impl {
       ma_sound_group_uninit(&music_bus);
       ma_sound_group_uninit(&master_bus);
     }
+    browser.reset(); // ends its thread, which reads the engine
     if (engine_initialized) {
       if (created_on_main_thread)
         run_on_browser_main_thread([this] { ma_engine_uninit(&engine); });
@@ -339,10 +317,61 @@ file_reader* as_reader(ma_vfs_file f) {
   return static_cast<file_reader*>(f);
 }
 
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+// A file read into memory once.
+class memory_reader : public file_reader {
+ public:
+  explicit memory_reader(std::string bytes) : bytes_(std::move(bytes)) {}
+  std::size_t read(void* out, std::size_t n) override {
+    n = std::min(n, bytes_.size() - at_);
+    std::memcpy(out, bytes_.data() + at_, n);
+    at_ += n;
+    return n;
+  }
+  bool seek(std::uint64_t offset) override {
+    if (offset > bytes_.size())
+      return false;
+    at_ = static_cast<std::size_t>(offset);
+    return true;
+  }
+  std::uint64_t tell() const override {
+    return at_;
+  }
+  std::uint64_t size() const override {
+    return bytes_.size();
+  }
+
+ private:
+  std::string bytes_;
+  std::size_t at_ = 0;
+};
+
+// Each file read in the browser build waits for the page's main thread, and
+// decoding a second of a stream takes many: slow frames starved the music.
+// So up to this size a file is read at once; a larger one streams.
+constexpr std::uint64_t kMaxBytesInMemory = 16 * 1024 * 1024;
+#endif
+
+file_reader_ptr open_sound(const std::filesystem::path& path) {
+  file_reader_ptr reader = vfs::open(path);
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+  if (reader && reader->size() <= kMaxBytesInMemory) {
+    std::string bytes(static_cast<std::size_t>(reader->size()), '\0');
+    std::size_t got = 0;
+    while (const std::size_t n = got < bytes.size() ? reader->read(bytes.data() + got, bytes.size() - got) : 0)
+      got += n;
+    if (got == bytes.size())
+      return std::make_unique<memory_reader>(std::move(bytes));
+    reader->seek(0);
+  }
+#endif
+  return reader;
+}
+
 ma_result genie_vfs_open(ma_vfs*, const char* path, ma_uint32 mode, ma_vfs_file* out) {
   if (!path || !out || (mode & MA_OPEN_MODE_WRITE) != 0)
     return MA_INVALID_ARGS;
-  auto reader = vfs::open(std::filesystem::u8path(path));
+  auto reader = open_sound(std::filesystem::u8path(path));
   if (!reader)
     return MA_DOES_NOT_EXIST;
   *out = reader.release();
@@ -352,7 +381,7 @@ ma_result genie_vfs_open(ma_vfs*, const char* path, ma_uint32 mode, ma_vfs_file*
 ma_result genie_vfs_open_w(ma_vfs*, const wchar_t* path, ma_uint32 mode, ma_vfs_file* out) {
   if (!path || !out || (mode & MA_OPEN_MODE_WRITE) != 0)
     return MA_INVALID_ARGS;
-  auto reader = vfs::open(std::filesystem::path(path));
+  auto reader = open_sound(std::filesystem::path(path));
   if (!reader)
     return MA_DOES_NOT_EXIST;
   *out = reader.release();
@@ -484,8 +513,16 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   impl_->resources_initialized = true;
   ma_engine_config config = ma_engine_config_init();
   config.pResourceManager = &impl_->resources;
-  run_on_browser_main_thread([&] { result = ma_engine_init(&config, &impl_->engine); });
-  impl_->created_on_main_thread = result == MA_SUCCESS;
+  impl_->browser = browser_output::open();
+  if (impl_->browser) {
+    config.noDevice = MA_TRUE;
+    config.channels = 2;
+    config.sampleRate = impl_->browser->sample_rate();
+    result = ma_engine_init(&config, &impl_->engine);
+  } else {
+    run_on_browser_main_thread([&] { result = ma_engine_init(&config, &impl_->engine); });
+    impl_->created_on_main_thread = result == MA_SUCCESS;
+  }
   if (result == MA_SUCCESS) {
     impl_->has_real_device = true;
   } else {
@@ -527,6 +564,10 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   if (!ok)
     throw std::runtime_error("genie::audio_manager: failed to initialize sound groups");
   impl_->groups_initialized = true;
+  if (impl_->browser)
+    impl_->browser->start([&engine = e.engine](float* out, std::uint32_t frames) {
+      ma_engine_read_pcm_frames(&engine, out, frames, nullptr);
+    });
 }
 
 audio_manager::~audio_manager() = default;
@@ -766,6 +807,14 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
 
   auto it = impl_->live_sources.find(id);
 
+  // play() after another sound was assigned: the running one gives way.
+  if (it != impl_->live_sources.end() && play_state.id == "playing"_key.id &&
+      request_id != it->second.last_request_id && src.sound_name() != it->second.asset) {
+    ma_sound_uninit(&it->second.sound);
+    impl_->live_sources.erase(it);
+    it = impl_->live_sources.end();
+  }
+
   if (it == impl_->live_sources.end()) {
     bool never_seen_autoplay = autoplay && play_state.id == "stopped"_key.id && request_id == 0;
     if (play_state.id != "playing"_key.id && !never_seen_autoplay)
@@ -791,6 +840,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
       return;
     }
     live.name = path.filename().string();
+    live.asset = src.sound_name();
 
     ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.attenuation_model()));
     ma_sound_set_min_distance(&live.sound, src.min_distance());
@@ -1306,6 +1356,20 @@ void register_audio_manager() {
                             "Params: \"sound_name\" (string), \"volume\" (float, default 1.0), "
                             "\"duration_ms\" (int, default 1000), "
                             "\"loop\" (bool, default true: repeat it; false plays it once).")});
+  proto->addMethod(
+      "play_sound"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<audio_manager&>(self).play_ui_sound(
+                p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f));
+            return dynamic{};
+          },
+          attr<DisplayName>("play_sound"),
+          attr<Scriptable>(),
+          attr<ScriptUntimed>(),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float"}),
+          attr<Description>("Play a sound once on the sfx bus, without a position and beside the sounds already "
+                            "playing. Params: \"sound_name\" (string), \"volume\" (float, default 1.0).")});
   proto->addMethod(
       "stop_music"_rkey,
       method{
