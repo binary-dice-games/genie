@@ -12,15 +12,29 @@ namespace bdg::genie::sprite_shader {
 
 namespace {
 
-constexpr std::array<const char*, 12> kDeclaredNames = {
-    "v_uv", "v_emissive", "v_color", "v_facing", "v_normal_sign", "v_normal_turn",
+constexpr std::array<const char*, 13> kDeclaredNames = {
+    "v_uv", "v_emissive", "v_color", "v_facing", "v_normal_sign", "v_normal_turn", "v_material",
     "albedo_tex", "normal_tex", "out_albedo", "out_normal", "out_facing", "main"};
 
 // The bodies follow geometry.frag.glsl, in the common subset of GLSL 4.50,
 // 3.30 and ES 3.00.
-constexpr const char* kSpriteHelpers = R"GLSL(vec4 genie_sprite_albedo(vec2 uv) { return v_color * texture(albedo_tex, uv); }
+// genie_filtered() is geometry.frag.glsl's pixel_art_uv() and a read through
+// the bound sampler. The derivatives are v_uv's, so that a shader's jumps in
+// uv do not select a mipmap.
+constexpr const char* kSpriteHelpers = R"GLSL(vec4 genie_filtered(sampler2D tex, vec2 uv) {
+  vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
+  if (v_material >> 10u == 1u) {
+    vec2 texels = vec2(textureSize(tex, 0));
+    vec2 at = uv * texels;
+    vec2 edge = floor(at + 0.5);
+    vec2 width = clamp(sqrt(dx * dx + dy * dy) * texels, vec2(0.0001), vec2(1.0));
+    uv = (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / texels;
+  }
+  return textureGrad(tex, uv, dx, dy);
+}
+vec4 genie_sprite_albedo(vec2 uv) { return v_color * genie_filtered(albedo_tex, uv); }
 vec2 genie_sprite_normal(vec2 uv) {
-  vec2 n = texture(normal_tex, uv).xy - 0.5;
+  vec2 n = genie_filtered(normal_tex, uv).xy - 0.5;
   int turn = int(v_normal_turn + 0.5);
   if (turn == 1 || turn == 3)
     n = n.yx;
@@ -82,8 +96,8 @@ std::string build_shader(post::dialect target, const options& opts, const std::s
       << " (spec/63_shader_thumbnails/DESIGN.md section 3.1)\n";
 
   // GL matches varyings by name, SPIR-V by location.
-  constexpr std::array<const char*, 6> varyings = {"in vec2 v_uv", "in float v_emissive", "in vec4 v_color",
-      "in vec2 v_facing", "in vec2 v_normal_sign", "flat in float v_normal_turn"};
+  constexpr std::array<const char*, 7> varyings = {"in vec2 v_uv", "in float v_emissive", "in vec4 v_color",
+      "in vec2 v_facing", "in vec2 v_normal_sign", "flat in float v_normal_turn", "flat in uint v_material"};
   for (size_t i = 0; i < varyings.size(); ++i) {
     if (spirv)
       out << "layout(location = " << i << ") ";

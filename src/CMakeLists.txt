@@ -701,6 +701,8 @@ add_library(genie_core STATIC
   scene/sprite_component.cpp
   scene/shown_image.hpp
   scene/shown_image.cpp
+  scene/texture_filter_field.hpp
+  scene/texture_filter_field.cpp
   scene/mesh_slicing.hpp
   scene/mesh_slicing.cpp
   scene/animated_sprite_component.hpp

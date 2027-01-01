@@ -15,8 +15,10 @@
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/scene/shape_fields.hpp"
+#include "src/scene/texture_filter_field.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -163,6 +165,12 @@ class particle_emitter_component : public shaped_component {
   float drag() const { return number(drag_field_, "drag", 0.0f); }
   float force_influence() const { return number(force_influence_field_, "force_influence", 1.0f); }
 
+  /// @brief Cached `"texture_filter"`: how the particle images are sampled; none
+  ///        (`"Inherit"`): as the layer says (spec/73_texture_filtering).
+  std::optional<genie::texture_filter> filter() const {
+    return texture_filter_of(*this, texture_filter_field_);
+  }
+
   /// @brief Cached `get_as<bool>("playing"_key, true)`.
   bool playing() const { return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true); }
   /// @brief Cached `get_as<float>("spawn_rate"_key, 10.0f)`.
@@ -274,6 +282,7 @@ class particle_emitter_component : public shaped_component {
   mutable bison::field_cache gravity_field_;
   mutable bison::field_cache drag_field_;
   mutable bison::field_cache force_influence_field_;
+  mutable bison::field_cache texture_filter_field_;
 };
 
 /**

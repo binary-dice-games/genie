@@ -120,7 +120,8 @@ struct atlas_direction_rule {
 struct atlas_data {
   int32_t page_width = 0;  ///< Of every page.
   int32_t page_height = 0;
-  std::string filter = "linear"; ///< "linear" or "nearest".
+  std::string filter = "linear"; ///< "linear", "nearest" or "pixel_art".
+  int32_t mip_levels = 0; ///< Mipmaps in which the padding keeps the images apart.
   int32_t albedo_pages = 0;
   int32_t normal_pages = 0;
   /// The frames of an animation lie next to each other, in order.

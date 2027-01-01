@@ -12,6 +12,7 @@
 #include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/texture_filter_field.hpp"
 
 #include <array>
 #include <cstdint>
@@ -47,7 +48,8 @@ class shader_asset;
  *    See spec/27_sprite_sorting/DESIGN.md section 3.5.
  *  - The sprite surface (spec/42_sprite_surface/DESIGN.md section 3.1):
  *    `"image"` (`"<atlas path>#<image name>"`), `"color"` (the only tint),
- *    `"emissive"`, `"shader_name"` and the shader's `"shader_params"`/
+ *    `"emissive"`, `"texture_filter"` (spec/73_texture_filtering),
+ *    `"shader_name"` and the shader's `"shader_params"`/
  *    `"shader_textures"` (texture paths). An `animated_sprite_component`
  *    shows its current frame through `show_frame()`, a runtime-only
  *    override of `"image"`.
@@ -170,6 +172,12 @@ class sprite_component : public component {
 
   /// @brief Whether `pivot_source()` is `"Image"`.
   bool uses_image_pivot() const { return pivot_source().id == bison::key_t{"Image"}.id; }
+
+  /// @brief Cached `"texture_filter"`: how the image is sampled; none
+  ///        (`"Inherit"`): as the layer says (spec/73_texture_filtering).
+  std::optional<genie::texture_filter> filter() const {
+    return texture_filter_of(*this, texture_filter_field_);
+  }
 
   /// @brief `"cast_shadows"`: the object projects a shadow
   ///        (spec/33_2d_shadows/DESIGN.md section 5.2).
@@ -337,6 +345,7 @@ class sprite_component : public component {
   mutable bison::field_cache shader_name_field_;
   mutable bison::field_cache pivot_field_;
   mutable bison::field_cache pivot_source_field_;
+  mutable bison::field_cache texture_filter_field_;
   mutable bison::field_cache cast_shadows_field_;
   mutable bison::field_cache receive_shadows_field_;
   mutable bison::field_cache ground_orientation_field_;

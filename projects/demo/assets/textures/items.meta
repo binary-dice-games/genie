@@ -1,1 +1,1 @@
-{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "items"}], "output_name": "items", "page_size": 512, "filter": "nearest", "padding": 2}
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "items"}], "output_name": "items", "page_size": 512, "filter": "nearest", "padding": 2, "mipmaps": 2}

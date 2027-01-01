@@ -84,7 +84,9 @@ struct packed_vertex {
   uint16_t u, v;    ///< steps of 1/32768
   uint8_t r, g, b, a; ///< unorm, times the scale in `data1`
   uint32_t data0;   ///< height (16) | emissive (8) | albedo slot (4) | normal slot (4)
-  uint32_t data1;   ///< upright kind, text, flat normal, normal signs and turn, text style, tint scale, offset
+  /// Upright kind, text, flat normal, normal signs and turn, text style or
+  /// pixel art, tint scale, offset.
+  uint32_t data1;
 };
 
 /// @brief The second stream of the aux pass (aux_pass.vert.glsl).
@@ -101,6 +103,7 @@ struct vertex_material {
   bool flat_normal = false; ///< No normal map: `normal_slot` is unused.
   bool text = false;        ///< A glyph: `albedo_slot` is its page.
   uint32_t style = 0;       ///< Index into the run's text styles.
+  bool pixel_art = false;   ///< `texture_filter::PixelArt`; never of a glyph.
 };
 
 packed_vertex pack_vertex(const geometry_vertex& v, const vertex_material& material = {});
@@ -160,6 +163,9 @@ struct geometry_list {
   std::vector<aux_vertex> aux;         ///< Parallel to `vertices`; empty without aux data.
   std::vector<geometry_run> runs;
   std::vector<ImTextureID> textures;
+  /// Parallel to `textures`. A texture drawn with two samplers is in a run's
+  /// table twice.
+  std::vector<gpu_sampler_state> samplers;
   std::vector<uint8_t> uniforms;
   std::vector<text_style> styles;
   std::vector<rect> scissors; ///< Clip-space (UI masks, spec/44_game_ui section 9.3).
@@ -173,6 +179,9 @@ struct geometry_list {
   bool unlit() const;
   std::span<const ImTextureID> textures_of(const geometry_run& run) const {
     return std::span(textures).subspan(run.first_texture, run.texture_count);
+  }
+  std::span<const gpu_sampler_state> samplers_of(const geometry_run& run) const {
+    return std::span(samplers).subspan(run.first_texture, run.texture_count);
   }
   std::span<const uint8_t> uniforms_of(const geometry_run& run) const {
     return std::span(uniforms).subspan(run.first_uniform, run.uniform_size);
@@ -245,7 +254,10 @@ class frame_builder {
   /// @param white         Bound to samplers a run leaves free.
   /// @param texture_slots Textures a built-in run may hold ("render.batch_textures",
   ///        at most `kTextureSlots`); 1 or less: one albedo and normal pair.
-  void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots);
+  /// @param textures      Says how each texture is sampled
+  ///        (`set_texture_filter()`); null: linear, without mipmaps.
+  void begin(gpu_pipeline_id geometry, ImTextureID white, int texture_slots = kTextureSlots,
+      const deferred_capable_renderer* textures = nullptr);
 
   /// @brief The white texture given to begin().
   ImTextureID white() const { return white_; }
@@ -261,6 +273,10 @@ class frame_builder {
   ///        (spec/52_visibility/DESIGN.md 3.4).
   void set_fade(float alpha) { fade_ = alpha; }
 
+  /// @brief How the quads appended from here on are sampled; none: as their
+  ///        albedo texture is registered. Glyphs are not affected.
+  void set_filter(std::optional<texture_filter> filter) { filter_ = filter; }
+
   /// @brief Appends one quad, extending the last run of the current list when
   ///        its state matches.
   void append_quad(const quad_material& material, const geometry_vertex (&source)[4]);
@@ -270,6 +286,7 @@ class frame_builder {
 
  private:
   geometry_run& run_for(const quad_material& material, vertex_material& slots);
+  gpu_sampler_state sampling_for(ImTextureID albedo, bool text);
 
   geometry_list* current_ = &main;
   gpu_pipeline_id geometry_pipeline_ = nullptr;
@@ -278,6 +295,11 @@ class frame_builder {
   geometry_vertex last_[4] = {};
   std::optional<rect> clip_;
   float fade_ = 1.0f;
+  std::optional<texture_filter> filter_;
+  const deferred_capable_renderer* textures_ = nullptr;
+  /// The last answer of sampling_for(), before `filter_`.
+  ImTextureID sampled_{};
+  gpu_sampler_state sampling_;
   bool record_aux_ = false;
 };
 

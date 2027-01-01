@@ -10,6 +10,7 @@
   "page_size": 4096,
   "filter": "nearest",
   "padding": 2,
+  "mipmaps": 2,
   "pivots": [
     {
       "image": "barrel",

@@ -1545,6 +1545,7 @@ void register_tilemap_component() {
           attr<Range>(0.0, 1.0),
           attr<Step>(0.01),
           attr<Category>("Appearance"), attr<Order>(8)});
+  add_texture_filter_field(*proto, "Appearance", 8);
   proto->addField(
       "collision"_rkey,
       field{

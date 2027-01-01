@@ -134,7 +134,7 @@ def build() -> None:
     ramp(False, 0.5, 1.0).save(out, "ramp-left-high", outline=False)
     # The house is sliced into 32x32 stamp pieces by the atlas toolchain.
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": ATLAS}], "output_name": ATLAS,
-            "page_size": 2048, "filter": "nearest", "padding": 2,
+            "page_size": 2048, "filter": "nearest", "padding": 2, "mipmaps": 3,
             "slices": [{"image": "house", "tile_size": [T, T]}],
             # Light occluders (docs/occlusion.md) and colliders.
             "occluders": [{"image": "house@2,3", "box_px": [0, 16, 32, 16]},

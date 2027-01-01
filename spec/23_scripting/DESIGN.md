@@ -286,6 +286,10 @@ submodule stays unmodified; check it when PocketPy is upgraded.
   wherever PocketPy stores a reference; one that is missed frees a live
   object. The mark's cost follows the live script data (some 0.1 ms for a
   2 MB heap, 2 ms for 20 MB).
+- *Everything the mark reads must be initialized.* PocketPy leaves two fields of
+  a traceback entry unset, so an exception alive during a collection could
+  crash genie. `src/scripting/pocketpy_exception.c` replaces `PyException.c`
+  in the same way and clears them.
 - *Unswept arenas are taken out of their pool*, so a new object never shares
   one with garbage and marks stay unambiguous.
 - *Past half of the heap cap the rest is freed at once*: garbage counts

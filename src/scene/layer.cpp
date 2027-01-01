@@ -648,6 +648,7 @@ void register_layer() {
           attr<Description>("Screen-space layers only: drawn over the camera's finished post-processing "
                             "(a HUD that stays crisp). Always drawn above post-processed layers."),
           attr<Category>("Rendering"), attr<Order>(7)});
+  add_texture_filter_field(*proto, "Rendering", 7);
   proto->addField(
       "sort_mode"_rkey,
       field{

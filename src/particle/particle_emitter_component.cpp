@@ -398,6 +398,7 @@ void register_particle_emitter_component() {
           attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
                             "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
           attr<Category>("Rendering"), attr<Order>(17)});
+  add_texture_filter_field(*proto, "Rendering", 17);
   proto->addField(
       "ground_orientation"_rkey,
       field{

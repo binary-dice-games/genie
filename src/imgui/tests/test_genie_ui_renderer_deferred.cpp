@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "src/baked/baked_file.hpp"
+#include "src/config/config.hpp"
 #include "src/input/cursor_manager.hpp"
 #include "src/imgui/sight_pass.hpp"
 #include "src/render/text_layout.hpp"
@@ -1296,6 +1297,52 @@ TEST_F(RenderViewportDeferredTest, NearestAtlasPagesAreRegisteredNearestForTheGe
     EXPECT_EQ(renderer.filter_of(draw.textures[0]), genie::texture_filter::Nearest);
   }
   EXPECT_TRUE(saw_geometry);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ComponentLayerProjectAndAtlasSayTheFilterInThatOrder) {
+  using genie::texture_filter;
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs, "nearest");
+  auto vp = make_deferred_viewport();
+  // Of the quads of "Far" and "Near", in that order.
+  const auto drawn = [&] {
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<texture_filter> out;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        out.insert(out.end(), static_cast<size_t>(draw.vertex_count) / 4, draw.filter);
+    return out;
+  };
+  const genie::scene_ptr scene = gs->scene_manager->find("DeferredTestScene"_key);
+  ASSERT_TRUE(scene);
+  const auto entry = [](dynamic& parent, bdg::bison::key_t collection, bdg::bison::key_t key) {
+    return (*parent.findField<dynamic_ptr>(collection))->findField<dynamic_ptr>(key)->get();
+  };
+  dynamic* layer = entry(*scene, "layers"_key, "L"_key);
+  const auto sprite_of = [&](bdg::bison::key_t name) {
+    return static_cast<genie::object*>(entry(*layer, "objects"_key, name))->component_as<genie::sprite_component>();
+  };
+  auto* near_sprite = sprite_of("Near"_key);
+  auto* far_sprite = sprite_of("Far"_key);
+  using filters = std::vector<texture_filter>;
+  constexpr auto kNearest = texture_filter::Nearest, kLinear = texture_filter::Linear,
+                 kPixelArt = texture_filter::PixelArt;
+
+  EXPECT_EQ(drawn(), (filters{kNearest, kNearest})); // the atlas's
+  genie::config::load_layers({extensions::from_json(R"({"render": {"texture_filter": "Linear"}})")});
+  EXPECT_EQ(drawn(), (filters{kLinear, kLinear}));
+  (*layer)["texture_filter"_key] = "PixelArt"_key;
+  EXPECT_EQ(drawn(), (filters{kPixelArt, kPixelArt}));
+  (*near_sprite)["texture_filter"_key] = "Nearest"_key;
+  EXPECT_EQ(drawn(), (filters{kPixelArt, kNearest}));
+  genie::config::load_layers({});
+  (*layer)["texture_filter"_key] = "Inherit"_key;
+  (*far_sprite)["texture_filter"_key] = "Linear"_key;
+  EXPECT_EQ(drawn(), (filters{kLinear, kNearest}));
   sa.stop();
 }
 

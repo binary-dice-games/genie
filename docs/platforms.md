@@ -66,6 +66,7 @@ touch screen is simulated the mouse acts as one finger.
 | `render.shadow_quality`, `render.shadow_scale` | `"soft"`, 0.5 | [Shadows](shadows.md): `"off"`, `"hard"`, `"soft"`. |
 | `render.occlusion_quality` | `"soft"` | [Light occlusion](occlusion.md). |
 | `render.ambient_occlusion` | true | [Tilemap ambient occlusion](tilemaps.md#ambient-occlusion). |
+| `render.texture_filter` | `"Auto"` | [Texture filtering](texture_filtering.md): `"Nearest"`, `"Linear"`, `"PixelArt"`; `"Auto"` leaves it to each atlas. |
 | `render.post_processing` | true | `false`: cameras draw no [post effects](post_processing.md). HDR, tone mapping and the internal resolution stay. |
 | `controls.*` | off | [Touch controls](#touch-controls). |
 
