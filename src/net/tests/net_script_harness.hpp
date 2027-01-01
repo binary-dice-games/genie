@@ -41,6 +41,7 @@ struct app_scripts {
     svc.network = [weak] { return weak.lock(); };
     script_limits limits;
     limits.callback_ms = callback_ms;
+    limits.stuck_ms = callback_ms;
     limits.frame_ms = 10000;
     scripts = script_manager::instantiate(svc, limits);
   }

@@ -254,19 +254,31 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 
 | Limit | Default | Mechanism | On breach |
 |---|---|---|---|
-| CPU per callback | `scripting.callback_ms = 20` | `py_watchdog_begin(ms)` around every VM entry, plus a trace hook that re-arms it on every new source line once the deadline passed (PocketPy's watchdog fires once, so a caught `TimeoutError` would otherwise keep running) | `TimeoutError` → that slot is **faulted** (section 8.4) |
-| CPU per frame, whole session | `scripting.frame_ms = 50` | Remaining budget passed to each callback's watchdog | Remaining slots skip this frame, logged once |
-| Loading one script and its imports | `scripting.load_ms = 1000` | `script_vm::budget::load`: its own limit, not taken from the frame's. Loading once is not a runaway callback, and an import cut short leaves a half-filled module that every later importer sees | The script does not load; the error is logged |
-| Overrun of the three CPU limits | `scripting.overrun = 1`, 10 in the browser | Multiplies the deadlines, not what `genie.time.left` reports: well-behaved scripts pace themselves alike everywhere, while one step that takes 20 ms on a slow visitor's machine does not end a script for good | As above, later |
+| Time of one VM entry: a callback, or loading a script with its imports | `scripting.stuck_ms = 2000`, 5000 in the browser; `callback_ms` if that is set higher | `py_watchdog_begin(ms)` around every VM entry, plus a trace hook that re-arms it on every new source line once the deadline passed (PocketPy's watchdog fires once, so a caught `TimeoutError` would otherwise keep running) | `TimeoutError` → that slot is **faulted** (section 8.4). The second instance of a class that gets stuck faults all of them, and new ones until the script is reloaded or play restarts: each would hold up the game as long again. While loading: the script does not load |
 | Call depth | PocketPy `RecursionError` (`PK_VM_STACK_SIZE`) | Built in | Slot faulted |
 | Session heap | `scripting.heap_mb = 64` | The `PK_MALLOC` override counts bytes per VM (each block records the VM that allocated it) | The allocation that crosses the cap arms the watchdog, so the running script stops at its next bytecode; every script of the session is faulted, then GC |
 | Live coroutines per instance | 64 | `script_manager` counter | `RuntimeError` at `start()` |
 | Subscriptions per instance | 64 | counter | `RuntimeError` |
 | Source size per asset | 1 MiB | `script_asset::load_contents()` | Asset `failed` |
 
-The callback and frame limits measure real time, not the processor time of the
-script's thread, also when other programs keep the computer busy: they are
-there to keep the frame rate.
+**Budgets are not limits.** `scripting.callback_ms = 20` per VM entry and
+`scripting.frame_ms = 50` for all entries of a frame say what scripts should take
+for a smooth picture. `genie.time.left` counts them down (the smaller of the two),
+so long work can pace itself. Running over them has no consequence but a warning,
+at most one in ten seconds: every script still runs, in full.
+
+They used to be the limits as well, and the two purposes contradict each other. A
+limit that keeps the picture smooth is a few milliseconds; on a busy computer,
+in a browser tab or while the machine bakes assets, any blameless script can
+exceed that. Being stopped is for good, so the punishment was out of proportion,
+and the frame's limit hit whoever ran last, not who used the time up. Only an
+endless loop has to be stopped, and it can be told apart by waiting much longer
+than any pause of the computer lasts. An entry's limit therefore does not
+depend on what other scripts took. Leaving out the remaining scripts of a slow
+frame is no alternative: it would always be the same ones, and game logic that
+misses an event or a tick is broken, not slow.
+
+Both measure real time, not the processor time of the script's thread.
 
 **Garbage collection.** PocketPy collects by itself only after 20,000 to
 160,000 new objects. For an ordinary game that is minutes of garbage, and dead
@@ -307,7 +319,7 @@ PocketPy change and is a known limitation (section 14).
 
 The limits stop runaway scripts, so slow engine work a script asks for once
 does not count: bindings wrap it in `script_vm::limits_pause`, which stops the
-watchdog, the callback budget and the frame budget meanwhile. Used by
+watchdog and both budgets meanwhile. Used by
 `genie.multiplayer.host()` (reads the scene's file) and `connect()` (may look
 a name up). A bison method gets the same with the attribute `ScriptUntimed`:
 `play_music()` and `crossfade_to()` open the sound's file.
@@ -886,8 +898,7 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   `update_session()`, under the same context lock every manager ticks
   under. In the wasm build that is the browser main thread
   (`spec/20_webassembly/DESIGN.md` decision 2), which is one more reason the
-  per-frame CPU budget (5.5) exists: a runaway script must not freeze the
-  tab.
+  time limit (5.5) exists: a runaway script must not freeze the tab.
 - Each session gets one VM index, allocated in `on_session_created()` and
   freed (`py_resetvm`) at session end. `script_vm` calls
   `py_switchvm(index)` on every entry and tracks the current index in a

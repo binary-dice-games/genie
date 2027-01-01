@@ -186,7 +186,7 @@ TEST(Sandbox, ImportsResolveOnlyThroughTheResolver) {
 
 TEST(Sandbox, InfiniteLoopTimesOut) {
   script_limits limits;
-  limits.callback_ms = 20;
+  limits.stuck_ms = 20;
   auto vm = make_vm(limits);
   vm->begin_frame();
   script_result r = vm->exec("while True:\n  pass\n", "<t>");
@@ -197,7 +197,7 @@ TEST(Sandbox, InfiniteLoopTimesOut) {
 
 TEST(Sandbox, CatchingTimeoutErrorDoesNotKeepRunning) {
   script_limits limits;
-  limits.callback_ms = 20;
+  limits.stuck_ms = 20;
   auto vm = make_vm(limits);
   vm->begin_frame();
   script_result r = vm->exec(
@@ -215,7 +215,7 @@ TEST(Sandbox, CatchingTimeoutErrorDoesNotKeepRunning) {
 // The handler must not be entered again and again while the budget is over.
 TEST(Sandbox, ATimeoutInATryWithAnotherExceptEndsTheScript) {
   script_limits limits;
-  limits.callback_ms = 20;
+  limits.stuck_ms = 20;
   auto vm = make_vm(limits);
   vm->begin_frame();
   script_result r = vm->exec(
@@ -231,41 +231,60 @@ TEST(Sandbox, ATimeoutInATryWithAnotherExceptEndsTheScript) {
   EXPECT_TRUE(r.timed_out);
 }
 
-TEST(Sandbox, FrameBudgetIsShared) {
-  script_limits limits;
-  limits.callback_ms = 15;
-  limits.frame_ms = 20;
-  auto vm = make_vm(limits);
-  vm->begin_frame();
-  EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
-  // The first callback used up most of the frame; the next one only gets
-  // the remainder.
-  EXPECT_LT(vm->frame_budget_remaining_ms(), 10.0);
-  vm->begin_frame();
-  EXPECT_GE(vm->frame_budget_remaining_ms(), 19.0);
-}
-
-// As in the browser: a slow script is told its budget but not stopped at once.
-TEST(Sandbox, AnOverrunIsAllowedUpToItsLimit) {
+TEST(Sandbox, TheFramesBudgetIsSharedButStopsNothing) {
   script_limits limits;
   limits.callback_ms = 20;
-  limits.frame_ms = 50;
-  limits.overrun = 100;
+  limits.frame_ms = 30;
+  limits.stuck_ms = 60000;
   auto vm = make_vm(limits);
   vm->begin_frame();
   {
     script_vm::entry e(*vm);
+    EXPECT_GT(vm->callback_remaining_ms(), 0.0);
     EXPECT_LE(vm->callback_remaining_ms(), 20.0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
     EXPECT_EQ(vm->callback_remaining_ms(), 0.0);
+    EXPECT_TRUE(vm->exec("x = 1", "<t>").ok) << "over the callback's budget";
+  }
+  EXPECT_GE(vm->frame_used_ms(), 40.0);
+  EXPECT_LT(vm->frame_budget_remaining_ms(), 0.0);
+  {
+    script_vm::entry e(*vm);
+    EXPECT_EQ(vm->callback_remaining_ms(), 0.0) << "nothing is left of the frame";
   }
   const script_result r = vm->exec("n = 0\nfor i in range(1000):\n  n += i\n", "<t>");
   EXPECT_TRUE(r.ok) << r.error;
+  vm->begin_frame();
+  EXPECT_EQ(vm->frame_used_ms(), 0.0);
+}
 
-  limits.overrun = 2;
-  auto strict = make_vm(limits);
-  strict->begin_frame();
-  EXPECT_TRUE(strict->exec("while True: pass", "<t>").timed_out);
+// What others took must not shorten the time of who runs last.
+TEST(Sandbox, EachEntryHasTheWholeLimit) {
+  script_limits limits;
+  limits.callback_ms = 1;
+  limits.frame_ms = 1;
+  limits.stuck_ms = 200;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
+  EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(190));
+}
+
+TEST(Sandbox, ABudgetSetAboveTheLimitRaisesIt) {
+  script_limits limits;
+  limits.stuck_ms = 100;
+  EXPECT_EQ(limits.stop_ms(), 100);
+  limits.callback_ms = 5000;
+  EXPECT_EQ(limits.stop_ms(), 5000);
+}
+
+TEST(Sandbox, ATimeoutErrorOfTheScriptItselfIsNoTimeout) {
+  auto vm = make_vm();
+  const script_result r = vm->exec("raise TimeoutError('no answer')", "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_FALSE(r.timed_out);
 }
 
 TEST(Sandbox, RecursionStops) {
@@ -599,24 +618,22 @@ TEST(ScriptVmModules, AModuleThatFailsKeepsTheClassesItMadeUsable) {
 
 // ── Loading and slow engine work ─────────────────────────────────────────────
 
-TEST(LoadBudget, LoadingAScriptHasItsOwnLimit) {
+TEST(LoadBudget, LoadingIsNotTakenFromTheFrame) {
   script_limits limits;
   limits.callback_ms = 1;
-  limits.frame_ms = 5;
-  limits.load_ms = 5000;
+  limits.stuck_ms = 20000;
   auto vm = make_vm(limits);
   vm->begin_frame();
   const char* slow = "n = 0\nfor i in range(300000):\n  n += i\n";
-  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__").timed_out) << "too much for a callback";
   EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
-  vm->begin_frame();
-  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
-  EXPECT_GT(vm->frame_budget_remaining_ms(), 4.0) << "not taken from the frame";
+  EXPECT_EQ(vm->frame_used_ms(), 0.0);
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__").ok);
+  EXPECT_GT(vm->frame_used_ms(), 0.0);
 }
 
 TEST(LoadBudget, AnEndlessLoopWhileLoadingStillEnds) {
   script_limits limits;
-  limits.load_ms = 50;
+  limits.stuck_ms = 50;
   auto vm = make_vm(limits);
   EXPECT_TRUE(vm->exec("while True: pass", "<t>", "__main__", script_vm::budget::load).timed_out);
 }
@@ -625,7 +642,8 @@ TEST(LoadBudget, AnEndlessLoopWhileLoadingStillEnds) {
 TEST(LimitsPause, EngineWorkCountsNeitherForTheCallbackNorForTheFrame) {
   script_limits limits;
   limits.callback_ms = 100;
-  limits.frame_ms = 200;
+  limits.stuck_ms = 100;
+  limits.frame_ms = 10000;
   auto vm = make_vm(limits);
   vm->begin_frame();
   {
@@ -634,11 +652,13 @@ TEST(LimitsPause, EngineWorkCountsNeitherForTheCallbackNorForTheFrame) {
       script_vm::limits_pause pause(*vm);
       std::this_thread::sleep_for(std::chrono::milliseconds(300));
     }
-    EXPECT_TRUE(vm->exec("x = 1", "<t>").ok) << "the callback still has its budget";
-    // And the budget is still one: it runs out.
+    EXPECT_GT(vm->callback_remaining_ms(), 0.0) << "the callback still has its budget";
+    EXPECT_TRUE(vm->exec("x = 1", "<t>").ok);
+    // And the limit is still one: it runs out.
     EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
   }
-  EXPECT_GT(vm->frame_budget_remaining_ms(), 0.0);
+  EXPECT_GE(vm->frame_used_ms(), 90.0);
+  EXPECT_LT(vm->frame_used_ms(), 300.0);
 }
 
 TEST(LimitsPause, OutsideAnEntryNothingHappens) {

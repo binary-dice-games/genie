@@ -152,8 +152,8 @@ being copied into every instance.
   compared with `heaptrack_print -f long -d short`, show what grows. It does
   not work with `sdl3_gpu` on lavapipe (it crashes); print `mallinfo2()` from a
   preloaded library there.
-- Profilers slow scripts down: raise `scripting.callback_ms` and
-  `scripting.frame_ms` in the project settings, or the watchdog stops them.
+- Profilers slow scripts down: raise `scripting.stuck_ms` in the project
+  settings if the watchdog stops one.
 - Resident memory alone misleads: the allocator keeps freed pages.
 - Tests: `ComponentCacheTest.AddingAndRemovingEntriesKeepsNoMemory`,
   `ScriptManagerTest.GarbageOfTicksIsCollected`,

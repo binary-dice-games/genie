@@ -125,10 +125,8 @@ inline render_result render(const std::string& renderer, const std::string& scen
   if (const char* dir = std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
     out = fs::path(dir) / (stem + ".png");
   fs::remove(out);
-  // Script time limits are wall-clock: on a busy machine (software rendering,
-  // tests in parallel) the game's own would stop scripts that do nothing wrong.
   const fs::path config_file = fs::temp_directory_path() / ("genie_demo_" + stem + "_" + test_name + ".json");
-  std::ofstream(config_file) << R"({"scripting": {"callback_ms": 10000, "frame_ms": 10000})" << config << "}";
+  std::ofstream(config_file) << R"({"scripting": {})" << config << "}";
   const fs::path log = fs::temp_directory_path() / ("genie_demo_" + stem + "_" + test_name + ".log");
 #ifdef _WIN32
   // cmd.exe has no `VAR=value cmd` prefix: set the environment directly.

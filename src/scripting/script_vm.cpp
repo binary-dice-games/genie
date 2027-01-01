@@ -580,14 +580,13 @@ void script_vm::begin_frame() {
 }
 
 double script_vm::frame_budget_remaining_ms() const {
-  return static_cast<double>(limits_.frame_ms) * limits_.overrun - frame_used_ms_;
+  return static_cast<double>(limits_.frame_ms) - frame_used_ms_;
 }
 
 double script_vm::callback_remaining_ms() const {
-  const std::int64_t deadline = g_deadline_ns[index_].load();
-  if (deadline == 0)
+  if (depth_ == 0)
     return 0.0;
-  return std::max(0.0, static_cast<double>(deadline - overrun_ns_ - steady_ns()) / 1e6);
+  return std::max(0.0, static_cast<double>(entry_start_ns_ + budget_ns_ - steady_ns()) / 1e6);
 }
 
 std::vector<std::string> script_vm::builtin_names() {
@@ -651,7 +650,7 @@ void script_vm::resume_limits() {
   std::int64_t now = steady_ns();
   std::int64_t paused = now - paused_at_ns_;
   paused_total_ns_ += paused;
-  entry_start_ns_ += paused; // the frame budget ignores the pause
+  entry_start_ns_ += paused; // the budgets ignore the pause
   g_timed_out[index_] = false;
   if (depth_ > 0 && paused_remaining_ns_ > 0) {
     g_deadline_ns[index_] = now + paused_remaining_ns_;
@@ -697,7 +696,7 @@ script_vm::limits_pause::~limits_pause() {
   if (remaining_ns_ == 0)
     return;
   const std::int64_t now = steady_ns();
-  vm_.entry_start_ns_ += now - started_ns_; // the frame budget ignores it
+  vm_.entry_start_ns_ += now - started_ns_; // the budgets ignore it
   g_deadline_ns[vm_.index_] = now + remaining_ns_;
   genie_pk_clock_reset();
   py_watchdog_begin(std::max<py_i64>(1, static_cast<py_i64>(std::ceil(remaining_ns_ / 1e6))));
@@ -714,23 +713,16 @@ script_vm::entry::entry(script_vm& vm, budget b) : vm_(vm), budget_(b) {
   genie_pk_alloc_set_vm(vm_.index_);
   outermost_ = vm_.depth_++ == 0;
   if (outermost_) {
-    const script_limits& limits = vm_.limits_;
-    // What the script is told it has, and when it is stopped.
-    double told_ms = limits.load_ms;
-    double budget_ms = told_ms * limits.overrun;
-    if (budget_ != budget::load) {
-      told_ms = std::min<double>(limits.callback_ms, std::max(0.0, limits.frame_ms - vm_.frame_used_ms_));
-      budget_ms = std::min<double>(
-          static_cast<double>(limits.callback_ms) * limits.overrun, std::max(0.0, vm_.frame_budget_remaining_ms()));
-    }
-    vm_.overrun_ns_ = static_cast<std::int64_t>((budget_ms - told_ms) * 1e6);
+    // What the script is told it has, and when it is stopped (DESIGN 5.5).
+    const double budget_ms =
+        std::min<double>(vm_.limits_.callback_ms, std::max(0.0, vm_.frame_budget_remaining_ms()));
+    const int stop_ms = vm_.limits_.stop_ms();
+    vm_.budget_ns_ = static_cast<std::int64_t>(budget_ms * 1e6);
     vm_.entry_start_ns_ = steady_ns();
     genie_pk_clock_reset();
     g_timed_out[vm_.index_] = false;
-    g_deadline_ns[vm_.index_] =
-        vm_.entry_start_ns_ + static_cast<std::int64_t>(budget_ms * 1e6);
-    py_watchdog_begin(
-        std::max<py_i64>(1, static_cast<py_i64>(std::ceil(budget_ms))));
+    g_deadline_ns[vm_.index_] = vm_.entry_start_ns_ + static_cast<std::int64_t>(stop_ms) * 1000000;
+    py_watchdog_begin(std::max(1, stop_ms));
   }
 }
 
@@ -758,7 +750,10 @@ script_vm::entry::~entry() {
 script_result script_vm::entry::take_error() {
   script_result r;
   r.ok = false;
-  r.timed_out = g_timed_out[vm_.index_].load() || py_matchexc(tp_TimeoutError);
+  // A TimeoutError before the deadline is one the script raised itself.
+  const std::int64_t deadline = g_deadline_ns[vm_.index_].load();
+  r.timed_out = g_timed_out[vm_.index_].load() ||
+      (py_matchexc(tp_TimeoutError) && deadline != 0 && steady_ns() >= deadline);
   if (char* msg = py_formatexc()) {
     r.error = msg;
     py_free(msg);
@@ -768,7 +763,7 @@ script_result script_vm::entry::take_error() {
     r.error = "MemoryError: script heap limit exceeded (" +
         std::to_string(vm_.limits_.heap_bytes) + " bytes)\n" + r.error;
   } else if (r.timed_out && r.error.find("TimeoutError") == std::string::npos) {
-    r.error = "TimeoutError: script exceeded its CPU budget\n" + r.error;
+    r.error = "TimeoutError: the script ran for too long\n" + r.error;
   }
   return r;
 }

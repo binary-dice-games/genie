@@ -84,6 +84,11 @@ std::size_t estimate_bytes(const dynamic& d) {
   return bytes;
 }
 constexpr const char* kLogComponent = "script";
+/// A class that got stuck in so many objects has an endless loop: all its
+/// instances stop.
+constexpr int kStuckObjects = 2;
+/// Warnings about slow scripts are at least this far apart.
+constexpr double kSlowTellSeconds = 10.0;
 
 /// Engine event channel -> script callback (DESIGN 8.6).
 struct event_route {
@@ -307,6 +312,7 @@ struct script_runtime::impl
     std::int64_t handle = 0; ///< retained class object
     std::string name;
     std::set<std::string> callbacks;
+    int stuck = 0; ///< So many of its instances were stopped in an endless loop.
     /// Membership of the two callbacks looked up every tick.
     bool ticks = false;
     bool late_ticks = false;
@@ -440,7 +446,7 @@ struct script_runtime::impl
   float unscaled_dt = -1.0f; ///< < 0: same as dt (set_unscaled_dt())
   double time = 0.0;
   std::int64_t frame = 0;
-  bool budget_warned = false;
+  double slow_told = -kSlowTellSeconds; ///< time of the last warning about slow scripts
   py_GlobalRef internal = nullptr; ///< the `_genie` module
   py_GlobalRef api = nullptr; ///< the `genie` module
   key_t current_scene{0U}; ///< scene of the running script
@@ -1431,17 +1437,40 @@ struct script_runtime::impl
 #endif
   }
 
-  bool budget_ok() {
-    if (!vm->frame_budget_exhausted())
-      return true;
-    if (!budget_warned) {
-      budget_warned = true;
-      log_warning(
-          kLogComponent,
-          "frame script budget (" + std::to_string(limits.frame_ms * limits.overrun) +
-              " ms) exhausted; remaining scripts skip this frame");
+  /// As above, for the exception that ended a VM entry. A class that gets
+  /// stuck in several objects has an endless loop: then none of its instances
+  /// runs on, or each would hold up the game as long again.
+  void fault(instance_rec& inst, const script_result& r) {
+    if (!r.timed_out || vm->heap_cap_hit()) {
+      fault(inst, r.error);
+      return;
     }
-    return false;
+    fault(inst, r.error + "\nIt ran for " + std::to_string(limits.stop_ms()) +
+        " ms without coming back (scripting.stuck_ms)");
+    if (!inst.cls || ++inst.cls->stuck < kStuckObjects)
+      return;
+    for (auto& [k, other] : instances)
+      if (other->cls == inst.cls)
+        refuse_stuck(*other);
+  }
+
+  /// @brief Stops @p inst if its class got stuck too often.
+  void refuse_stuck(instance_rec& inst) {
+    if (inst.cls && inst.cls->stuck >= kStuckObjects)
+      fault(inst, std::string{"stopped with the other objects of this script: it got stuck in "} +
+          std::to_string(kStuckObjects));
+  }
+
+  /// @brief Warns now and then when the scripts of the frame that ends ran over
+  ///        its budget. All of them have run.
+  void tell_slow_scripts() {
+    if (vm->frame_budget_remaining_ms() >= 0.0 || time - slow_told < kSlowTellSeconds)
+      return;
+    slow_told = time;
+    log_warning(kLogComponent,
+        "scripts took " + std::to_string(static_cast<int>(vm->frame_used_ms())) +
+            " ms in one frame, more than their budget of " + std::to_string(limits.frame_ms) +
+            " ms (scripting.frame_ms); the Performance panel shows which");
   }
 
   /// Records which instance is running, for natives that default to the
@@ -1471,8 +1500,6 @@ struct script_runtime::impl
   bool invoke(instance_rec& inst, const char* name, F&& push_args) {
     if (inst.state != inst_state::ok || inst.handle == 0)
       return false;
-    if (!budget_ok())
-      return false;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
     stack_mark mark;
@@ -1493,7 +1520,7 @@ struct script_runtime::impl
     bool ok = py_vectorcall(static_cast<uint16_t>(argc), 0);
     if (!ok) {
       script_result r = e.take_error();
-      fault(inst, r.error);
+      fault(inst, r);
       return false;
     }
     check_heap();
@@ -1756,6 +1783,9 @@ struct script_runtime::impl
       log_error(kLogComponent, "script '" + script + "': " + inst->error);
       return;
     }
+    refuse_stuck(*inst);
+    if (inst->state != inst_state::ok)
+      return;
 
     {
       script_vm::entry e(*vm);
@@ -1801,7 +1831,7 @@ struct script_runtime::impl
       if (!py_call(make, 6, argv)) {
         script_result r = e.take_error();
         instances[d.key] = inst;
-        fault(*inst, r.error);
+        fault(*inst, r);
         return;
       }
       py_Ref obj = py_pushtmp();
@@ -1908,7 +1938,7 @@ struct script_runtime::impl
         if (!fetch(inst->handle, arg))
           continue;
         if (!py_call(fn, 1, arg)) {
-          fault(*inst, e.take_error().error);
+          fault(*inst, e.take_error());
           continue;
         }
         py_Ref dict = py_pushtmp();
@@ -1988,6 +2018,9 @@ struct script_runtime::impl
       destroy_instance(*inst, call_callbacks, nullptr);
     by_object.clear();
     awaiting_scripts.clear();
+    for (auto& [path, mod] : modules)
+      for (auto& [name, cls] : mod->classes)
+        cls->stuck = 0; // a new play session tries again
   }
 
   // ── frame ────────────────────────────────────────────────────────────────
@@ -2019,9 +2052,10 @@ struct script_runtime::impl
     dt = step;
     time += step;
     ++frame;
-    budget_warned = false;
-    if (vm)
+    if (vm) {
+      tell_slow_scripts();
       vm->begin_frame();
+    }
     hook_net();
     const bool made = spawned; // by handlers of events since the last late_tick()
     reconcile();
@@ -2189,7 +2223,7 @@ struct script_runtime::impl
     std::vector<const field*> positional;
     std::vector<std::pair<std::string, const field*>> kwargs;
     split_args(params, positional, kwargs);
-    if (inst.state != inst_state::ok || !budget_ok())
+    if (inst.state != inst_state::ok)
       return;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
@@ -2215,7 +2249,7 @@ struct script_runtime::impl
             static_cast<uint16_t>(positional.size()),
             static_cast<uint16_t>(kwargs.size()))) {
       script_result r = e.take_error();
-      fault(inst, r.error);
+      fault(inst, r);
     }
   }
 
@@ -2507,7 +2541,7 @@ struct script_runtime::impl
       }
       wish::net::http_response resp = it->result.get();
       auto inst = by_key.count(it->inst) ? by_key[it->inst].lock() : nullptr;
-      if (inst && inst->state == inst_state::ok && budget_ok()) {
+      if (inst && inst->state == inst_state::ok) {
         perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
         script_vm::entry e(*vm);
         stack_mark mark;
@@ -2519,7 +2553,7 @@ struct script_runtime::impl
               py_pushtmp(), resp.ok ? resp.body.c_str() : resp.error.c_str());
           if (!py_call(cb, 2, argv)) {
             script_result r = e.take_error();
-            fault(*inst, r.error);
+            fault(*inst, r);
           } else {
           }
         }
@@ -2542,13 +2576,8 @@ struct script_runtime::impl
     std::lock_guard lock(mutex);
     step_result out;
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
-    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok()) {
-      if (inst && inst->state == inst_state::ok) {
-        out.k = step_result::kind::frames; // budget: retry next frame
-        return out;
-      }
+    if (!inst || inst->state != inst_state::ok || !vm)
       return out;
-    }
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, *inst);
@@ -2561,7 +2590,7 @@ struct script_runtime::impl
     int res = py_next(g);
     if (res == -1) {
       script_result r = e.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       release(gen);
       inst->generators.erase(gen);
       return out;
@@ -2620,8 +2649,6 @@ struct script_runtime::impl
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
     if (!inst || inst->state != inst_state::ok || !vm)
       return true; // resume so the coroutine notices and ends
-    if (!budget_ok())
-      return false;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
     script_vm::entry e(*vm);
     stack_mark mark;
@@ -2631,7 +2658,7 @@ struct script_runtime::impl
       return true;
     if (!py_call(f, 0, nullptr)) {
       script_result r = e.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       return true;
     }
     bool value = py_bool(py_retval()) == 1;
@@ -3990,7 +4017,7 @@ struct script_runtime::impl
       const event& e) {
     std::lock_guard lock(mutex);
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
-    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok())
+    if (!inst || inst->state != inst_state::ok || !vm)
       return;
     script_vm::entry en(*vm);
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
@@ -4016,7 +4043,7 @@ struct script_runtime::impl
     caller_scope caller(*this, *inst);
     if (!py_call(f, 1, ev)) {
       script_result r = en.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       return;
     }
     py_shrink(2);

@@ -106,9 +106,8 @@ class ScriptManagerTest : public ::testing::Test {
         "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
   }
 
-  // Generous CPU budgets by default: tests run in parallel (and under
-  // Node for wasm), where a busy machine can exceed the 20 ms production
-  // budget. Tests about timeouts pass their own limits.
+  // Generous limits by default: tests run in parallel (and under Node for
+  // wasm). Tests about timeouts pass their own limits.
   static genie::script_limits relaxed_limits() {
     genie::script_limits limits;
     limits.callback_ms = 2000;
@@ -484,8 +483,7 @@ class Link(Behaviour):
 
 TEST_F(ScriptManagerTest, UntimedMethodsDoNotCountForTheLimits) {
   genie::script_limits limits;
-  limits.callback_ms = 400;
-  limits.frame_ms = 10000;
+  limits.stuck_ms = 400;
   make_manager(limits);
   auto proto = dynamic_ptr{"SlowTestComponent"_rkey, {}};
   const auto work = [](dynamic&, const dynamic&) -> dynamic {
@@ -779,8 +777,7 @@ TEST_F(ScriptManagerTest, CompileErrorIsReported) {
 
 TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   genie::script_limits limits;
-  limits.callback_ms = 50;
-  limits.frame_ms = 2000;
+  limits.stuck_ms = 50;
   make_manager(limits);
   write(
       "scripts/spin.py",
@@ -794,6 +791,101 @@ TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   EXPECT_EQ(slot_state(*spinner), "faulted");
   EXPECT_NE(slot_error(*spinner).find("TimeoutError"), std::string::npos);
   EXPECT_EQ(var<int32_t>(*good, "ticks"), 3);
+}
+
+// The budgets are for the pace: who runs when they are used up still runs, in
+// full, and is not stopped.
+TEST_F(ScriptManagerTest, ASlowScriptCostsNoOtherItsFrame) {
+  genie::script_limits limits;
+  limits.callback_ms = 1;
+  limits.frame_ms = 1;
+  limits.stuck_ms = 60000;
+  make_manager(limits);
+  auto proto = dynamic_ptr{"SlowFrameTestComponent"_rkey, {}};
+  proto->addMethod("work"_rkey, method{[](dynamic&, const dynamic&) -> dynamic {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return {};
+  }, attr<genie::Scriptable>()});
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<genie::component>("genie"_key, "SlowFrameTestComponent"_key));
+  write("scripts/slow_frame.py", R"(
+import genie
+from genie import Behaviour
+class SlowFrame(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+        self.steps = 0
+        self.late = 0
+        self.start(self.count())
+    def on_tick(self, dt):
+        self.object.get_component('SlowFrameTestComponent').work()
+        self.ticks += 1
+    def on_late_tick(self, dt):
+        self.late += 1
+    def count(self):
+        while True:
+            self.steps += 1
+            yield genie.next_frame()
+)");
+  std::vector<std::shared_ptr<genie::object>> objects;
+  for (int i = 0; i < 3; ++i) {
+    objects.push_back(add_object("Slow" + std::to_string(i), 0, 0, {"scripts/slow_frame.py"}));
+    objects.back()->set_component(
+        "SlowFrameTestComponent"_key, dynamic::create_instance("genie"_key, "SlowFrameTestComponent"_key));
+  }
+  frames(4);
+  for (const auto& obj : objects) {
+    EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+    EXPECT_EQ(var<int32_t>(*obj, "ticks"), 4);
+    EXPECT_EQ(var<int32_t>(*obj, "late"), 4);
+    EXPECT_GE(var<int32_t>(*obj, "steps"), 4);
+  }
+}
+
+// Each object of an endless loop would hold up the game as long again.
+TEST_F(ScriptManagerTest, AScriptStuckInSeveralObjectsStopsInAll) {
+  genie::script_limits limits;
+  limits.callback_ms = 1;
+  limits.stuck_ms = 50;
+  make_manager(limits);
+  write("scripts/stuck.py", R"(
+from genie import Behaviour
+class Stuck(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        while True:
+            pass
+)");
+  std::vector<std::shared_ptr<genie::object>> objects;
+  for (int i = 0; i < 6; ++i)
+    objects.push_back(add_object("Stuck" + std::to_string(i), 0, 0, {"scripts/stuck.py"}));
+  frames(1);
+  int stuck = 0;
+  for (const auto& obj : objects) {
+    EXPECT_EQ(slot_state(*obj), "faulted");
+    stuck += slot_error(*obj).find("TimeoutError") != std::string::npos ? 1 : 0;
+  }
+  EXPECT_EQ(stuck, 2);
+  auto late = add_object("Late", 0, 0, {"scripts/stuck.py"});
+  frames(1);
+  EXPECT_EQ(slot_state(*late), "faulted") << "a new object neither";
+  // Mended, the script runs in the next play session.
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/stuck.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(R"(
+from genie import Behaviour
+class Stuck(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+)"));
+  scripts_->clear();
+  frames(2);
+  for (const auto& obj : objects)
+    EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
 }
 
 TEST_F(ScriptManagerTest, ClearCallsOnDestroy) {
