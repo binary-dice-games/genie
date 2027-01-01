@@ -5555,14 +5555,22 @@
                             {
                               "class": "ParticleEmitterComponent",
                               "fields": {
+                                "curve_time": "Life",
+                                "drag": 0.5,
                                 "emissive": 1.0,
+                                "gravity": [0.0, 16.0],
                                 "image": "textures/ui.atlas#confetti",
-                                "initial_direction_spread_degrees": 140.0,
-                                "initial_speed": [14.0, 38.0],
-                                "life": [1.6, 2.6],
+                                "initial_direction_spread_degrees": 50.0,
+                                "initial_speed": [14.0, 34.0],
+                                "life": [2.8, 4.5],
                                 "playing": false,
+                                "points": [0.0, -700.0, 0.0, 700.0],
+                                "rotation_degrees": [0.0, 360.0],
+                                "shape": "Line",
                                 "size": [1.1, 2.0],
-                                "spawn_rate": 110.0,
+                                "spawn_rate": 240.0,
+                                "spin_degrees": [-240.0, 240.0],
+                                "tint_curve": [0.0, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
                                 "tint_max": [0.3, 0.62, 0.98, 1.0],
                                 "tint_min": [0.95, 0.75, 0.3, 1.0]
                               }
@@ -5570,7 +5578,7 @@
                             {
                               "class": "PoseComponent",
                               "fields": {
-                                "position": [0.0, -215.0, 0.0],
+                                "position": [0.0, -385.0, 0.0],
                                 "rotation": 1.5707964
                               }
                             }
