@@ -583,6 +583,7 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   (*widget)["value_components"_key] = pc->value_components();
   (*widget)["stride"_key] = 1 + pc->value_components();
   (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
+  (*widget)["over_life"_key] = comp.curves_over_life();
   (*widget)["domain_max"_key] = comp.curves_over_life() ? 1.0f : pc->domain_max();
   (*widget)["value_min"_key] = pc->value_min();
   (*widget)["value_max"_key] = pc->value_max();
@@ -594,6 +595,16 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   // Commits directly via set_field_command in render_curve_editor()
   // (genie_ui_renderer.cpp), not through on_event() -- mirrors the
   // transform gizmo's identical direct-commit choice.
+  if (property_rows_) {
+    auto caption = stamp_widget(gs, "Label"_key, field_path + ".caption");
+    (*caption)["text"_key] = display_name;
+    if (const auto* description = proto_field->findAttribute<Description>())
+      (*caption)["tooltip"_key] = std::string{description->text()};
+    (*widget)["width"_key] = -1.0f;
+    (*widget)["height"_key] = 90.0f;
+    append_property_row(gs, field_path, caption, widget);
+    return;
+  }
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
 }
 

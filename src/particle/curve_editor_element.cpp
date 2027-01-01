@@ -44,6 +44,12 @@ void register_curve_editor_element() {
                             "the bound curve's actual runtime evaluation."),
           attr<Category>("Data")});
   proto->addField(
+      "over_life"_rkey,
+      field{
+          false, attr<DisplayName>("Over Life"),
+          attr<Description>("The time axis is a particle's life, from birth to death, and not seconds."),
+          attr<Category>("Data")});
+  proto->addField(
       "domain_max"_rkey,
       field{
           5.0f, attr<DisplayName>("Domain Max"), attr<Description>("Visible time-axis range, [0, Domain Max]."),
@@ -73,7 +79,7 @@ void register_curve_editor_element() {
   proto->addField(
       "width"_rkey,
       field{
-          240.0f, attr<DisplayName>("Width"), attr<Description>("Plot area width in pixels."),
+          240.0f, attr<DisplayName>("Width"), attr<Description>("Plot area width in pixels; negative: the rest of the column."),
           attr<Category>("Layout")});
   proto->addField(
       "height"_rkey,
