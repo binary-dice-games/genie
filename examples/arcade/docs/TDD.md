@@ -135,7 +135,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 ## 8. Risks and engine gaps
 
 None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-short)). How each was found is in
-[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5 and 12 are closed** in the engine, 6 to 11 wait, 13 and 14 are new and need your decision.
+[NOTES](NOTES.md). *Needed*: what cannot be built without it. **1 to 5, 12 and 15 are closed** in the engine, 6 to 11 wait, 13 and 14 are new and need your decision.
 
 **Closed**
 
@@ -147,6 +147,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 4 | Monsters that are never seen in gray places | Shown whole as soon as one corner of the feet was seen | *Visible Threshold* on the Sight Target |
 | 5 | Pictures out of a whole sheet | `"slices"` cut an even grid from the corner, and nothing else | `offset`, `spacing` and named `pieces` ([game UI](../../../docs/game_ui.md)) |
 | 12 | A clean log when a fresh copy is opened | The first opening baked before it had run the imports: an error for every imported atlas, `missing source file knight` | Assets whose import still has to run are counted as waiting, and the log says so ([imports](../../../spec/65_import_pipeline/DESIGN.md)) |
+| 15 | Soft shadows at the foot of round columns | *Ambient Occlusion* took every painted block for a full cube: a dark square around a column, and bright floor right at its foot | It follows the outline of every [block shape](../../../docs/tilemaps.md#ambient-occlusion) |
 
 **Open, for later**
 
@@ -188,7 +189,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
 3. **The dark room:** light, sight, memory, torches, a platform. *You try it on your machine.*
-4. **Fight:** throwing, one monster, one building, health.
+4. **Fight:** throwing in eight directions, one monster, one building, health.
 5. **The party:** camera, joining, keys, doors, stairs, falling and coming back.
 6. **All monsters, strains, buildings;** 80 at once, measured.
 7. **Pickups, chests, traps, levers.**

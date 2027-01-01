@@ -55,8 +55,10 @@ about 26 x 15 cells.
 | Weapon speed | 15 cells a second |
 | Time between two throws | 0.25 s |
 | Weapons of one hero in the air | 2 |
-| Directions: walking / throwing | any / 8 |
+| Directions: walking / throwing | any with the stick, 8 with the keys / 8 |
 
+- **Eight directions, four pictures.** Walking and throwing work along the diagonals too, no faster than straight.
+  The figure then shows its side picture; the weapon itself is turned to where it flies.
 - **A weapon flies straight until it hits** a monster, a building, a wall, a door or a barrel. It passes
   through the other heroes.
 - Only two weapons in the air: who stands close to the target throws faster. Courage pays.

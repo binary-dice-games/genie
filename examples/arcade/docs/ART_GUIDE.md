@@ -20,7 +20,8 @@ what we add must look as if it came with it.
   the variety it brings.
 - **Outline:** 1 pixel, `#181425`. Light comes from the upper left, but softly: the real light is the engine's.
 - **Directions:** the kit draws *down*, *side* and *up*. **Side looks left**; right is the same strip mirrored.
-  Diagonals use the side.
+  The game walks and throws in eight directions: on a diagonal the figure shows its side, and its weapon,
+  drawn once, is turned by 45 degrees.
 - **Strips:** frames side by side. Walk 10 frames a second, attack 16, death 10, idle 5.
 - **Normal maps:** the kit has none. Walls and floors get theirs from `tools/make_art.py`; characters stay flat.
 - **Sheets stay whole.** The kit's files are neither edited nor cut: those we use are copied unchanged to

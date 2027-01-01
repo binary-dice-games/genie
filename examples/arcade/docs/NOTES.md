@@ -139,6 +139,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 12 | No errors in the log of a fresh copy | The first opening bakes before the imports have run: `missing source file knight` | Opened a copy without imported files twice: 4 errors, then none | closed in the engine |
 | 13 | Text that starts at its object | Ignores the *Pivot* of a Text: always centered | Labels of the page `art` were half a width too far left; then read in `src/render/text_quads.cpp` | open |
 | 14 | A figure on a platform lit as the floor under it | A light on the ground lights the platform's top, not who stands there | The archer in `images/04_art_in_the_dark.png` | open |
+| 15 | Soft shadows around round columns | *Ambient Occlusion* drew a square one, and none where the column stands | Seen by the user in `images/03_art.png`; then a map with one of every shape | closed in the engine |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

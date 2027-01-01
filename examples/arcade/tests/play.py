@@ -7,6 +7,7 @@ join lets four devices join and walk. Exits with 0 when everything went as expec
 not, and 77 when this computer cannot open the renderer. ctest runs it (tests/CMakeLists.txt).
 """
 import json
+import math
 import os
 import shutil
 import socket
@@ -90,6 +91,10 @@ class Game:
         x, y = hero['components']['PoseComponent']['position'][:2]
         return x / 16, y / 16
 
+    def velocity(self, player):
+        hero = self.call('get_object', object=self.find('Hero%d' % player))
+        return hero['components']['RigidbodyComponent']['velocity'][:2]
+
     def until(self, condition, what, seconds=10):
         end = time.time() + seconds
         while time.time() < end:
@@ -127,6 +132,18 @@ def join(game):
         gone = [(a[0] - b[0], a[1] - b[1]) for a, b in zip([game.place(n) for n in range(1, 5)], before)]
         check(gone[mover - 1][0] * way[0] + gone[mover - 1][1] * way[1] > 1, 'hero %d walks' % mover)
         check(all(abs(x) + abs(y) < 0.01 for n, (x, y) in enumerate(gone, 1) if n != mover), 'and nobody else')
+
+    # Four pictures, eight ways to go: a diagonal is as fast as a straight line.
+    speeds = {}
+    for keys in ('d', 'ds', 's', 'as', 'a', 'aw', 'w', 'dw'):
+        game.send(*[key(name, action='down') for name in keys], {'type': 'wait', 'ms': 150}, keep=True)
+        x, y = game.velocity(2)
+        game.send({'type': 'release_all'})
+        speeds[keys] = math.hypot(x, y)
+        wanted = math.atan2(('s' in keys) - ('w' in keys), ('d' in keys) - ('a' in keys))
+        turned = math.remainder(math.atan2(y, x) - wanted, math.tau)
+        check(speeds[keys] > 0 and abs(turned) < 0.01, 'hero 2 walks with ' + '+'.join(keys))
+    check(max(speeds.values()) - min(speeds.values()) < 0.01 * max(speeds.values()), 'equally fast all eight ways')
 
 
 def main():
