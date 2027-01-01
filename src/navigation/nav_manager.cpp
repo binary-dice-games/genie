@@ -1449,6 +1449,7 @@ void register_nav_manager() {
           },
           attr<DisplayName>("bake"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(), // reading a large map outlasts a callback's budget
           attr<ScriptArgs>(std::vector<std::string>{"scene"}),
           attr<Description>(
               "Rebuilds a scene's navigation grid from scratch using its own nav_* "
@@ -1467,6 +1468,7 @@ void register_nav_manager() {
           },
           attr<DisplayName>("bake_async"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(), // reading a large map outlasts a callback's budget
           attr<ScriptArgs>(std::vector<std::string>{"scene"}),
           attr<Description>("As bake(), but the grid is built on the navigation worker thread, so a "
                             "large scene never stalls a frame. The scene keeps its previous grid (or "

@@ -10,6 +10,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/block_shape.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -1058,6 +1059,14 @@ class NavAsyncTest : public NavManagerTest {
   }
   const nav_point from{{-150.0f, 60.0f}, 0}, to{{150.0f, 63.0f}, 0};
 };
+
+TEST_F(NavAsyncTest, BakingDoesNotCountForAScriptsTimeLimits) {
+  for (const bison::key_t name : {"bake"_key, "bake_async"_key}) {
+    const auto* m = nav->findMethod(name);
+    ASSERT_NE(m, nullptr);
+    EXPECT_NE(m->findAttribute<genie::ScriptUntimed>(), nullptr);
+  }
+}
 
 TEST_F(NavAsyncTest, AnAsyncAnswerEqualsTheSynchronousPath) {
   auto [sc, lyr] = baked_field();

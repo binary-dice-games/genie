@@ -291,8 +291,9 @@ they can only reach what genie hands them:
   `genie.time.left` does not count it. A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
   the Inspector; other scripts keep running. The time the engine takes to
-  open a network session (`genie.multiplayer.host`/`connect`) or to start
-  music (`genie.audio.play_music`/`crossfade_to`) does not count. Catching
+  open a network session (`genie.multiplayer.host`/`connect`), to start
+  music (`genie.audio.play_music`/`crossfade_to`) or to prepare paths
+  (`genie.nav.bake`/`bake_async`) does not count. Catching
   `TimeoutError` does not help: the script is stopped again on its next line.
 
 ### Long work
