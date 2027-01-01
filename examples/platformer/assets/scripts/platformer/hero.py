@@ -65,7 +65,6 @@ class Hero(Behaviour):
             self.dust()
         self.on_ground = ground
         self.since_ground = 0.0 if ground else self.since_ground + dt
-        self.since_press += dt
         if v.y >= 0:
             self.rising = False
 
@@ -86,6 +85,7 @@ class Hero(Behaviour):
         elif self.released and self.rising:
             y *= self.cut
             self.rising = False
+        self.since_press += dt      # only now: a press counts at least once, however long the frame was
         self.kick = 0.0
         body.set_linear_velocity(x, y)
         self.show(move, x, y)

@@ -187,6 +187,16 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
 | 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script could not ask how much: *Follow* stopped the camera too late, and the picture showed what lies past the end of the level | The left end of level 1 on a screen of 874 x 393 | Approved, done: `genie.camera.view_size` |
 | 22 | An ordinary button under a second finger | Only the first finger was the pointer: while the stick was held, the HUD's pause button did nothing | The third finger in `tests/play.py ... touch` | Approved, done: the next finger is the pointer |
+| 23 | A pause that stops the hero at once, also on a slow device | Below 12 frames a second physics runs at most 5 steps a frame but keeps the rest for later, without limit. So it goes on behind the pause menu until it has caught up: the hero walked on for two cells | `tests/play.py ... touch`, five at once to slow them down: 49 of 50 failed at the pause; then read in `src/physics/physics_manager.cpp`, `step_scene` | open |
+
+## A jump that got lost
+
+- **Found:** the touch test failed about once in four runs: the hero ran, but did not jump.
+- **Why:** `hero.py` counted the time since the press *before* it compared it with *Early Jump* (0.1 s). One frame
+  longer than that, and a fresh press was already too old.
+- **Did:** count after comparing, so every press gets its chance once.
+- **Check:** 50 runs, five at a time so that frames are slow: no jump lost. They showed gap 23 instead.
+- **Learned:** ask first, then add `dt`, in every timer that a button starts.
 
 ## After shapes and particle areas (spec/73, spec/74)
 
