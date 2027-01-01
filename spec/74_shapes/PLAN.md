@@ -1,0 +1,157 @@
+# 74_shapes -- implementation plan
+
+Design: [DESIGN.md](DESIGN.md); "section N" below refers to it. Follow the
+steps in order and keep the existing tests green after each. Update this plan
+before diverging from it, and record each step's result as a **Status** line.
+No bison or wish change is expected; if one turns out to be needed, propose it
+first.
+
+Steps 1 and 2 are the primitive, 3 makes it editable and already gives
+triggers, colliders and nav zones handles; 4 to 6 add the new abilities.
+[../73_particle_shapes/PLAN.md](../73_particle_shapes/PLAN.md) may start after
+step 3.
+
+## Step 1: geometry
+
+**Goal:** every question about a shape is answered by pure code (section 3.1).
+
+**Deliverables:** `src/math/polygon.hpp/.cpp` with the functions moved from
+`src/sketch` and `src/render/occlusion_map.hpp`, their callers changed;
+`src/math/shape2d.hpp/.cpp`.
+
+**Tests** (`src/math/tests/test_polygon.cpp`, `test_shape2d.cpp`):
+
+- Per kind: bounds, inside, depth, length, `point_at` at the ends, past them
+  and around a closed outline, `closest`, outward normals for both windings.
+- Samples over a grid of `u` and `v` are inside and evenly spread, by area (a
+  concave polygon, a wide box, a circle's inner half) and by length.
+- Equal steps along a spline are equal distances; it passes through its points;
+  points on top of each other.
+- Convex pieces: at most 8 corners, areas add up, none for a crossing polygon.
+- Zero and negative sizes, too few points.
+- Sketch and occlusion tests unchanged.
+
+**Status: planned.**
+
+## Step 2: shape fields
+
+**Goal:** the existing shaped components use one registration and one reader,
+with the same behaviour (sections 3.2, 3.3).
+
+**Deliverables:** `src/scene/shape_fields.hpp/.cpp`: options, registration with
+script methods, the `ShapeFields` attribute, `shape_cache`;
+`plane_transform()` beside `height_of()`; Trigger, Rigidbody, Nav Blocking and
+Nav Terrain on them, still with their present kinds (nav zones gain
+`"offset"`); physics, navigation and the overlay on `shape2d`, and the
+functions named in section 4 removed.
+
+**Tests** (`src/scene/tests/test_shape_fields.cpp`):
+
+- Registration with few and all kinds, extra values, defaults; the registered
+  fields of the four components equal those before, plus the new ones.
+- Cache and revision after direct writes, animation and clone.
+- Script methods on moved, turned, scaled and parented objects, in floor and
+  vertical scenes and on a screen-space layer.
+- Physics, navigation, overlay and scene file tests unchanged and green.
+
+**Performance:** physics and navigation ticks of a platformer level, before
+and after: no measurable change. Record the numbers here.
+
+**Status: planned.**
+
+## Step 3: gizmo and Inspector
+
+**Goal:** shapes are configured by dragging (section 5).
+
+**Deliverables:** `src/imgui/shape_gizmo.hpp/.cpp`, handles and drags for every
+kind; `physics_plane_view` in its own header; `gizmo_handle::shape_edit` in
+`scene_gizmos.cpp` and `viewport_interact.cpp`; the active shape of a selection
+in `editor_manager`; the Inspector's shape group with conversion, copy and
+paste; an icon category for Rigidbody.
+
+**Tests** (`src/imgui/tests/test_shape_gizmo.cpp`, editor tests):
+
+- Every handle of every kind; the opposite side stays, also when turned,
+  mirrored and scaled; Alt; snapping; adding and removing points, never below
+  the kind's minimum; top, side and isometric views; vertical scenes.
+- One undo step per drag; cancel; a component of a test extension gets the
+  gizmo by registration alone.
+- Choosing the active shape by outline and by Inspector; hidden categories;
+  the move gizmo's priority.
+- Each kind conversion and its undo; paste onto a component without that kind.
+- Look at screenshots of each kind in top, side and isometric views.
+
+**Status: planned.**
+
+## Step 4: triggers
+
+**Goal:** a trigger can have any area.
+
+**Deliverables:** `Polygon` and `Spline`; several Box2D shapes per trigger
+body; counting per pair; rebuild on a changed revision or scale.
+
+**Tests** (`src/physics/tests/test_physics_manager.cpp`): enter and exit of a
+concave polygon and a smooth one; no events between pieces; a body inside when
+the shape grows over it or shrinks away; resizing a box during play; levels;
+vertical scene; a crossing polygon gives no events and one warning.
+
+**Status: planned.**
+
+## Step 5: navigation
+
+**Goal:** cost and blocking zones can have any area.
+
+**Deliverables:** `Polygon` and `Spline` on both; a blocking zone applied again
+when its shape changes.
+
+**Tests** (`src/navigation/tests/test_nav_manager.cpp`): the cells of a concave
+polygon; a path around it and through a costly one; changing a blocking shape
+during play; vertical scene.
+
+**Status: planned.**
+
+## Step 6: paths
+
+**Goal:** objects move along shapes without a script (section 3.4).
+
+**Deliverables:** `path_follower_component`; `path_mover`, held by
+`genie::context` with the game time and clock reset of its siblings;
+`on_path_end`; the "Patrol" template; the gizmo's fixed first point, and the
+path drawn from the anchor during play.
+
+**Tests** (`src/scene/tests/test_path_mover.cpp`, explicit time steps):
+
+- Each mode on open and closed shapes, both directions, several ends in one
+  step, waits, `Face` and `Rotate`, time scale 0.
+- The anchor: turned and scaled objects, a moving parent, `restart()`, a clone
+  made during play, a save in the middle of a `PingPong`, Stop.
+- Height kept in floor scenes, depth row in vertical ones.
+- A body standing on a kinematic platform is carried; a dynamic body is left.
+
+**Status: planned.**
+
+## Step 7: demo and documents
+
+**Goal:** confirmed on real output and documented.
+
+**Deliverables:** a demo scene "Shapes": a concave trigger, a mud polygon, a
+patrol, a moving platform, something running along a spline. The platformer's
+`Saw` uses a follower instead of its own motion. `docs/shapes.md` with a row
+in `README.md`; `docs/scripting.md` (methods, alias, `on_path_end`);
+`docs/extensions.md`; `docs/demo_content.md`. The designs of spec 09, 11 and
+17, this one, and `spec/INDEX.md`.
+
+**Tests:** a screenshot test of the demo scene on both backends. Look at the
+PNGs, not only at the assertions.
+
+**Status: planned.**
+
+## Completion Criteria
+
+- "Inside a box or circle" in the scene plane is written once.
+- A concave trigger, a mud zone and a patrol are made by selecting an object
+  and dragging, with no extra objects, typed numbers or scripts.
+- A new component gets a shape, its gizmo and script methods with one call.
+- Scenes saved before this project load, behave and perform as before.
+- Linux tests pass. Record any of the `wasm`, MSYS2 and MSVC builds that were
+  not verified.
