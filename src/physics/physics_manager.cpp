@@ -67,7 +67,8 @@ constexpr int32_t kMaxStepRate = 7680;
 constexpr int kSubStepCount = 4;
 // Caps how much time one tick() call may simulate, so a long stall (a
 // debugger pause, a slow frame) doesn't force a burst of catch-up steps
-// that itself takes even longer -- the classic "spiral of death."
+// that itself takes even longer -- the classic "spiral of death." What a
+// stall needs beyond it is dropped: the game runs slower for a moment.
 constexpr float kMaxSecondsPerTick = 5.0f / 60.0f;
 
 // genie's world is Y-down, matching screen space (see
@@ -2305,6 +2306,9 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
     state.accumulator -= time_step;
     ++steps;
   }
+  // Steps over the limit are dropped: kept, they would go on while the game is paused.
+  if (state.accumulator >= time_step)
+    state.accumulator = std::fmod(state.accumulator, time_step);
   state.last_steps = steps;
 }
 

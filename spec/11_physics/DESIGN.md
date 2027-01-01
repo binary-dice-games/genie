@@ -127,6 +127,11 @@ float dt_seconds)` is a test-only entry point that steps once, immediately,
 by an exact `dt_seconds`, bypassing the accumulator entirely — every
 behavioral test in `genie_physics_tests` uses this instead of real sleeping.
 
+**Slow frames.** One `tick()` simulates at most 5/60 s. What a longer frame needs
+beyond that is dropped, so the game runs slower for a moment: kept in the
+accumulator, it would pile up below 12 frames a second and go on moving bodies
+after the game was paused.
+
 **Step rate.** `"physics.step_rate"` (config, so a project's settings) or
 `set_step_rate()` sets the steps a second. It exists for small, fast bodies.
 Box2D finds contacts once a step, so the error in the direction of a hit grows

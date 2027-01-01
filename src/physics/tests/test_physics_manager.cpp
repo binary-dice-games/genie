@@ -1972,6 +1972,22 @@ TEST_F(PhysicsManagerTest, MultiStepTickMatchesSingleSteps) {
   EXPECT_GT(position_y(*box_tick), -4.0f);
 }
 
+TEST_F(PhysicsManagerTest, StepsALongFrameDroppedDoNotRunWhilePaused) {
+  auto [sc, lyr] = make_scene();
+  auto box = add_box_on_ground(*lyr, -4.0f);
+  auto time = std::make_shared<genie::game_time>();
+  physics->set_game_time(time);
+  physics->reset_clock(1.0f); // a long frame, of which tick() simulates 5 steps
+  physics->tick(*sc);
+  ASSERT_EQ(physics->last_step_count(*sc), 5);
+  const float y = position_y(*box);
+
+  time->set_scale(0.0f);
+  physics->tick(*sc);
+  EXPECT_EQ(physics->last_step_count(*sc), 0);
+  EXPECT_FLOAT_EQ(position_y(*box), y);
+}
+
 TEST_F(PhysicsManagerTest, TriggerCallbackRemovingAnObjectMidTickIsSafe) {
   auto [sc, lyr] = make_scene();
   auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
