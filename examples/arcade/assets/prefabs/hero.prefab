@@ -18,12 +18,12 @@
             "fields": {
               "cast_shadows": true,
               "color": [1.0, 0.82, 0.55],
-              "floor_pivot": [0.0, 24.0],
-              "inner_range": 36.0,
-              "intensity": 2.2,
+              "floor_pivot": [0.0, 48.0],
+              "inner_range": 64.0,
+              "intensity": 0.9,
               "occlusion": true,
               "occlusion_softness": 3.0,
-              "range": 140.0,
+              "range": 144.0,
               "shadow_max_length": 48.0,
               "shadow_softness": 1.0
             }
@@ -31,7 +31,7 @@
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [0.0, -22.0, 0.0]
+              "position": [0.0, -46.0, 0.0]
             }
           }
         ],

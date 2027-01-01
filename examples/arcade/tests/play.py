@@ -7,7 +7,7 @@ join    lets four devices join and walk;
 dark    looks at a room before, while and after a hero is in it, lights a cold torch, climbs the platform, drops off;
 stairs  walks down the stairs;
 fight   throws in eight directions, destroys a hut and its goblins;
-hunt    hides behind a wall, is found, and falls.
+hunt    hides on a platform behind a wall, is found, and falls.
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this computer cannot open the
 renderer. ctest runs them (tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
@@ -270,7 +270,7 @@ def dark(game):
     check(bright > 3 and colorful < 4, 'left again, it stays as a gray memory (%.1f, %.1f)' % (bright, colorful))
 
     game.walk(1, (24, 7), (30, 7), (30, 12.5), (33.9, 12.5), (33.9, 15.6), (30.5, 15.6))
-    check(game.glow(cold[0]) > 1, 'it burns once a hero comes')
+    check(game.glow(cold[0]) > 0.5, 'it burns once a hero comes')
     check(game.field('Camera', 'PoseComponent', 'position')[0] > camera + 32, 'the camera followed')
 
     game.walk(1, (33.9, 15.6), (33.9, 12.5), (30, 12.5), (30, 7), (5, 7), (5, 15), (10, 17), (18, 17))
@@ -357,18 +357,19 @@ def hunt(game):
         game.send(pad(1, 'button_south'))
         return game.find('Hero1')
     game.until(joined, 'the hero')
-    game.walk(1, (14.5, 8), (18, 12.5))         # out of sight of both huts
+    game.walk(1, (14.5, 8), (17, 11), (24, 11))  # out of sight of both huts
+    check(game.field('Hero1', 'PoseComponent', 'position')[2] == 16, 'he is up on the platform')
     health, most = game.health(1), 0
     end = time.time() + 60
     while game.health(1) > 0 and time.time() < end:
         most = max(most, len(game.living('goblin')))
         if game.health(1) < health:
             health = -1                         # said once
-            check(True, 'goblins find him behind the wall')
-            game.look('hunt_1_found', 16, 10, 20, 14)
+            check(True, 'goblins find him, around the wall and up the ramp')
+            game.look('hunt_1_found', 22, 9, 26, 13)
     check(game.health(1) == 0, 'who does not fight back falls')
     check(most == 8, 'two huts have four goblins each at most (%d)' % most)
-    game.look('hunt_2_fallen', 16, 10, 20, 14)
+    game.look('hunt_2_fallen', 22, 9, 26, 13)
 
 
 SCENES = {'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}

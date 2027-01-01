@@ -7,8 +7,8 @@ from genie import Behaviour, Param
 
 class Torch(Behaviour):
     lit: bool = Param(True, hint='Off: cold until a hero comes close')
-    brightness: float = Param(2.0, hint='Intensity of its light')
-    flicker: float = Param(0.08, hint='How much the brightness varies; the reach never does')
+    brightness: float = Param(1.0, hint='Intensity of its light at its brightest')
+    flicker: float = Param(0.08, hint='How far it dims now and then; the reach never does')
 
     def on_start(self):
         self.moment = random.random() * 10      # no two flicker together
@@ -28,4 +28,4 @@ class Torch(Behaviour):
         if self.lit:
             t = genie.time.time + self.moment
             wave = (math.sin(t * 11) + math.sin(t * 17.3) + math.sin(t * 5.1)) / 3
-            self.glow.intensity = self.brightness * (1 + self.flicker * wave)
+            self.glow.intensity = self.brightness * (1 - self.flicker * (1 - wave))

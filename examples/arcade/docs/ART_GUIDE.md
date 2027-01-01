@@ -46,14 +46,16 @@ The 32 colors of the kit's `Palette.png`. Most used:
 
 **Light:**
 
-| Light | Color | Reach, in cells |
-|---|---|---|
-| Ambient | `#8c99e6`, very weak | everywhere |
-| Hero | warm white `#ffd18c` | 8 to 9, with a lantern 12 |
-| Torch, levels 1 to 6 | `#ff8c40`, flickers | 5.5 |
-| Torch, levels 7 to 9 | `#40b0ff` | 5.5 |
-| Fireball, shrine, fire strain | `#ff6a20` | 3 to 4 |
-| Stairs down | `#c0e0ff` | 4 |
+| Light | Color | Fully bright, in cells | Reach, in cells |
+|---|---|---|---|
+| Ambient | `#8c99e6`, very weak | | everywhere |
+| Hero | warm white `#ffd18c` | 4 | 9, with a lantern 12 |
+| Torch, levels 1 to 6 | `#ff8c40`, flickers | 2.5 | 7 |
+| Torch, levels 7 to 9 | `#40b0ff` | 2.5 | 7 |
+| Fireball, shrine, fire strain | `#ff6a20` | 1 | 4 |
+| Stairs down | `#c0e0ff` | 1.5 | 4 |
+
+No light has an intensity above 1, or what it shines on loses its color. A light that should show more gets a wider bright part.
 
 **Players:** 1 red `#e43b44`, 2 blue `#0099db`, 3 yellow `#fee761`, 4 green `#63c74d`. Used for the ring under the
 hero, the HUD panel and the name in all lists, and with the number beside it, never by color alone.
@@ -129,7 +131,7 @@ The hue comes from our shader `shaders/strain.shader`; its *Flash* makes a monst
 | Dust, stones, sparks, sparkle | particles of 1 to 2 pixels, 0.3 to 0.6 s |
 
 - Hit: white for 0.08 s, then the two *hurt* frames. Camera shake at most 2 pixels, and only for buildings, giants and bombs.
-- Torches flicker by 8 % in brightness, never in reach: the edge of what is seen must not tremble.
+- Torches flicker by up to 16 % below full brightness, never in reach: the edge of what is seen must not tremble.
 
 ## 7. UI and fonts
 

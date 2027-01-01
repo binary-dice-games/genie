@@ -12,6 +12,7 @@ class Hero(Behaviour):
     player: int = Param(1, hint='The local player who moves it')
     kind: str = Param('knight', hint='One of data.HEROES')
     pause: float = Param(0.25, 'Time Between Throws', hint='Seconds')
+    brightness: float = Param(0.9, hint='Intensity of its lamp; heroes close together share it')
     safe_time: float = Param(0.5, hint='Seconds nobody can hurt it after a hit')
 
     def on_create(self):
@@ -23,6 +24,7 @@ class Hero(Behaviour):
         self.armed = False          # the press that joined the game does not throw
 
     def on_start(self):
+        self.lamp = self.object.find_child('Lamp').light
         self.become(self.player, self.kind)
 
     def become(self, player, kind):
@@ -52,6 +54,7 @@ class Hero(Behaviour):
             self.safe -= dt
             self.object.get_component('SpriteComponent').shader_params.flash = [1.0 if self.safe % 0.2 > 0.1 else 0.0]
 
+        self.shine()
         move = genie.input.action_value2d('Move', self.player)
         x, y = move.x, move.y
         length = math.sqrt(x * x + y * y)
@@ -70,6 +73,14 @@ class Hero(Behaviour):
             self.throw()
         if self.wait <= 0:
             self.show('walk' if length > 0 else 'idle')
+
+    def shine(self):
+        here, lamps = self.object.pose.position, 0.0
+        for hero in genie.scene.find_by_tag('hero'):        # itself too
+            there = hero.pose.position
+            away = math.sqrt((there.x - here.x) ** 2 + (there.y - here.y) ** 2)
+            lamps += max(0.0, 1 - away / self.lamp.range)
+        self.lamp.intensity = self.brightness / max(1.0, lamps)
 
     def throw(self):
         self.flying = [shot for shot in self.flying if shot]
@@ -105,7 +116,7 @@ class Hero(Behaviour):
         self.object.rigidbody.set_linear_velocity(0, 0)
         self.object.rigidbody.collides_with = 'Default'
         self.object.get_component('VisionComponent').enabled = False
-        self.object.find_child('Lamp').light.intensity = 0.0
+        self.lamp.intensity = 0.0
         self.object.get_component('SpriteComponent').shader_params.flash = [0.0]
         self.show('death', loop=False)
         genie.publish('hero_down', player=self.player)

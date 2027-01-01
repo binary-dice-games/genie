@@ -74,18 +74,17 @@
             "class": "LightComponent",
             "fields": {
               "color": [1.0, 0.55, 0.25],
-              "floor_pivot": [0.0, 24.0],
-              "inner_range": 14.0,
-              "intensity": 2.0,
+              "floor_pivot": [0.0, 36.0],
+              "inner_range": 40.0,
               "occlusion": true,
               "occlusion_softness": 3.0,
-              "range": 100.0
+              "range": 110.0
             }
           },
           {
             "class": "PoseComponent",
             "fields": {
-              "position": [0.0, -20.0, 0.0]
+              "position": [0.0, -32.0, 0.0]
             }
           }
         ],

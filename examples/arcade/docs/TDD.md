@@ -31,8 +31,9 @@ What is called *measured* was tried in the engine first ([NOTES](NOTES.md)). The
 | Light, sight and fog | Setting |
 |---|---|
 | Ambient | intensity 0.06, blue |
-| Hero's light | A child 22 above the feet: `Point`, range 140, inner 36, *Floor Pivot* 24 down, *Occlusion*, *Cast Shadows* |
-| Torch | A child 20 above its foot: `Point`, range 100, *Floor Pivot* 24 down, *Occlusion*, no cast shadows; the flame's sprite *Emissive* |
+| Hero's light | A child 46 above the feet: `Point`, intensity 0.9, range 144, inner 64, *Floor Pivot* 48 down, *Occlusion*, *Cast Shadows*. Heroes close together share it: `hero.py` divides it by the lamps that overlap |
+| Torch | A child 32 above its foot: `Point`, intensity 1, range 110, inner 40, *Floor Pivot* 36 down, *Occlusion*, no cast shadows; the flame's sprite *Emissive* |
+| Every light | **Intensity at most 1.** *Inner Radius* says how far it is fully bright, *Outer Radius* where it ends |
 | Walls, columns, platforms | Their side tiles have the property `occluder` `Full`: blocks with color 0 stop light and sight only with it |
 | Hero's viewer | range 260, softness 3, **Requires Light**: what is dark is not seen |
 | Map | Vision Map on the tilemap |
@@ -154,6 +155,9 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 13 | Text that starts at its object, for the HUD | *Pivot* of a Text was stored, but the text was always drawn centered | The pivot is where the text is drawn |
 | 14 | A figure with its back to a torch that can still be told | A light behind a standing sprite gave it nothing: a black shape | It gives 15 %: one sees the unlit side, dimly (`render.backlight_strength`, [shadows](../../../docs/shadows.md#lights-behind-a-sprite)). Walls still get nothing from behind |
 | 15 | Soft shadows at the foot of round columns | *Ambient Occlusion* took every painted block for a full cube: a dark square around a column, and bright floor right at its foot | It follows the outline of every [block shape](../../../docs/tilemaps.md#ambient-occlusion) |
+| 17 | Monsters that follow up a gentle ramp | A path counted a block as a ramp only if it rose a whole level in one cell. Our two half wedges, which bodies walk, were a wall | Paths climb [ramps of several blocks](../../../docs/tilemaps.md) |
+| 18 | The same with a body's width from walls | *Nav Agent Radius* also closed the ramp cells beside the wall they lead onto | The wall at the top of a ramp no longer closes it |
+| 19 | Paths prepared at the start of a level | The part of `bake_async` that reads the map counted against the 20 ms of a script call | The time a bake takes [does not count](../../../docs/scripting.md) |
 
 **Open, for later**
 
@@ -166,9 +170,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
-| 17 | Monsters that follow up a gentle ramp | A path counts a block as a ramp only if it rises a whole level in one cell. Our two half wedges, which bodies walk, are a wall | Read the height at both edges of a block, as the ramps painted with tiles already do | monsters wait below platforms |
-| 18 | The same with a body's width from walls | *Nav Agent Radius* also closes the ramp cells beside the wall they lead onto | Do not grow a wall over the ramp that leads onto it | as 17 |
-| 19 | Paths prepared at the start of a level | The part of `bake_async` that reads the map counts against the 20 ms of a script call; 11 to 13 ms measured for a small level | Do not count the engine's own time, as for opening a network session | on a slow machine a level without moving monsters |
+| 20 | Paths prepared at the start of a level, every time | A bake while the tileset is still loading sees no tiles. It installs an empty grid, without a warning, and nobody bakes again: in half of the starts or more no monster finds a way, and the test `hunt` fails | Let `bake` and `bake_async` wait for the tilesets of the scene, or bake again once they are loaded | in some starts monsters only come when they see a hero |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -197,8 +199,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
 1. ~~**Project and input:** settings, layers, input map, four heroes that four devices move.~~ Done.
 2. ~~**Art:** imports of the kit, our sheets, a page with everything beside each other.~~ Done: the scene `art`. *You look at it.*
 3. ~~**The dark room:** light, sight, memory, torches, a platform.~~ Done: the scene `dark_room`. *You try it on your machine.*
-4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`. Open: monsters
-   follow up a ramp (gaps 17, 18). *You judge how it feels.*
+4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`. Open: in some
+   starts the level has no paths (gap 20). *You judge how it feels.*
 5. **The party:** camera, joining, keys, doors, taking the stairs (they are built), gravestones and
    coming back.
 6. **All monsters, strains, buildings;** 80 at once, measured.

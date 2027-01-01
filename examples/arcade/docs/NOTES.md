@@ -144,7 +144,14 @@ tiles; pictures are from `sdl3_gl` with software rendering.
     black.
   - **A light belongs where it glows, not at the feet.** *Floor Pivot* points from there *down* to the floor. Our first light sat at the
     feet with 24 below: the hero was lit from one and a half cells before him, and torches on the wall shone from inside the platform. Now it is a
-    child, 22 above the feet.
+    child above the feet.
+  - **No light is brighter than 1.** The hero's had *Intensity* 2.2 and *Inner Radius* 36, and you saw that heroes are almost white:
+    what is close to the lamp gets more than its own color. Now *Intensity* 0.9, and a larger *Inner Radius* (64) keeps the room as
+    readable. To do it by hand: open the prefab `hero`, select `Lamp`, *Inner Radius* 64, *Outer Radius* 144, *Intensity* 0.9.
+  - **A low lamp makes a bright spot.** It is much closer to the floor below it than to the rest. At 46 above the feet the light is
+    even: *Position* y -46 and *Floor Pivot* y 48, so that its floor point stays at the feet. Torches: 32 above, pivot 36.
+  - **Lights add up.** Four lamps of 1 in one place are a light of 4. Heroes who stand together share one: `shine()` in `hero.py`
+    divides *Intensity* by the lamps that overlap. Alone again, each has the whole light.
   - Monsters below a hero see his light from behind and show their dark side. *Receive Shadows* stays on; the engine lights them
     dimly (gap 14).
   - Scenes painted from a plan are quick to change, but painting again replaces what was done by hand.
@@ -205,9 +212,10 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 14 | A figure with a torch behind it that can still be told | A light behind a standing sprite gave it nothing | The archer in `images/04_art_in_the_dark.png` was black. We first blamed the platform; you saw that we look at his unlit side | closed in the engine: dimly lit, 15 % |
 | 15 | Soft shadows around round columns | *Ambient Occlusion* drew a square one, and none where the column stands | Seen by the user in `images/03_art.png`; then a map with one of every shape | closed in the engine |
 | 16 | Light from inside a large block | The docs say that a light inside an occluder ignores it. On a tilemap it stops at the next multiple of 16 cells: outlines are made in pieces of 16 x 16 | A torch that by mistake stood inside the platform: straight edges at row 16 and column 16; then read in `src/scene/tilemap_occluder.cpp` | open; the game does not need it |
-| 17 | Monsters follow up a gentle ramp | The docs say navigation walks wedges between levels. A ramp of two half wedges (*Wedge low*, *Wedge high*), which bodies walk, is a wall to a path: only a block that rises a whole level in one cell counts | Goblins stayed below a hero on the platform; `find_path` up the ramp finds nothing at any cell size; then read `block_rise()` in `src/navigation/nav_manager.cpp` | open |
-| 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | open |
-| 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | open |
+| 17 | Monsters follow up a gentle ramp | The docs say navigation walks wedges between levels. A ramp of two half wedges (*Wedge low*, *Wedge high*), which bodies walk, is a wall to a path: only a block that rises a whole level in one cell counts | Goblins stayed below a hero on the platform; `find_path` up the ramp finds nothing at any cell size; then read `block_rise()` in `src/navigation/nav_manager.cpp` | closed in the engine |
+| 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | closed in the engine |
+| 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | closed in the engine |
+| 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial
