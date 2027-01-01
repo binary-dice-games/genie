@@ -42,6 +42,24 @@ Language selector switches it).
 Text is a `TextComponent`; images and nine-sliced frames are a
 `SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
 
+### Pictures from one sheet
+
+Asset packs often put frames, bars and icons of many sizes on one image. Keep it whole
+and name the rectangles to cut out in the `.meta` of the atlas:
+
+```json
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "ui"}],
+ "output_name": "ui", "filter": "nearest", "padding": 2,
+ "slices": [{"image": "sheet", "pieces": [
+   {"name": "window", "rect": [16, 16, 48, 48]}, {"name": "bar", "rect": [16, 80, 48, 16]}]}],
+ "borders": [{"image": "window", "border": [8, 16, 8, 8]}]}
+```
+
+`rect` is `[x, y, width, height]` in pixels from the top left. Each piece is then an image like
+any other (`textures/ui.atlas#window`): `borders` makes it a nine-slice, `pivots` moves its
+pivot. Names cannot contain `_`. A sheet of equal cells needs no names:
+`"tile_size"`, with `"offset"` and `"spacing"`, cuts them all ([tilemaps.md](tilemaps.md#making-a-tileset)).
+
 Use `sort_mode` `Index` on screen-space UI layers so elements draw in
 hierarchy order.
 

@@ -1373,3 +1373,129 @@ TEST_F(TextureAtlasToolchainTest, ReservedCharacterInSourceNameFails) {
   EXPECT_FALSE(toolchain.process(make_input(), outputs, error));
   EXPECT_NE(error.find("reserved"), std::string::npos) << error;
 }
+
+// ── Slices with offset and spacing, and named pieces ───────────────────────
+
+namespace {
+
+/// @brief The red and green of the top-left pixel of baked image @p name: its
+///        place in a `write_coord_png()` source.
+std::pair<int, int> source_corner(const std::filesystem::path& output_dir, const std::string& name) {
+  const auto entry = manifest_entry(output_dir, name);
+  if (!entry)
+    return {-1, -1};
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  if (!page)
+    return {-2, -2};
+  const unsigned char* p =
+      page + (entry->get_as<int32_t>("y"_key, 0) * pw + entry->get_as<int32_t>("x"_key, 0)) * 4;
+  const std::pair<int, int> corner{p[0], p[1]};
+  stbi_image_free(page);
+  return corner;
+}
+
+const std::string kUiPieces =
+    ", \"filter\": \"nearest\", \"slices\": [{\"image\": \"ui\", \"pieces\": ["
+    "{\"name\": \"window\", \"rect\": [16, 8, 48, 24]}, {\"name\": \"bar\", \"rect\": [0, 40, 20, 5]}]}]";
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, SliceOffsetAndSpacingSkipPixels) {
+  write_coord_png(images_dir / "ui_color.png", 50, 40);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512,
+                                    ", \"filter\": \"nearest\", \"slices\": [{\"image\": \"ui\", \"tile_size\": [16, 16],"
+                                    " \"offset\": [3, 4], \"spacing\": [5, 2]}]"),
+      outputs, error))
+      << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 4u); // 3..19, 24..40; 4..20, 22..38
+  EXPECT_EQ(source_corner(output_dir, "ui@0,0"), (std::pair{3, 4}));
+  EXPECT_EQ(source_corner(output_dir, "ui@1,1"), (std::pair{24, 22}));
+}
+
+TEST_F(TextureAtlasToolchainTest, SliceOffsetThatLeavesNoPieceFails) {
+  write_coord_png(images_dir / "house_color.png", 32, 32);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(512, ", \"slices\": [{\"image\": \"house\", \"tile_size\": [16, 16], \"offset\": [20, 0]}]"), outputs,
+      error));
+  EXPECT_NE(error.find("no piece fits"), std::string::npos) << error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(512, ", \"slices\": [{\"image\": \"house\", \"tile_size\": [16, 16], \"offset\": [-1, 0]}]"), outputs,
+      error));
+  EXPECT_NE(error.find("non-negative"), std::string::npos) << error;
+}
+
+TEST_F(TextureAtlasToolchainTest, NamedPiecesAreImagesOfTheirOwn) {
+  write_coord_png(images_dir / "ui_color.png", 64, 48);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(512, kUiPieces + ", \"borders\": [{\"image\": \"window\", \"border\": [4, 5, 6, 7]}],"
+                                  " \"pivots\": [{\"image\": \"bar\", \"pivot_px\": [0, 5]}]"),
+      outputs, error))
+      << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 2u); // the sheet itself is not packed
+  EXPECT_EQ(source_corner(output_dir, "window"), (std::pair{16, 8}));
+  EXPECT_EQ(source_corner(output_dir, "bar"), (std::pair{0, 40}));
+  const auto window = baked_image(output_dir, "window");
+  EXPECT_EQ(window.w, 48);
+  EXPECT_EQ(window.h, 24);
+  EXPECT_EQ(window.border, (std::array<int32_t, 4>{4, 5, 6, 7}));
+  EXPECT_FALSE(window.slice);
+  EXPECT_FLOAT_EQ(baked_image(output_dir, "bar").pivot_y, 1.0f);
+}
+
+TEST_F(TextureAtlasToolchainTest, NamedPiecesKeepTheFramesOfAnAnimation) {
+  write_coord_png(images_dir / "ui_color_blink_01.png", 64, 48, 1);
+  write_coord_png(images_dir / "ui_color_blink_02.png", 64, 48, 2);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, kUiPieces), outputs, error)) << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 4u);
+  const auto frame = baked_image(output_dir, "window_blink_02");
+  EXPECT_EQ(frame.anim, "window_blink");
+  EXPECT_EQ(frame.frame, 2);
+}
+
+TEST_F(TextureAtlasToolchainTest, AnEntryMayCutAGridAndNamedPieces) {
+  write_coord_png(images_dir / "ui_color.png", 32, 32);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512,
+                                    ", \"slices\": [{\"image\": \"ui\", \"tile_size\": [16, 16],"
+                                    " \"pieces\": [{\"name\": \"all\", \"rect\": [0, 0, 32, 32]}]}]"),
+      outputs, error))
+      << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 5u);
+  EXPECT_NE(manifest_entry(output_dir, "all"), nullptr);
+  EXPECT_NE(manifest_entry(output_dir, "ui@1,1"), nullptr);
+}
+
+TEST_F(TextureAtlasToolchainTest, MalformedNamedPiecesFail) {
+  write_coord_png(images_dir / "ui_color.png", 32, 32);
+  write_coord_png(images_dir / "taken_color.png", 8, 8);
+  const auto failure = [&](const std::string& image, const std::string& pieces) {
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    EXPECT_FALSE(toolchain.process(
+        make_input(512, ", \"slices\": [{\"image\": \"" + image + "\"" + pieces + "}]"), outputs, error))
+        << pieces;
+    return error;
+  };
+  const auto piece = [](const std::string& name, const std::string& rect) {
+    return ", \"pieces\": [{\"name\": \"" + name + "\", \"rect\": [" + rect + "]}]";
+  };
+  EXPECT_NE(failure("ui", "").find("\"pieces\""), std::string::npos);
+  EXPECT_NE(failure("ui", ", \"pieces\": []").find("array"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("", "0, 0, 8, 8")).find("name"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("a_b", "0, 0, 8, 8")).find("name"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("a", "0, 0, 8")).find("rect"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("a", "0, 0, 0, 8")).find("rect"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("a", "30, 0, 8, 8")).find("outside"), std::string::npos);
+  EXPECT_NE(failure("ui", piece("taken", "0, 0, 8, 8")).find("exists already"), std::string::npos);
+  EXPECT_NE(failure("barn", piece("a", "0, 0, 8, 8")).find("matches no image"), std::string::npos);
+}

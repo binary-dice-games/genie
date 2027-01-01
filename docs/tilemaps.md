@@ -69,6 +69,9 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
     "slices": [{"image": "house", "tile_size": [32, 32]}]}
    ```
 
+   `"offset": [x, y]` skips a margin and `"spacing": [x, y]` the gaps between pieces. For
+   pictures of other sizes on the same sheet, see [game_ui.md](game_ui.md#pictures-from-one-sheet).
+
 2. **Declare the tileset** in, say, `assets/tilesets/terrain.meta`:
 
    ```json

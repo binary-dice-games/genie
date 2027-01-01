@@ -4,6 +4,7 @@
 
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/atlas_naming.hpp"
+#include "src/toolchains/slice_grid.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
@@ -249,22 +250,29 @@ class builder {
     }
   }
 
-  /// @brief The `"slices"` tile size of @p base, or `{0, 0}` when unsliced.
-  std::pair<int, int> slice_size(const std::string& base) const {
-    for (const auto& s : atlas_meta_.value("slices", json::array()))
-      if (s.value("image", std::string{}) == base) {
-        const auto size = s.at("tile_size").get<std::vector<int>>();
-        if (size.size() == 2 && size[0] > 0 && size[1] > 0)
-          return {size[0], size[1]};
+  /// @brief The `"slices"` grid of @p base; its cells are 0 wide when unsliced.
+  slice_grid grid_of(const std::string& base) const {
+    for (const auto& s : atlas_meta_.value("slices", json::array())) {
+      if (s.value("image", std::string{}) != base || !s.contains("tile_size"))
+        continue;
+      const auto pair = [&](const char* key) {
+        const auto v = s.value(key, std::vector<int>{0, 0});
+        if (v.size() != 2 || v[0] < 0 || v[1] < 0)
+          throw std::runtime_error(std::string{"bad slice "} + key + " for \"" + base + "\"");
+        return v;
+      };
+      const auto size = pair("tile_size"), offset = pair("offset"), gap = pair("spacing");
+      if (!size[0] || !size[1])
         throw std::runtime_error("bad slice tile_size for \"" + base + "\"");
-      }
-    return {0, 0};
+      return {size[0], size[1], offset[0], offset[1], gap[0], gap[1]};
+    }
+    return {};
   }
 
-  /// @brief Cuts every frame of @p img into `w x h` pieces.
+  /// @brief Cuts every frame of @p img into the pieces of @p grid.
   /// @return Per piece, row-major, whether any frame shows something there.
-  static std::vector<bool> opaque_pieces(const source_image& img, const std::string& base, int w, int h, int& cols,
-      int& rows) {
+  static std::vector<bool> opaque_pieces(const source_image& img, const std::string& base, const slice_grid& grid,
+      int& cols, int& rows) {
     std::vector<bool> opaque;
     for (const fs::path& file : img.frames) {
       int width = 0, height = 0, comp = 0;
@@ -272,19 +280,23 @@ class builder {
           stbi_load(file.string().c_str(), &width, &height, &comp, 4), stbi_image_free};
       if (!pixels)
         throw std::runtime_error("cannot decode " + file.string());
-      if (width % w || height % h)
+      if (!grid.fits(width, height))
         throw std::runtime_error("\"" + base + "\" is not a multiple of its slice tile_size");
       if (opaque.empty()) {
-        cols = width / w;
-        rows = height / h;
+        cols = grid.cols(width);
+        rows = grid.rows(height);
         opaque.resize(static_cast<size_t>(cols) * static_cast<size_t>(rows));
-      } else if (width != cols * w || height != rows * h) {
+      } else if (grid.cols(width) != cols || grid.rows(height) != rows) {
         throw std::runtime_error("\"" + base + "\": animation frames differ in size");
       }
-      for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-          if (pixels.get()[(static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4 + 3])
-            opaque[static_cast<size_t>(y / h) * static_cast<size_t>(cols) + static_cast<size_t>(x / w)] = true;
+      for (int y = 0; y < rows * grid.h; ++y)
+        for (int x = 0; x < cols * grid.w; ++x) {
+          const int col = x / grid.w, row = y / grid.h;
+          const auto at = static_cast<size_t>(grid.y_of(row) + y % grid.h) * static_cast<size_t>(width) +
+              static_cast<size_t>(grid.x_of(col) + x % grid.w);
+          if (pixels.get()[at * 4 + 3])
+            opaque[static_cast<size_t>(row) * static_cast<size_t>(cols) + static_cast<size_t>(col)] = true;
+        }
     }
     return opaque;
   }
@@ -322,11 +334,11 @@ class builder {
   void add_variant(int id, const std::string& name, const std::string& base, const json& rows_props, int& cols,
       int& rows, json& variants) {
     const source_image& img = image(base);
-    const auto [w, h] = slice_size(base);
+    const slice_grid grid = grid_of(base);
     int c = 1, r = 1;
     std::vector<bool> opaque;
-    if (w)
-      opaque = opaque_pieces(img, base, w, h, c, r);
+    if (grid.w)
+      opaque = opaque_pieces(img, base, grid, c, r);
     if (cols && (c != cols || r != rows))
       throw std::runtime_error("stamp \"" + name + "\": variants differ in size");
     cols = c;
@@ -336,7 +348,7 @@ class builder {
       for (int col = 0; col < c; ++col) {
         std::string piece = img.name;
         std::string animation = img.animation;
-        if (w) {
+        if (grid.w) {
           if (!opaque[static_cast<size_t>(row) * static_cast<size_t>(c) + static_cast<size_t>(col)]) {
             layout.push_back(0);
             continue;
