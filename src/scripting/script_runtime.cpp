@@ -106,6 +106,7 @@ const event_route kRoutes[] = {
     {key_t{"particle_burst_complete"},
      "on_particles_done",
      event_route::args::none},
+    {key_t{"path_end"}, "on_path_end", event_route::args::none},
     {key_t{"pointer_click"}, "on_click", event_route::args::pointer},
     {key_t{"pointer_enter"}, "on_pointer_enter", event_route::args::pointer},
     {key_t{"pointer_exit"}, "on_pointer_exit", event_route::args::pointer},

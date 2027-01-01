@@ -26,6 +26,7 @@
 #include "src/persistence/settings_store.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/render/video_settings.hpp"
+#include "src/scene/path_mover.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
@@ -182,6 +183,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);
   property_animation_manager = std::make_shared<genie::property_animation_manager>(event_manager, asset_manager);
+  path_mover = std::make_shared<genie::path_mover>(event_manager);
 #ifndef GENIE_PLAYER_ONLY
   animation_session = std::make_shared<genie::animation_session>();
 #endif // GENIE_PLAYER_ONLY
@@ -196,6 +198,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   cull_volume_fader->set_game_time(game_time);
   animation_manager->set_game_time(game_time);
   property_animation_manager->set_game_time(game_time);
+  path_mover->set_game_time(game_time);
   particle_manager->set_game_time(game_time);
   coroutine_manager->set_game_time(game_time);
   performance_manager = performance_manager::instantiate(capture);
@@ -209,10 +212,12 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   net.game_time = game_time;
   network_manager = network_manager::instantiate(std::move(net));
   std::weak_ptr<genie::network_manager> weak_net = network_manager;
-  physics_manager->set_remote_query([weak_net](const object& obj) {
+  const auto is_remote = [weak_net](const object& obj) {
     auto nm = weak_net.lock();
     return nm && nm->is_remote(obj);
-  });
+  };
+  physics_manager->set_remote_query(is_remote);
+  path_mover->set_remote_query(is_remote);
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;
@@ -302,9 +307,14 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
         keys.push_back(key_t{static_cast<hash_t>(id)});
       return keys;
     };
-    hooks.before_capture = [weak_scripts](const std::vector<std::uint32_t>& ids) {
+    hooks.before_capture = [this, weak_scripts](const std::vector<std::uint32_t>& ids) {
       if (auto sm = weak_scripts.lock(); sm && sm->runtime())
         sm->runtime()->prepare_save(ids);
+      const scene_ptr active = scene_manager->active_scene(), global = scene_manager->global_scene();
+      path_mover->prepare_save(ids, [&](key_t id) {
+        object* found = active ? active->find_object(id) : nullptr;
+        return found || !global ? found : global->find_object(id);
+      });
     };
     hooks.restored_objects = [weak_scripts](const std::vector<std::uint32_t>& ids) {
       if (auto sm = weak_scripts.lock(); sm && sm->runtime())

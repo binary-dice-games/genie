@@ -220,6 +220,32 @@ TEST_F(PlayModeTest, TimeScaleZeroFreezesTheSimulation) {
   EXPECT_FLOAT_EQ(gs_->game_time->scale(), 1.0f) << "Stop resets the scale";
 }
 
+// -- Paths (spec/74_shapes section 3.4) --------------------------------------
+
+TEST_F(PlayModeTest, AFollowerMovesOnlyInPlayAndStopPutsItBack) {
+  auto& em = *gs_->editor_manager;
+  em.enter_edit_mode(*gs_);
+  auto* box = genie::resolve_object(*gs_, box_);
+  box->remove_component("RigidbodyComponent"_key);
+  auto path = dynamic::create_instance("genie"_key, "PathFollowerComponent"_key);
+  (*path)["points"_key] = std::vector<float>{0, 0, 0, 500};
+  box->set_component("PathFollowerComponent"_key, path);
+  frames(3);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f);
+  for (int round = 0; round < 2; ++round) {
+    em.play(*gs_);
+    frames(5);
+    EXPECT_GT(box_y(), 1.0f);
+    EXPECT_LT(box_y(), 400.0f);
+    em.stop(*gs_);
+    EXPECT_FLOAT_EQ(box_y(), 0.0f);
+    frames(2);
+    EXPECT_FLOAT_EQ(box_y(), 0.0f);
+    const auto* stopped = genie::resolve_object(*gs_, box_)->find_component("PathFollowerComponent"_key);
+    EXPECT_FLOAT_EQ(stopped->get_as<float>("distance"_key, -1.0f), 0.0f);
+  }
+}
+
 // -- Particles (spec/73_particle_shapes sections 5 and 6) --------------------
 
 TEST_F(PlayModeTest, ASelectedEffectRunsInEditModeAndChangesNothing) {

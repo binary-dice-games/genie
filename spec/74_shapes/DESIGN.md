@@ -198,7 +198,7 @@ rails. Script alias `path`.
   can patrol on a moving platform. `restart()` takes a new anchor.
 - The anchor and the state of waiting and turning round are runtime state:
   written to save games, never to scenes, and not copied by a clone, which
-  anchors where it is spawned.
+  anchors where it is spawned and has the `"distance"` its original began with.
 - The first point of a `Line` or open `Spline` is the object itself and has no
   handle: moving the object moves the path. Other shapes start at the outline
   point given by `"distance"`.
@@ -207,7 +207,10 @@ rails. Script alias `path`.
 - `path_mover` advances all followers after scripts and before animation and
   physics, on the scaled game clock. An object with a `Kinematic` body is moved
   by velocity, so that what stands on a platform is carried along. `Dynamic`
-  bodies are not moved and log one warning: physics owns them.
+  bodies are not moved and log one warning: physics owns them. A body keeps
+  its rotation, so `Rotate` does nothing for a `Kinematic` one. The speed is
+  that in the scene, also on a scaled object. Objects another machine owns are
+  left alone.
 - At an end, `on_path_end()` is called on the object's scripts.
 - Walkers that obey gravity leave `"playing"` off and steer themselves by
   `shape_closest()` and `shape_direction()`, which use the same anchor.

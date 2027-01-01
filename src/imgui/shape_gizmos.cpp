@@ -152,7 +152,7 @@ void draw_outline(ImDrawList* dl, const shown_shape& s, bool active) {
   const size_t sides = shape.closed() ? outline.size() : outline.size() - 1;
   for (size_t i = 0; i < sides; ++i)
     dl->AddLine(to_im(outline[i]), to_im(outline[(i + 1) % outline.size()]), color, active ? 2.0f : 1.5f);
-  if (shape.has_area() && !s.comp->shape_starts_at_object())
+  if (shape.has_area() && !s.comp->shape_has_direction())
     return;
   // Which way a path goes.
   float since = kArrowSpacing * 0.5f;

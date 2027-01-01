@@ -40,6 +40,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
+#include "src/scene/path_mover.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/shown_image.hpp"
 #include "src/scene/video_component.hpp"
@@ -303,6 +304,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.animation_manager->reset_clock(seconds);
     if (gs.property_animation_manager)
       gs.property_animation_manager->reset_clock(seconds);
+    if (gs.path_mover)
+      gs.path_mover->reset_clock(seconds);
     if (gs.particle_manager)
       gs.particle_manager->reset_clock(seconds);
     if (gs.coroutine_manager)
@@ -464,6 +467,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // decoupling simulation from rendering.
   if (active) {
     scene& sc = *active;
+    // Path followers (spec/74_shapes section 3.4): after scripts, before what
+    // shows or collides with them.
+    if (gs.path_mover) {
+      GENIE_PERF_SCOPE(property_animation);
+      gs.path_mover->tick(sc);
+    }
+
     // Property animation (spec/37_animation_system section 6): after scripts
     // and coroutines so a play() this frame shows this frame, before the
     // sprite animation (which it may switch), particles and physics.

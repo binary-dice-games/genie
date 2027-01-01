@@ -100,6 +100,9 @@ class shaped_component : public component {
   /// @brief Whether the shape is a way the object moves along: its open
   ///        outline starts at the object, where the gizmo has no handle.
   virtual bool shape_starts_at_object() const { return false; }
+  /// @brief Whether the direction of a closed outline means something, and is
+  ///        drawn; that of an open one always is.
+  virtual bool shape_has_direction() const { return false; }
   /// @brief Whether the shape stands upright: `plane_upright()`, unless the
   ///        component lies on the ground by itself.
   virtual bool shape_upright() const;

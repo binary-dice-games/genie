@@ -754,6 +754,10 @@ add_library(genie_core STATIC
   scene/rigidbody_component.cpp
   scene/shape_fields.hpp
   scene/shape_fields.cpp
+  scene/path_follower_component.hpp
+  scene/path_follower_component.cpp
+  scene/path_mover.hpp
+  scene/path_mover.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
   scene/floor_agent_component.hpp

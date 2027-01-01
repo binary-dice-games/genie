@@ -51,6 +51,7 @@ class performance_manager;
 class physics_manager;
 class prefab_manager;
 class property_animation_manager;
+class path_mover;
 class save_manager;
 class save_participant;
 class scene;
@@ -237,6 +238,8 @@ class context : public wish::context {
   /// Drives every `animation_component` (spec/37_animation_system section
   /// 6). Render-thread only; holds all playback state.
   property_animation_manager_ptr property_animation_manager;
+  /// Moves the objects with a PathFollowerComponent (spec/74_shapes).
+  std::shared_ptr<genie::path_mover> path_mover;
   /// What the editor is animating (preview and record mode, spec/37).
   std::shared_ptr<class animation_session> animation_session;
 

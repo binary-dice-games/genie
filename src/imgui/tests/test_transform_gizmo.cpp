@@ -32,6 +32,7 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/path_follower_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/vision_component.hpp"
@@ -1799,6 +1800,32 @@ TEST_F(ShapeGizmoViewTest, PointsAreAddedAndRemoved) {
   genie::write_shape(trigger, {.kind = genie::shape_kind::polygon,
                                   .points = {{-60.0f, -40.0f}, {60.0f, 40.0f}, {60.0f, -40.0f}, {-60.0f, 40.0f}}});
   EXPECT_TRUE(drawn(IM_COL32(255, 60, 60, 255)));
+}
+
+TEST_F(ShapeGizmoViewTest, APathStartsAtItsObjectAndStaysWhereItIsAnchored) {
+  constexpr ImU32 kPath = IM_COL32(0xFF, 0x78, 0xB4, 255);
+  auto path = dynamic::instantiate<genie::path_follower_component>("genie"_key, "PathFollowerComponent"_key);
+  object_a().set_component("PathFollowerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(path)});
+  genie::write_shape(*path, {.kind = genie::shape_kind::line, .points = {{0.0f, 0.0f}, {60.0f, 0.0f}}});
+  ctx_->editor_manager->enter_edit_mode(*ctx_);
+  show(kTop, genie::transform_tool::none);
+  drag(160.0f, 100.0f, 170.0f, 130.0f);
+  ASSERT_EQ(shape_of(*path).points.size(), 2u);
+  EXPECT_NEAR(shape_of(*path).points[1].x, 70.0f, 0.05f);
+  EXPECT_NEAR(shape_of(*path).points[1].y, 30.0f, 0.05f);
+  EXPECT_EQ(shape_of(*path).points[0].x, 0.0f);
+  drag(100.0f, 100.0f, 80.0f, 80.0f); // no handle at the object
+  EXPECT_EQ(shape_of(*path).points[0].x, 0.0f);
+  drag(80.0f, 80.0f, 100.0f, 100.0f); // it panned the view
+
+  // Moved by hand it takes the path along, started it does not.
+  ASSERT_TRUE(drawn(kPath));
+  pose()->set_position(-60.0f, 0.0f);
+  const float before = drawn(kPath)->max.x;
+  EXPECT_NEAR(before, 110.0f, 10.0f);
+  path->ensure_anchor();
+  pose()->set_position(0.0f, 0.0f);
+  EXPECT_NEAR(drawn(kPath)->max.x, before, 0.1f);
 }
 
 TEST_F(ShapeGizmoViewTest, OneOfSeveralShapesHasTheHandles) {

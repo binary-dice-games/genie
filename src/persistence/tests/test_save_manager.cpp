@@ -13,6 +13,8 @@
 #include "src/persistence/save_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/path_follower_component.hpp"
+#include "src/scene/path_mover.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/scripting/script_manager.hpp"
@@ -452,6 +454,21 @@ TEST_F(
   ASSERT_TRUE(ud);
   EXPECT_EQ(ud->parent, restored);
   EXPECT_EQ(ud->owning_layer, layer_);
+}
+
+TEST_F(SaveManagerTest, AFollowerGoesOnWhereItWas) {
+  auto path = dynamic::instantiate<genie::path_follower_component>("genie"_key, "PathFollowerComponent"_key);
+  (*path)["speed"_key] = 10.0f; // 64 units there, then back
+  find(level(), "Chest")
+      ->set_component("PathFollowerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(path)});
+  level()->reindex_objects();
+  ctx_->path_mover->debug_step(*level(), 7.4f);
+  EXPECT_NEAR(x_of(*find(level(), "Chest")), 64.0f, 1e-2f);
+  ASSERT_EQ(save("way", {id_of(group_)}, false).state, genie::save_state::done);
+  ctx_->path_mover->debug_step(*level(), 1.0f);
+  ASSERT_EQ(load("way").state, genie::save_state::done);
+  ctx_->path_mover->debug_step(*level(), 1.0f);
+  EXPECT_NEAR(x_of(*find(level(), "Chest")), 54.0f, 1e-2f); // anchored at 10, on its way back
 }
 
 TEST_F(SaveManagerTest, CaptureHappensAtTheNextFrameBoundary) {

@@ -139,7 +139,14 @@ path drawn from the anchor during play.
 - Height kept in floor scenes, depth row in vertical ones.
 - A body standing on a kinematic platform is carried; a dynamic body is left.
 
-**Status: planned.**
+**Status: done.** The anchor and progress live in the component
+(`clone_ptr()` leaves them out and gives a clone the distance its original
+started with); `path_mover` keeps nothing per object. A save hook copies them
+into two hidden fields, tagged with the object's id, for the time of the
+capture. Found by the tests: an end missed by rounding wrapped round without
+being reported, and the velocity given to a body that did not exist yet was
+lost. Closed ways show arrows too. In the editor the path is drawn while
+paused and stopped; playing, the gizmo is off as for every shape.
 
 ## Step 7: demo and documents
 
