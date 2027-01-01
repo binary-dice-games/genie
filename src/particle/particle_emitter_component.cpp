@@ -166,8 +166,8 @@ void add_motion_fields(dynamic& proto) {
   (void)"Life"_rkey;
   proto.addField("size_curve"_rkey,
       field{std::vector<float>{}, attr<DisplayName>("Size Curve"),
-          attr<Description>("Flat (time, factor) keyframe pairs, linear interpolation, multiplied with the particle's "
-                            "size at its current age. Empty means no change."),
+          attr<Description>("How a particle grows and shrinks as it ages: its size is multiplied by this. Without keys "
+                            "it keeps its size. Stored as (time, factor) keys."),
           attr<Category>("Appearance"), attr<Order>(10),
           attr<ParticleCurve>(curve_interpolation::linear, /*value_components=*/1, /*domain_max=*/5.0f,
               /*value_min=*/0.0f, /*value_max=*/4.0f),
@@ -258,9 +258,8 @@ void register_particle_emitter_component() {
       field{
           std::vector<float>{},
           attr<DisplayName>("Frame Curve"),
-          attr<Description>("Flat (time, frame_index) keyframe pairs, step interpolation, selecting "
-                            "which frame of Sprite Animation shows at a given particle age (see Curve "
-                            "Time). Empty always shows frame 0."),
+          attr<Description>("Which frame of Sprite Animation a particle shows as it ages. Without keys, or "
+                            "without a Sprite Animation, its image does not change. Stored as (time, frame) keys."),
           attr<Category>("Content"), attr<Order>(2),
           attr<ParticleCurve>(curve_interpolation::step, /*value_components=*/1, /*domain_max=*/5.0f,
               /*value_min=*/0.0f, /*value_max=*/16.0f),
@@ -275,9 +274,9 @@ void register_particle_emitter_component() {
       field{
           std::vector<float>{},
           attr<DisplayName>("Tint Curve"),
-          attr<Description>("Flat (time, r, g, b, a) keyframe pairs, linear interpolation, multiplied "
-                            "over the particle's sampled base tint at its current age. Empty means "
-                            "identity (no effect), not black."),
+          attr<Description>("How a particle's colour (red, green, blue) and opacity (alpha) change as it "
+                            "ages: its tint is multiplied by these. The bar below shows the result. "
+                            "Without keys the tint stays. Stored as (time, r, g, b, a) keys."),
           attr<Category>("Appearance"), attr<Order>(9),
           attr<ParticleCurve>(curve_interpolation::linear, /*value_components=*/4, /*domain_max=*/5.0f,
               /*value_min=*/0.0f, /*value_max=*/1.0f),

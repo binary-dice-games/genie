@@ -40,8 +40,13 @@ namespace bdg::genie {
  *    the commit target's structural address. No target object id is
  *    carried -- `render_curve_editor()`'s drag state captures the live
  *    selection at drag-begin instead, mirroring `gizmo_drag_state::target`.
- *  - `"width"`/`"height"` (`float`, default `240`/`120`) -- plot area size.
- *  - `"label"` (`std::string`).
+ *  - `"over_life"` (`bool`) -- the time axis is a particle's life, and is
+ *    labelled birth and death instead of seconds.
+ *  - `"width"`/`"height"` (`float`, default `240`/`120`) -- plot area size;
+ *    a negative width fills the column. The time axis, and for four channels
+ *    the colours they give, are drawn below it.
+ *  - `"label"` (`std::string`) -- the curve's name, for the tooltip: the
+ *    Inspector has it in the row's caption.
  *
  * Must be called after `wish::registry::register_all()`, same requirement
  * as `register_viewport()`. Safe to call more than once (see

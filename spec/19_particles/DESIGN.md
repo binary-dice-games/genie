@@ -313,16 +313,25 @@ entry; on release, exactly one `set_field_command` commits the whole drag
 captured `object_ref` plus the widget's own `"target_component_class"`/
 `"target_field"`.
 
-**v1 scope, deliberately cut (confirmed with the user before implementing):
-only a keyframe's VALUE is drag-editable, its TIME stays fixed as
-authored, and keyframes can't be added or removed through this widget.**
-`"tint_curve"`'s keyframes are flat `(time, r,g,b,a)` tuples — every value
-channel shares one time position, so independently time-dragging one
-channel's node would desync the others; value-only dragging sidesteps this
-cleanly while still delivering real "drag a keyframe, see the scene update,
-undo/redo" functionality. Time-dragging and add/remove-keyframe are
-flagged as future work, not built here — the same kind of accepted v1 cut
-milestone (e) already made for Wrap/Bounce bounds modes.
+A double-click adds a key and Alt+click removes one, each one undo entry. A
+key's time cannot be dragged: the four channels of `"tint_curve"` share one
+time, so dragging one channel's node sideways would move the others too.
+
+**How a curve is shown.** Each curve is a row of the component's property
+table, like any other field: its name on the left with the field's
+description as tooltip, the plot filling the right column
+(`build_particle_curve_row()`, `append_property_row()`). The plot says what it
+plots, because lines alone do not:
+
+- the value range on its left and the time range below it, in seconds or,
+  with *Curve Time* `Life` (`"over_life"`), from birth to death;
+- for the four channels of the tint, the letters R G B A in the colours of
+  their lines and a bar of the colours they give together, over a pattern
+  that shows the opacity;
+- lines held before the first key and after the last, as the game evaluates
+  them;
+- for a curve without keys, that it changes nothing and how to add one;
+- in the tooltip, the name, the time and each channel's value at the mouse.
 
 ## Curve primitives (`src/math/curve.hpp`)
 

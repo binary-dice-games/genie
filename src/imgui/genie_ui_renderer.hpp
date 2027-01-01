@@ -203,9 +203,10 @@ bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::conte
  * `"target_component_class"`/`"target_field"` (the widget's own fields)
  * supply the rest of the commit address.
  *
- * v1 scope: only an existing keyframe's *value* is drag-editable; its time
- * stays fixed as authored, and keyframes can't be added/removed through
- * this widget yet (`spec/19_particles/DESIGN.md` flags both as future work).
+ * A double-click adds a key and Alt+click removes one; a key's time cannot be
+ * dragged. Beside the plot are its value range and its time range, and for
+ * four channels the letters of the lines and the colours they give. The
+ * tooltip has the curve's values at the mouse.
  *
  * Matches `bdg::wish::render_fn`'s uniform signature, passed as an
  * `extra_render_fns` entry (`{"CurveEditor"_key.id, render_curve_editor}`)
