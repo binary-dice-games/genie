@@ -1,0 +1,86 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "LightComponent",
+            "fields": {
+              "color": [0.75, 0.88, 1.0],
+              "floor_pivot": [0.0, 24.0],
+              "inner_range": 24.0,
+              "intensity": 0.8,
+              "occlusion": true,
+              "occlusion_softness": 3.0,
+              "range": 64.0
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -24.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Glow"
+        },
+        "key": "#97fac9f0",
+        "node": "#3b2b35d8"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The way to the next level: put it on the first steps of a shaft built of blocks."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Stairs",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/stairs.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "height": 32.0,
+          "width": 10.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Stairs",
+      "sibling_order": 6
+    },
+    "node": "#219305a8"
+  }
+}

@@ -176,6 +176,7 @@ class Game:
         camera = self.field('Camera', 'PoseComponent', 'position')
         scale = len(rows) / 240                 # pixels for a unit; the perspective moves a cell or so
         left, right = (int((x * 16 - camera[0]) * scale + len(rows[0]) / step / 2) for x in (x0, x1))
+        right = min(right, len(rows[0]) // step)
         top, bottom = (int((y * 16 - camera[1]) * scale + len(rows) / 2) for y in (y0, y1))
         seen = [row[x * step:x * step + 3] for row in rows[max(0, top):bottom] for x in range(max(0, left), right)]
         return sum(sum(p) / 3 for p in seen) / len(seen), sum(max(p) - min(p) for p in seen) / len(seen)
@@ -289,7 +290,7 @@ def stairs(game):
     time.sleep(0.5)
     game.look('stairs_1_before', 37, 17, 42, 21)
     check(game.field('Hero1', 'PoseComponent', 'position')[2] == 0, 'he stands before the stairs')
-    game.walk(1, (38.8, 19))
+    push(game, 1, 1, 0, 400)                    # not to a place: down there is no way back
     check(game.field('Hero1', 'PoseComponent', 'position')[2] < -4, 'and walks down, below the floor')
     game.look('stairs_2_on_them', 37, 17, 42, 21)
 
@@ -370,16 +371,118 @@ def hunt(game):
     check(game.health(1) == 0, 'who does not fight back falls')
     check(most == 8, 'two huts have four goblins each at most (%d)' % most)
     game.look('hunt_2_fallen', 22, 9, 26, 13)
+    check(game.field('Message', 'TextComponent', 'text') == 'GAME OVER', 'he was the last: the game is over')
+    game.until(lambda: game.find('Door') and game.find('Hero1'), 'a new run')
+    check(game.health(1) == 100, 'a new run begins at the first level, with all his health')
 
 
-SCENES = {'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
+def joins(game, number, *press):
+    def press_again():
+        game.send(*press)
+        return game.find('Hero%d' % number)
+    game.until(press_again, 'hero %d' % number)
+    game.send({'type': 'release_all'})
+
+
+def keys(game):
+    return int(game.field('Keys', 'TextComponent', 'text'))
+
+
+def push(game, player, x, y, ms=700):
+    """Walks against something that may not give way."""
+    game.send(pad(player, 'left_stick_x', value=x, hold=True), pad(player, 'left_stick_y', value=y, hold=True),
+              {'type': 'wait', 'ms': ms}, {'type': 'release_all'})
+    return game.place(player)
+
+
+def first_door(game):
+    game.walk(1, (7.5, 10), (7.5, 18.5))
+    game.until(lambda: keys(game) == 1, 'the key')
+    game.walk(1, (7.5, 10), (11.5, 6))
+    check(push(game, 1, 1, 0)[0] > 12.5 and keys(game) == 0, 'with a key a door opens, and uses the key up')
+
+
+def party(game):
+    HALL = 16, 2, 22, 7                         # behind the first door
+    joins(game, 1, pad(1, 'button_south'))
+    game.walk(1, (11.5, 6))
+    check(push(game, 1, 1, 0)[0] < 13, 'without a key the door stays closed')
+    bright, _ = game.look('party_1_closed', *HALL)
+    check(bright < 3, 'and nothing is seen of the hall behind it (%.1f)' % bright)
+    first_door(game)
+    time.sleep(0.7)
+    bright, _ = game.look('party_2_open', *HALL)
+    check(bright > 8, 'the hall is seen at once (%.1f)' % bright)
+
+    joins(game, 2, pad(2, 'button_south'))
+    game.walk(2, (11, 6), (7, 12), (1.6, 12))
+    game.walk(1, (16, 6), (24, 6.5))
+    far = push(game, 1, 1, 0, 1500)[0] - game.place(2)[0]
+    time.sleep(0.5)
+    game.look('party_3_far', *HALL)
+    check(22 < far < 24.5, 'they are never farther apart than the picture is wide (%.1f cells)' % far)
+    game.walk(2, (7, 12), (11, 6), (16, 6))     # now the first can go on
+    check(push(game, 1, 1, 0)[0] > 25, 'the one behind catches up, and the first can go on')
+
+    joins(game, 3, pad(3, 'button_south'))
+    near = min(math.dist(game.place(3), game.place(n)) for n in (1, 2))
+    check(0.5 < near < 2, 'who joins late appears beside another hero (%.1f cells)' % near)
+
+
+def below(game):
+    joins(game, 1, pad(1, 'button_south'))
+    joins(game, 2, pad(2, 'button_south'))
+    game.walk(2, (8, 10))                       # never more than a picture away from the first
+    first_door(game)
+    game.walk(1, (16, 6), (21.5, 6.8))
+    game.until(lambda: keys(game) == 1, 'the second key')
+    game.walk(2, (11.5, 6), (16, 6), (21.5, 6))
+    game.walk(1, (25.4, 8.5))
+    push(game, 1, 1, 0)                         # the door to the hut
+    check(keys(game) == 0, 'the same keys open narrow doors')
+    game.walk(2, (25.2, 7), (25.4, 8.5), (29, 8.5))       # he stays there
+    game.walk(1, (29, 8.5), (37.3, 10.3))
+    game.until(lambda: keys(game) == 1, 'the third key')
+    game.walk(1, (32.5, 11))
+    push(game, 1, 0, 1)
+    game.walk(1, (32.5, 15))
+    game.until(lambda: game.health(2) == 0, 'the goblins to win', 40)
+    time.sleep(1.2)
+    fallen = game.call('get_object', object=game.find('Hero2'))
+    check('gravestone' in fallen['components']['SpriteComponent']['image'], 'who falls leaves a gravestone')
+    game.look('below_1_gravestone', 0, 0, 40, 22)
+    color = game.field('Hero1', 'SpriteComponent', 'shader_params')
+    check(game.health(1) < 100 and color['flash'] == [0], 'who was hit has his colors again')
+    joins(game, 3, pad(3, 'button_south'))      # beside the first
+
+    game.walk(1, (31.5, 18))
+    push(game, 1, 1, 0, 500)
+    health = game.health(1)
+    time.sleep(0.5)
+    first = game.call('get_object', object=game.find('Hero1'))['fields']
+    check(first['tags'] == 'below', 'the first is down the stairs')
+    check(not game.field('Message', 'TextComponent', 'text'), 'and waits there for the other')
+    game.look('below_2_waiting', 0, 0, 40, 22)
+    game.walk(3, (31.5, 18))
+    push(game, 3, 1, 0, 500)
+    check(game.field('Message', 'TextComponent', 'text') == 'LEVEL DONE', 'the last one ends the level')
+    last = game.health(3)
+    game.look('below_3_done', 0, 0, 40, 22)
+    game.until(lambda: not game.find('Door') and game.find('Hero3'), 'the next level')     # it has no doors
+    time.sleep(0.5)
+    game.look('below_4_next', 0, 0, 30, 16)
+    there = [game.health(n) for n in (1, 2, 3)]
+    check(there == [health, 50, last], 'all are there, the fallen one with 50 health %s' % there)
+
+
+SCENES = {'party': 'party', 'below': 'party', 'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
 def main():
     app, project, what = sys.argv[1:4]
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
     try:
-        {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt}[what](game)
+        {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

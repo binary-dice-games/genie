@@ -1,5 +1,9 @@
 """The numbers of the game design document, section 5: one place to change them."""
 
+# The colors of players 1 to 4: the ring under their hero and their line at the top.
+COLORS = {1: [0.894, 0.231, 0.267, 1.0], 2: [0.0, 0.6, 0.859, 1.0], 3: [0.996, 0.906, 0.38, 1.0],
+          4: [0.388, 0.78, 0.302, 1.0]}
+
 # Speeds are cells a second. `air`: how many weapons may fly at once.
 HEROES = {
     'knight':    {'weapon': 'sword',    'speed': 5.0, 'strength': 2, 'armor': 3, 'magic': 1, 'air': 2},

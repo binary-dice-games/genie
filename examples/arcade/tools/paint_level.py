@@ -13,6 +13,10 @@ paint once, then go on in the editor.
     .  floor                    r g k s  rat, goblin, orc, shaman; R G K S the same, but only a hit wakes them
     1 2 3 4  burrow, hut, barracks, shrine: the upper left of its 2 x 2 cells, with its door to the south
     %  the stairs down: 3 x 2 cells, a shaft without a floor; one walks in from the west
+    - =  locked door in a wall from west to east, one cell or two     Y  key
+    | $  locked door in a wall from north to south, one cell or two
+
+NEXT has the scene that the stairs of a level lead to.
 """
 import json
 import os
@@ -24,6 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 URL = 'http://127.0.0.1:%s/mcp' % os.environ.get('GENIE_MCP_PORT', '8765')
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MONSTERS = {'r': 'rat', 'g': 'goblin', 'k': 'orc', 's': 'shaman'}
+DOORS = {'-': 'door', '=': 'door_wide', '|': 'door_side', '$': 'door_wide_side'}
+NEXT = {'party': 'scenes/below.scene'}
 BUILDINGS = {'1': 'burrow', '2': 'hut', '3': 'barracks', '4': 'shrine'}
 
 
@@ -72,7 +78,7 @@ def paint_map(plan, tilemap):
         if cells:
             call('paint_blocks', object=tilemap, shape=shape, color=0, cells=cells, collision='solid', **more)
 
-    floor = plan.cells('.oPTt@<>' + ''.join(MONSTERS).upper() + ''.join(MONSTERS) + ''.join(BUILDINGS))
+    floor = plan.cells('.oPTt@<>Y' + ''.join(DOORS) + ''.join(MONSTERS).upper() + ''.join(MONSTERS) + ''.join(BUILDINGS))
     for tile, cells in (('kit@2,2', floor), ('kit@3,2', some(floor, 7)), ('kit@2,3', some(floor, 11, (5, 3))),
                         ('kit@3,3', some(floor, 23, (3, 7)))):
         call('paint_tiles', object=tilemap, tile=tile, cells=cells)
@@ -156,6 +162,19 @@ def furnish(plan):
             building = place('building', name.capitalize(), (x + 1) * CELL, (y + 1) * CELL)
             adjust(building, 'ScriptComponent', {'slots.0.params.kind': name})
             adjust(building, 'SpriteComponent', {'image': 'textures/buildings.atlas#' + name})
+    for x, y in plan.cells('Y'):
+        place('key', 'Key', (x + 0.5) * CELL, (y + 0.75) * CELL)
+    for kind, prefab in DOORS.items():          # each stands in the middle of its cells
+        cells = plan.cells(kind)
+        for x, y in cells:
+            if [x - 1, y] in cells or [x, y - 1] in cells:
+                continue
+            east, south = (1 + ([x + 1, y] in cells)) / 2, (1 + ([x, y + 1] in cells)) / 2
+            place(prefab, 'Door', (x + east) * CELL, (y + south) * CELL)
+    shaft = plan.cells('%')
+    if shaft:                                   # on the first steps, so that one sees a hero walk down
+        x, y = min(shaft)
+        place('stairs', 'Stairs', (x + 1) * CELL, (y + 1) * CELL)
 
 
 def main():
@@ -189,7 +208,8 @@ def main():
     make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
          info='Nearly nothing: the light comes from torches and heroes.')
     make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')
-    make('Level', *start, script('level.py', 'Level'), info='Prepares the paths of the monsters.')
+    make('Level', *start, script('level.py', 'Level', **({'next': NEXT[name]} if name in NEXT else {})),
+         info='Prepares the paths of the monsters, has the keys of the party, and knows when the level is over.')
     furnish(plan)
     call('create_layer', name='UI', fields={'screen_space': True, 'after_post_processing': True})
     call('instantiate_prefab', prefab='prefabs/level_ui.prefab', name='LevelUi', layer='UI', position=[0, 0])

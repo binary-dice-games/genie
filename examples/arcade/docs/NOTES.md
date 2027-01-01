@@ -199,6 +199,44 @@ By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Ort
 Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Save it as `scenes/loading.scene`, and add
 `"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
 
+## Step 5: the party
+
+- **Goal:** four heroes are one party: one picture, shared keys, doors, the stairs, and a way back for who falls.
+- **Did:**
+  - *Scripts:* `run.py` has no class. It remembers who plays, as what, and with how much health, because values of a module outlive
+    a scene. `level.py` has the keys and knows when the level is over. `door.py`, `pickup.py`, `stairs.py` tell it what happens.
+  - *Prefab* `door`, by hand: Create > Empty; Sprite *Image* `textures/door.atlas#door`; Animated Sprite *Animation* `open`, *Frame Rate*
+    10, *Loop* and *Playing* off; Rigidbody `Kinematic`, `Box` 16 x 8; Occluder *Source* `Footprint`, 16 x 6; Nav Blocking `Box` 16 x 16;
+    `door.py`; tag `door`. Drag it to `prefabs`. The same for `door_wide`, `door_side` and `door_wide_side` with their own atlas
+    and sizes: a picture that is seen from the side has another body too. The position is the middle of its cells.
+  - *Prefab* `key`: Trigger `Circle` 7, *Collides With* `Hero`; Sight Target with *Hide When Unseen*; `pickup.py`; a child `Picture` with
+    *Emissive* 0.25, which the script moves up and down by a pixel.
+  - *Prefab* `stairs`: Trigger `Box` 10 x 32 on the first steps, `stairs.py`, and a child `Glow` with the pale Light.
+  - *Prefab* `hero`: a child `Ring`, *Image* `textures/things.atlas#ring`, *Ground Orientation* `Flat`. Its color is the player's.
+  - *Prefab* `level_ui`: Texts `Keys` and `Message`, and `KeyIcon`, a Sprite with *Emissive* 1: in a dungeon a picture of the UI is
+    as dark as the rest without it.
+  - *Scenes* `party` and `below` from `art/levels/`; new characters for keys and doors are in `tools/paint_level.py`. The *Next Level*
+    of the object `Level` is where the stairs lead.
+- **Why:** this is what makes it a game for four and not four games.
+- **Check:** a door opens, and the next room is there: ![](images/10_door.png)
+  Who falls leaves a gravestone: ![](images/11_gravestone.png)
+  `tests/play.py` `party` (doors, picture, joining late), `below` (falling, stairs, coming back) and `hunt` (game over).
+- **Learned:**
+  - **One picture is a rope.** `hold()` in `party_camera.py` stops a hero who would go farther from another than the picture is
+    wide. Nobody is pulled. Our test ran into it three times before we believed it: who stays behind stops all others.
+  - **Who made an object and who tells it what it is must come before its first tick.** A hero who joined ran one tick without knowing
+    what he is, and his script stopped. Step 4 had hidden this with a hero who first became a knight. The engine now does it in order
+    (billiards gap 22).
+  - **Heroes who were hit stayed white,** since step 4. `-0.01 % 0.2` is 0.19 in Python, so the last moment of the flicker began again
+    and never ended. Some of the "almost white" heroes you saw were this, not the light.
+  - A door that opens lets monsters out as well: the hut behind it starts when a hero is near.
+  - An animated object that should become a still picture: set *Animation* to nothing, then the Sprite shows its own *Image*.
+  - `color` from a script needs four numbers.
+  - Somebody who joins late appears beside a hero, if the party has left the start, on the side where no wall is.
+  - A scene loaded over another one from a script keeps the name of the first. MCP then shows the old name.
+  - Without a living hero there is no light: when the last one is down the stairs, the level turns into a memory by itself.
+- **Try:** `EDGE` in `party_camera.py` at -100, and walk apart. A door without its Occluder. `BACK` in `run.py` at 1.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -225,6 +263,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 18 | Paths that keep a body's width from walls, and ramps | With any *Nav Agent Radius* no path goes up, not even a full wedge or stairs: the margin of the wall the ramp leads onto covers the ramp | A map with both: found at radius 0, not at 5, with cells of 8 and 4 | closed in the engine |
 | 19 | A level that prepares its paths at the start | `bake_async` reads the map before its worker starts, and that counts against the 20 ms of a script call: 11 to 13 ms for 44 x 23 cells on an idle machine. On a busy one the script is stopped and no monster finds a way | The script of the level stopped while three games ran at once; then measured with `genie.time.left` | closed in the engine |
 | 20 | A level that prepares its paths at the start, every time | `bake_async` in `on_start` runs while the tileset is still loading. Such a map counts as no map: the grid is empty, no message, no second try | `tests/play.py ... hunt` failed 6 times of 6: goblins stood at their huts. In 4 of 8 starts even the flat floor had no path. Baked half a second later, as a trial, all paths were there 10 times of 10 and the hunt passed 3 times of 3. Then read `collision_tileset()` in `src/scene/tilemap_collision.cpp` | closed in the engine: a level starts once everything it needs is loaded |
+| 21 | A test, or an agent, that asks if an object is shown | MCP's `get_object` leaves out *Visible* (and all fields that the Inspector shows in its header row) | `tests/play.py ... below` asked if the hero on the stairs is hidden and got no answer; the picture shows he is | open; the test asks for his tag instead |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

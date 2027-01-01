@@ -3,6 +3,8 @@ import math
 import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
+import scripts.arcade.party_camera as party_camera
+import scripts.arcade.run as run
 
 CELL = 16
 DIAGONAL = 0.7071
@@ -21,22 +23,26 @@ class Hero(Behaviour):
         self.flying = []            # its weapons in the air
         self.wait = 0.0             # until the next throw
         self.safe = 0.0
+        self.below = False          # it took the stairs
         self.armed = False          # the press that joined the game does not throw
 
     def on_start(self):
         self.lamp = self.object.find_child('Lamp').light
-        self.become(self.player, self.kind)
 
-    def become(self, player, kind):
+    def become(self, player, kind, health):
         """Said by who makes the hero."""
         self.player = player
         self.kind = kind
+        self.health = health
+        self.object.find_child('Ring').get_component('SpriteComponent').color = data.COLORS[player]
         self.numbers = data.HEROES[kind]
         self.object.anim.image = 'textures/' + kind + '.atlas#' + kind
         self.show('idle')
         self.tell()
 
     def tell(self):
+        if self.player in run.players:
+            run.players[self.player]['health'] = self.health
         genie.publish('hero_health', player=self.player, kind=self.kind, health=self.health)
 
     def show(self, animation, loop=True):
@@ -47,12 +53,13 @@ class Hero(Behaviour):
             anim.playing = True
 
     def on_tick(self, dt):
-        if self.health <= 0:
+        if self.health <= 0 or self.below:
             return
         self.wait -= dt
         if self.safe > 0:
             self.safe -= dt
-            self.object.get_component('SpriteComponent').shader_params.flash = [1.0 if self.safe % 0.2 > 0.1 else 0.0]
+            white = self.safe > 0 and self.safe % 0.2 > 0.1
+            self.object.get_component('SpriteComponent').shader_params.flash = [1.0 if white else 0.0]
 
         self.shine()
         move = genie.input.action_value2d('Move', self.player)
@@ -61,7 +68,8 @@ class Hero(Behaviour):
         if length > 1:              # two keys at once are not faster than one
             x, y = x / length, y / length
         speed = self.numbers['speed'] * CELL
-        self.object.rigidbody.set_linear_velocity(x * speed, y * speed)
+        vx, vy = party_camera.hold(self.object, x * speed, y * speed)
+        self.object.rigidbody.set_linear_velocity(vx, vy)
         if length > 0:
             self.object.pose.face(x, y)
             turn = round(math.atan2(y, x) / (math.pi / 4)) * (math.pi / 4)
@@ -102,7 +110,7 @@ class Hero(Behaviour):
 
     def hit(self, strength):
         """Something hits it, with a strength its armor makes smaller."""
-        if self.health <= 0 or self.safe > 0:
+        if self.health <= 0 or self.safe > 0 or self.below:
             return
         self.health = max(0, self.health - max(1, strength - self.numbers['armor']))
         self.safe = self.safe_time
@@ -111,12 +119,30 @@ class Hero(Behaviour):
             self.fall()
 
     def fall(self):
-        """It stays where it fell, sees nothing, gives no light and stops nobody."""
-        self.object.tags = 'fallen'
+        """It stays where it fell, as a gravestone."""
+        self.retire('fallen')
+        self.show('death', loop=False)
+        genie.publish('hero_down', player=self.player)
+
+    def on_animation_end(self, name):
+        if self.health <= 0 and name.startswith('death'):
+            self.object.anim.animation = ''             # without one the sprite shows its own image
+            self.object.get_component('SpriteComponent').image = 'textures/things.atlas#gravestone'
+
+    def go_below(self):
+        """Said by the stairs."""
+        if self.health > 0 and not self.below:
+            self.below = True
+            self.retire('below')
+            self.object.visible = False
+            genie.publish('hero_below', player=self.player)
+
+    def retire(self, tag):
+        """It is no hero any more: sees nothing, gives no light, stops nobody, and nobody hunts it."""
+        self.object.tags = tag
         self.object.rigidbody.set_linear_velocity(0, 0)
         self.object.rigidbody.collides_with = 'Default'
         self.object.get_component('VisionComponent').enabled = False
         self.lamp.intensity = 0.0
+        self.object.find_child('Ring').visible = False
         self.object.get_component('SpriteComponent').shader_params.flash = [0.0]
-        self.show('death', loop=False)
-        genie.publish('hero_down', player=self.player)

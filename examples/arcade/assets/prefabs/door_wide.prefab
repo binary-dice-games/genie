@@ -1,0 +1,91 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A locked door, two cells wide, in a wall from west to east. Its position is the middle of its cells. A key of the party opens it for good."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "open",
+          "frame_rate": 10.0,
+          "image": "textures/door-wide.atlas#door-wide",
+          "loop": false,
+          "playing": false
+        }
+      },
+      {
+        "class": "NavBlockingComponent",
+        "fields": {
+          "height": 16.0,
+          "width": 32.0
+        }
+      },
+      {
+        "class": "OccluderComponent",
+        "fields": {
+          "footprint_depth": 6.0,
+          "footprint_width": 32.0,
+          "source": "Footprint"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "collision_layer": "Default",
+          "height": 8.0,
+          "width": 32.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Door",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/door.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "image": "textures/door-wide.atlas#door-wide",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "door_wide",
+      "sibling_order": 2,
+      "tags": "door"
+    },
+    "node": "#e548a96b"
+  }
+}

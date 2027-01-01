@@ -40,6 +40,32 @@
         },
         "key": "#e340a6b2",
         "node": "#0498b3c1"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -0.1, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "ground_orientation": "Flat",
+              "image": "textures/things.atlas#ring",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Ring",
+          "sibling_order": 1
+        },
+        "key": "#30207269",
+        "node": "#8ebeebd4"
       }
     ],
     "class": "Object",

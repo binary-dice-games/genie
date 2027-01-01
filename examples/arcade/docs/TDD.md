@@ -69,6 +69,7 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 | `heroes.scene` | Joining and choosing | World, UI |
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
 | `art.scene`, `dark_room.scene`, `fight.scene` | For us: all art on one page; light and sight to walk through; two huts to fight | World, UI |
+| `party.scene`, `below.scene` | For us: keys, four kinds of doors, and stairs from one to the other | World, UI |
 
 - **World:** the map and all objects, *Sort Mode* `YSort`. With any other mode a monster behind a column is drawn on top of it (measured).
 - **Walls near platforms:** light and sight start from the floor one stands on and pass over what belongs to a lower one.
@@ -84,38 +85,39 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 
 | Prefab | Components besides Pose and Animated Sprite | Script | Tags |
 |---|---|---|---|
-| `hero` | Rigidbody `Dynamic`, Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero` |
+| `hero` | Rigidbody `Dynamic`, Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero`; `fallen` or `below` once it is out |
 | `monster` | Rigidbody `Dynamic`, Floor Agent, Sight Target with *Hide When Unseen*; sprite shader `strain` | `Monster` | `monster`, `target` |
 | `king` | as `monster`, scale 3 | `Monster` | `monster` |
 | `building` | Rigidbody `Kinematic`, Nav Blocking, Occluder, 2 x 2 cells; the shrine also a Light | `Building` | `building`, `target` |
 | `shot`, `fireball` | Rigidbody `Dynamic`, Floor Agent; the fireball also a Light | `Shot` | |
-| `pickup` | Trigger, Sight Target | `Pickup` | |
-| `door`, `gate` | Rigidbody `Static`, Occluder (not the gate) | `Door` | `door` |
-| `lever`, `chest`, `barrel`, `spikes`, `torch`, `stairs` | Trigger or Rigidbody `Static`; the torch a Light | one each | |
+| `key`, and one for each other pickup | Trigger, Sight Target | `Pickup` | |
+| `door`, `door_wide`, `door_side`, `door_wide_side`, `gate` | Rigidbody `Kinematic`, Nav Blocking, Occluder (not the gate) | `Door` | `door` |
+| `lever`, `chest`, `barrel`, `spikes`, `torch`, `stairs` | Trigger or Rigidbody `Static`; torch and stairs a Light | one each | |
 | `level_ui`, `player_panel`, `button` | Game UI components | `Hud`, `Panel`, `GameMenu` | |
 
 - **Shader `strain`:** the sprite with its hue turned, its saturation scaled and mixed with white for a hit. Three
   parameters, one shader for all strains (measured).
-- **A building is not `Static`:** the paths treat such a body as a wall for good. *Nav Blocking* can be switched off when it
-  collapses, without preparing the paths again.
-- **Doors are objects,** not tiles, so they can swing. Opening one removes its body, its occluder and its obstacle for paths.
+- **Buildings and doors are not `Static`:** the paths treat such a body as a wall for good. *Nav Blocking* can be switched off when it
+  collapses or opens, without preparing the paths again.
+- **Doors are objects,** not tiles, so they can swing; one prefab for each way a wall runs and each width, as body
+  and picture differ. Opening one removes its body, its occluder and its obstacle for paths.
 
 ## 6. Scripts
 
 | Script | Class | Responsibility | Talks to |
 |---|---|---|---|
-| `run.py` | no behaviour | The run: who plays, with what controls, health, score, power-ups; level reached; the ten best. In `genie.storage` | |
+| `run.py` | no behaviour | The run: who plays, with what controls, health, score, power-ups; level reached; in `genie.storage` the ten best. Its values outlive a scene | |
 | `data.py` | no behaviour | Tables of GDD section 5: heroes, monsters, strains, buildings, pickups | |
 | `level.py` | `Level` | Clock, keys, points, who is down or through; the limit of 80 monsters; level done, game over. The only one that changes them | publishes |
 | `hero.py` | `Hero` | Walking, throwing, health, potion | `Level` |
 | `monster.py` | `Monster` | Sleep, chase, hit, shoot, die | `Level` |
 | `building.py` | `Building` | Spawning up to its limit, damage, collapse | `Level` |
-| `shot.py`, `pickup.py`, `door.py`, `torch.py`, `traps.py` | one each | What their names say | `Level` |
-| `party_camera.py` | `PartyCamera` | Follows the middle of the heroes; tells each how far it may walk | |
+| `shot.py`, `pickup.py`, `door.py`, `stairs.py`, `torch.py`, `traps.py` | one each | What their names say | `Level` |
+| `party_camera.py` | `PartyCamera` | Follows the middle of the heroes; its `hold()` stops a hero who would leave the picture | |
 | `hud.py`, `menu.py`, `choose.py` | `Hud`, `GameMenu`, `Choose` | Screens | listen |
 
-Events on `genie.events`: `score_changed`, `hero_hurt`, `hero_down`, `keys_changed`, `time_changed`, `torches_out`,
-`building_destroyed`, `level_done`. The HUD only listens.
+Events on `genie.events`: `score_changed`, `hero_hurt`, `hero_down`, `hero_below`, `picked_up`, `keys_changed`,
+`door_opened`, `message`, `time_changed`, `torches_out`, `building_destroyed`, `level_done`. The HUD only listens.
 
 **How a monster finds its way:** it thinks every 0.3 s, each at another moment, and walks in between. Nearest hero on the same
 floor with a clear line: straight on. Otherwise a path from `genie.nav.request_path`, which also knows ramps and drops. Farther than 20 cells from all
@@ -172,6 +174,7 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 10 | A camera for several heroes | No follow component; each game writes its own (`spec/47`, `48` plan it) | The planned component, with several targets and limits | nothing |
 | 11 | 80 monsters after 4 heroes | One path for each monster. Scripts are cheap: 1.1 ms a step for 100 monsters that walk straight (measured); paths not yet measured | Flow fields, if step 6 shows a need (`spec/59` has them as later) | perhaps levels 8 and 9 |
 | 16 | Light from inside a large block | It stops at the next multiple of 16 cells, as a map's outlines are made in pieces of 16 x 16. The docs say it ignores the block it is in | Treat touching pieces as one when a light is inside | nothing: our lights stand outside |
+| 21 | A test that asks if an object is shown | MCP's `get_object` leaves out *Visible* | Tell it, as `get_sketch_layer` does for its layer | nothing; better tests |
 
 Small, and corrected: the docs said a sprite with a shader of its own is not darkened by a light behind it; it is (measured).
 
@@ -202,8 +205,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
 3. ~~**The dark room:** light, sight, memory, torches, a platform.~~ Done: the scene `dark_room`. *You try it on your machine.*
 4. ~~**Fight:** throwing in eight directions, one monster, one building, health.~~ Done: the scene `fight`.
    *You judge how it feels.*
-5. **The party:** camera, joining, keys, doors, taking the stairs (they are built), gravestones and
-   coming back.
+5. ~~**The party:** camera, joining, keys, doors, taking the stairs, gravestones and coming back.~~ Done: the scenes
+   `party` and `below`. *You try it with several players.*
 6. **All monsters, strains, buildings;** 80 at once, measured.
 7. **Pickups, chests, traps, levers.**
 8. **Levels 1 to 3**, HUD, clock, score, result. *First playable version, for your review.*

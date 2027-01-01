@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The health of each player, at the top of the screen.",
+  "description": "The health of each player and the keys, at the top of the screen, and messages.",
   "tags": [
     "script"
   ],

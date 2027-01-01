@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "One level. So far it prepares the paths of the monsters.",
+  "description": "One level: prepares the paths of its monsters, keeps the keys, and knows when it is won or lost.",
   "tags": [
     "script"
   ],

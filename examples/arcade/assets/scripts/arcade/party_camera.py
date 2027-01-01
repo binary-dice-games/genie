@@ -1,8 +1,23 @@
-"""The camera: on the middle of all heroes, never outside the level."""
+"""The camera: on the middle of all heroes, never outside the level. Nobody walks out of its picture."""
 import genie
 from genie import Behaviour, Param, vec2
 
 CELL = 16
+EDGE = vec2(56.0, 64.0)             # of the picture, both sides together, where no hero goes
+
+
+def hold(hero, x, y):
+    """The part of the velocity (x, y) that keeps a hero in one picture with the others."""
+    wide, high = genie.camera.view_size or (426.7, 240.0)
+    here = hero.pose.position
+    for other in genie.scene.find_by_tag('hero'):
+        there = other.pose.position
+        dx, dy = here.x - there.x, (here.y - here.z) - (there.y - there.z)
+        if abs(dx) > wide - EDGE.x and dx * x > 0:
+            x = 0.0
+        if abs(dy) > high - EDGE.y and dy * y > 0:
+            y = 0.0
+    return x, y
 
 
 class PartyCamera(Behaviour):

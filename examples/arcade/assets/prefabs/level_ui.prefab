@@ -148,6 +148,111 @@
         },
         "key": "#173d7908",
         "node": "#a3dbbcbf"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "color": [0.996, 0.906, 0.38, 1.0],
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "text": "0",
+              "width": 30.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 0.0],
+              "anchor_min": [1.0, 0.0],
+              "offset_max": [-8.0, 44.0],
+              "offset_min": [-38.0, 28.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Keys",
+          "sibling_order": 4
+        },
+        "key": "#72472bc9",
+        "node": "#22bb1c2a"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#icon-key"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 0.0],
+              "anchor_min": [1.0, 0.0],
+              "offset_max": [-42.0, 46.0],
+              "offset_min": [-62.0, 26.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "KeyIcon",
+          "sibling_order": 5
+        },
+        "key": "#669ccd80",
+        "node": "#632e14ee"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/tiny.otf",
+              "font_size": 32.0,
+              "height": 32.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "width": 400.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [200.0, -28.0],
+              "offset_min": [-200.0, -60.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Message",
+          "sibling_order": 6
+        },
+        "key": "#3d39de68",
+        "node": "#90394f44"
       }
     ],
     "class": "Object",
