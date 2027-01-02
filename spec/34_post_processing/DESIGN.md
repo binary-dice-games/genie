@@ -253,6 +253,11 @@ Final effects (CRT) draw per-screen-pixel detail when the composite is
 larger: they can opt into running at viewport size with the pass `"scale"`
 semantics `"viewport"` (section 5.3).
 
+`render.max_resolution` uses the same path for a camera without an internal
+resolution: it limits the shorter side of a game view (phones have
+far more pixels than their GPUs can light), keeps the view's shape and frame,
+and scales up with `Linear`.
+
 ### 3.8 Text in the frame
 
 `text_component` glyphs become geometry: they are drawn into the G-buffer

@@ -35,6 +35,7 @@ struct render_settings {
   bool sprite_backlight = true;
   float backlight_strength = 0.15f;
   bool ambient_occlusion = true;
+  int max_resolution = 0; ///< Of a game view's shorter side; 0: no limit.
 
   occlusion_params occlusion_map() const { return {occlusion_samples, occlusion_bias, occlusion_max_edges}; }
 };
@@ -60,6 +61,8 @@ class render_settings_cache {
       settings_.sprite_backlight = config::get_as<bool>("render.sprite_backlight", true);
       settings_.backlight_strength = std::clamp(config::get_as<float>("render.backlight_strength", 0.15f), 0.0f, 1.0f);
       settings_.ambient_occlusion = config::get_as<bool>("render.ambient_occlusion", true);
+      const int32_t limit = config::get_as<int32_t>("render.max_resolution", 0);
+      settings_.max_resolution = limit > 0 ? std::max(limit, 64) : 0;
     }
     return settings_;
   }

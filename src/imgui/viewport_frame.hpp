@@ -42,6 +42,7 @@ struct viewport_frame {
   int32_t scene_view = 0;       ///< Which of the editor's Scene views.
   int width = 0, height = 0;    ///< The Viewport on screen.
   int rw = 0, rh = 0;           ///< Render size: the same, or the camera's internal resolution.
+  bool limited = false; ///< `"render.max_resolution"` made the render size smaller.
   view_2d view;                 ///< The base view (reference plane) at render size.
   game_camera camera;           ///< The game's, or the one whose effects are previewed.
   viewport_debug_view debug_view = viewport_debug_view::normal;

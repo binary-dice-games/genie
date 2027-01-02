@@ -301,7 +301,16 @@ void resolve_camera_and_chain(viewport_frame& f, const wish::ui_element& node, c
     if (cam.found && cam.component) {
       const vec2 internal = cam.component->internal_resolution();
       const bool has_internal = internal.x >= 1.0f && internal.y >= 1.0f;
-      if (has_internal) {
+      const int limit = f.settings.max_resolution;
+      const int shorter = std::min(f.width, f.height);
+      f.limited = !has_internal && limit > 0 && shorter > limit;
+      if (f.limited) {
+        // The same frame with fewer pixels: a zoom is pixels per unit.
+        const float scale = float(limit) / float(shorter);
+        f.rw = std::max(static_cast<int>(std::lround(float(f.width) * scale)), 1);
+        f.rh = std::max(static_cast<int>(std::lround(float(f.height) * scale)), 1);
+        cam = resolve_game_camera(f.sc, float(f.rw), float(f.rh), reference_size(node), expand);
+      } else if (has_internal) {
         f.rw = static_cast<int>(internal.x);
         f.rh = static_cast<int>(internal.y);
         if (expand) {
@@ -325,7 +334,7 @@ void resolve_camera_and_chain(viewport_frame& f, const wish::ui_element& node, c
       const bool tinted = t.x != 1.0f || t.y != 1.0f || t.z != 1.0f;
       if (gs.asset_manager && cam.component)
         f.plan = plan_camera_post(*cam.component, *gs.asset_manager, f.gpu, node_key, f.rw, f.rh, f.width,
-            f.height, has_internal, has_overlay_layer && tinted, solo_slot);
+            f.height, has_internal || f.limited, has_overlay_layer && tinted, solo_slot);
     }
     if (cam.found) {
       f.view.camera.x = cam.position.x;

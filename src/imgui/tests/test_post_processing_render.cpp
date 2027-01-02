@@ -519,6 +519,33 @@ TEST_P(PostProcessingRenderTest, InternalResolutionUpscalesWithHardTexelEdges) {
     }
 }
 
+TEST_P(PostProcessingRenderTest, AResolutionLimitKeepsTheFrameOfTheView) {
+  const auto limited = [](int pixels) {
+    genie::config::load_layers(
+        {extensions::from_json(R"({"render": {"max_resolution": )" + std::to_string(pixels) + "}}")});
+  };
+  add_sprite(*gs_);
+  cam_->add_effect(fx("passthrough")); // a readback without a chain has no background
+  (*cam_)["orthographic_size"_key] = 64.0f; // 1 unit per pixel at 128 px
+  frame(128);
+  const std::vector<uint8_t> full = last_;
+  limited(128);
+  frame(128);
+  EXPECT_EQ(last_, full) << "the view is no larger than that";
+  limited(64);
+  frame(128);
+  ASSERT_EQ(last_.size(), full.size());
+  EXPECT_NE(last_, full);
+  // The same picture, but for pixels at the sprite's edge.
+  size_t different = 0;
+  for (size_t i = 0; i < full.size(); ++i)
+    different += std::abs(int{last_[i]} - int{full[i]}) > 8 ? 1 : 0;
+  EXPECT_LT(different, full.size() / 50);
+  const size_t middle = (64 * 128 + 64) * 4;
+  EXPECT_NEAR(last_[middle], full[middle], 4);
+  genie::config::load_layers({});
+}
+
 TEST_P(PostProcessingRenderTest, MultiPassEffectSamplesItsEarlierPass) {
   cam_->add_effect(fx("twopass")); // half-size pass x0.5, then x2
   expect_near(frame(), kBackground[0], kBackground[1], kBackground[2], 4);
