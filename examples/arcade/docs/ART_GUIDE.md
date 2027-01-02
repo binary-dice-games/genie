@@ -147,7 +147,7 @@ The hue comes from our shader `shaders/strain.shader`; its *Flash* makes a monst
 The kit has none. `tools/make_audio.py` makes the sounds and the music, as in the other examples:
 
 - **Sounds:** short and dry, 0.05 to 0.6 s, mono 44.1 kHz; each of the four weapons and monsters has its own.
-  Three variants of what is heard often (hits, voices), chosen at random.
+  What is heard often (hits, voices) differs a little in pitch each time; a larger monster is deeper.
 - **Echo:** one room echo for all effects, so the dungeon sounds like one place.
 - **Music:** low and slow, square and triangle waves and a drum; 90 beats a minute in the cellars, 120 for the King.
   Loops of 30 to 60 s. So far: title, cellars, and two that are heard once, `over` and `won`. The others come with their levels.

@@ -4639,6 +4639,18 @@
                       "script": "scripts/arcade/music.py"
                     }
                   }
+                },
+                "3": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "PartySounds",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/party_sounds.py"
+                    }
+                  }
                 }
               }
             }

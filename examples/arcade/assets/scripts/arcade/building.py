@@ -4,6 +4,7 @@ import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
 import scripts.arcade.pickup as pickup
+import scripts.arcade.sounds as sounds
 
 CELL = 16
 
@@ -87,6 +88,7 @@ class Building(Behaviour):
         self.flash = 0.08
         self.object.get_component('SpriteComponent').shader_params.flash = [0.6]
         self.show()
+        sounds.play_at(self.object, 'stone' if self.health else 'crash')
         if self.health == 0:        # a heap one walks over: it stops no body, no path, no light and no sight
             self.object.tags = ''
             self.object.rigidbody.collides_with = 'None'

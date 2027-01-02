@@ -80,11 +80,6 @@ def voice(start, end, seconds, seed, rough=0.05, volume=0.5, shape="saw"):
                noise(seconds, start * 2, start * 9, volume * 0.5, 1.2, seed, 0.01))
 
 
-def three(make):
-    """What is heard often has three variants: a little lower, as it is, a little higher."""
-    return {"1": (lambda: make(0.9, 11)), "2": (lambda: make(1.0, 12)), "3": (lambda: make(1.12, 13))}
-
-
 # ── Sounds ───────────────────────────────────────────────────────────────────
 
 SOUNDS = {
@@ -96,30 +91,34 @@ SOUNDS = {
              "The archer shoots."),
     "throw_fireball": (lambda: mix(noise(0.25, 150, 1800, 0.5, 1.2, 5, 0.04), tone(140, 320, 0.2, "sine", 0.3)),
                        "The mage or a shaman throws fire."),
-    "hit": (three(lambda k, s: mix(noise(0.07, 200 * k, 1800 * k, 0.6, 2.0, s), tone(170 * k, 70, 0.09, "sine", 0.6))),
+    "hit": (lambda: mix(noise(0.07, 200, 1800, 0.6, 2.0, 12), tone(170, 70, 0.09, "sine", 0.6)),
             "A weapon meets a monster."),
     "wall": (lambda: mix(noise(0.05, 2000, 9000, 0.3, 2.5, 6), tone(900, 700, 0.03, "triangle", 0.2)),
              "A weapon meets a wall."),
-    "stone": (three(lambda k, s: mix(noise(0.12, 300 * k, 3500 * k, 0.6, 2.5, s), tone(120 * k, 60, 0.1, "triangle", 0.5))),
+    "stone": (lambda: mix(noise(0.12, 300, 3500, 0.6, 2.5, 12), tone(120, 60, 0.1, "triangle", 0.5)),
               "A weapon meets a building."),
-    "crash": (lambda: mix(noise(0.9, 40, 900, 0.8, 1.8, 7), noise(0.5, 800, 5000, 0.3, 2.0, 8), tone(80, 30, 0.6, "sine", 0.7),
-                          late(0.18, noise(0.3, 200, 2000, 0.4, 2.0, 9)), late(0.36, noise(0.25, 200, 2500, 0.3, 2.0, 10))),
+    "crash": (lambda: mix(noise(0.9, 40, 900, 0.8, 1.8, 7), noise(0.5, 800, 5000, 0.3, 2.0, 8),
+                          tone(80, 30, 0.6, "sine", 0.7),
+                          late(0.18, noise(0.3, 200, 2000, 0.4, 2.0, 9)),
+                          late(0.36, noise(0.25, 200, 2500, 0.3, 2.0, 10))),
               "A building falls."),
     # Voices
-    "rat": (three(lambda k, s: tone(1500 * k, 2300 * k, 0.09, "pulse", 0.22, 1.0, 0.04)), "A rat is hit."),
-    "goblin": (three(lambda k, s: voice(420 * k, 240 * k, 0.16, s, 0.06, 0.35)), "A goblin is hit."),
-    "orc": (three(lambda k, s: voice(150 * k, 80 * k, 0.24, s, 0.1, 0.5)), "An orc is hit."),
-    "shaman": (three(lambda k, s: voice(300 * k, 420 * k, 0.22, s, 0.15, 0.35, "triangle")), "A shaman is hit."),
-    "hurt": (three(lambda k, s: mix(voice(230 * k, 130 * k, 0.16, s, 0.03, 0.45), noise(0.06, 200, 1500, 0.4, 2.0, s + 5))),
+    "rat": (lambda: tone(1500, 2300, 0.09, "pulse", 0.22, 1.0, 0.04), "A rat, hit or near."),
+    "goblin": (lambda: voice(420, 240, 0.16, 12, 0.06, 0.35), "A goblin, hit or near."),
+    "orc": (lambda: voice(150, 80, 0.24, 12, 0.1, 0.5), "An orc, hit or near."),
+    "shaman": (lambda: voice(300, 420, 0.22, 12, 0.15, 0.35, "triangle"), "A shaman, hit or near."),
+    "hurt": (lambda: mix(voice(230, 130, 0.16, 12, 0.03, 0.45), noise(0.06, 200, 1500, 0.4, 2.0, 17)),
              "A hero is hurt."),
     "fallen": (lambda: bell(147, 1.8, 0.45), "A hero falls: a low bell."),
-    "heart": (lambda: mix(tone(62, 45, 0.12, "sine", 0.9), late(0.2, tone(55, 40, 0.14, "sine", 0.7)), np.zeros(int(0.9 * RATE))),
-              "The heart of a hero with little health; repeats."),
+    "heart": (lambda: mix(tone(62, 45, 0.12, "sine", 0.9), late(0.2, tone(55, 40, 0.14, "sine", 0.7))),
+              "The heart of a hero with little health."),
     # What is found
-    "coins": (lambda: np.concatenate([tone(1175, 1175, 0.05, "square", 0.22, 0.3), tone(1568, 1568, 0.16, "square", 0.22)]),
+    "coins": (lambda: np.concatenate([tone(1175, 1175, 0.05, "square", 0.22, 0.3),
+                                      tone(1568, 1568, 0.16, "square", 0.22)]),
               "Coins are picked up."),
     "treasure": (lambda: notes([1047, 1319, 1568, 2093], 0.065, "square", 0.22), "A treasure is picked up."),
-    "food": (lambda: np.concatenate([noise(0.06, 400, 3000, 0.4, 1.5, 14), np.zeros(1500), noise(0.07, 300, 2500, 0.4, 1.5, 15)]),
+    "food": (lambda: np.concatenate([noise(0.06, 400, 3000, 0.4, 1.5, 14), np.zeros(1500),
+                                     noise(0.07, 300, 2500, 0.4, 1.5, 15)]),
              "A hero eats."),
     "potion": (lambda: np.concatenate([tone(300 + 90 * i, 480 + 90 * i, 0.06, "sine", 0.5, 0.8) for i in range(4)]),
              "A potion is taken."),
@@ -127,13 +126,15 @@ SOUNDS = {
     "key": (lambda: mix(bell(1760, 0.3, 0.3), late(0.09, bell(2217, 0.4, 0.3))), "A key is picked up."),
     "spare-torch": (lambda: mix(noise(0.35, 300, 4000, 0.4, 1.2, 16, 0.1), tone(330, 660, 0.3, "triangle", 0.3)),
              "A torch is picked up."),
-    "boom": (lambda: mix(tone(110, 28, 0.9, "sine", 0.9), noise(0.7, 60, 1400, 0.6, 1.8, 17), tone(700, 1800, 0.35, "triangle", 0.15)),
+    "boom": (lambda: mix(tone(110, 28, 0.9, "sine", 0.9), noise(0.7, 60, 1400, 0.6, 1.8, 17),
+                         tone(700, 1800, 0.35, "triangle", 0.15)),
              "A blue potion is used."),
     # The dungeon
     "door": (lambda: mix(voice(95, 150, 0.5, 18, 0.2, 0.3), late(0.42, mix(noise(0.12, 80, 900, 0.6, 2.0, 19),
                                                                           tone(90, 50, 0.12, "sine", 0.6)))),
              "A door swings open."),
-    "gate": (lambda: mix(*[late(i * 0.075, mix(noise(0.05, 1500, 7000, 0.35, 2.0, 20 + i), bell(620 + 40 * (i % 3), 0.1, 0.2)))
+    "gate": (lambda: mix(*[late(i * 0.075, mix(noise(0.05, 1500, 7000, 0.35, 2.0, 20 + i), bell(620 + 40 * (i % 3),
+                         0.1, 0.2)))
                            for i in range(7)], late(0.55, tone(90, 45, 0.15, "sine", 0.6))),
              "A gate sinks, on its chain."),
     "lever": (lambda: mix(noise(0.03, 500, 4000, 0.5, 2.0, 27), late(0.09, mix(noise(0.05, 300, 2500, 0.6, 2.0, 28),
@@ -142,11 +143,13 @@ SOUNDS = {
     "chest": (lambda: mix(voice(180, 300, 0.22, 29, 0.15, 0.25), late(0.2, bell(1319, 0.35, 0.25))), "A chest opens."),
     "crate": (lambda: mix(noise(0.18, 250, 3000, 0.6, 2.2, 30), late(0.05, noise(0.12, 400, 2500, 0.4, 2.0, 31)),
                           tone(200, 90, 0.08, "triangle", 0.4)), "A crate breaks."),
-    "pot": (lambda: mix(noise(0.1, 2500, 9000, 0.4, 2.0, 32), *[late(0.03 * i, bell(1900 + 370 * i, 0.12, 0.15)) for i in range(4)]),
+    "pot": (lambda: mix(noise(0.1, 2500, 9000, 0.4, 2.0, 32),
+                        *[late(0.03 * i, bell(1900 + 370 * i, 0.12, 0.15)) for i in range(4)]),
             "A pot breaks."),
     "spikes": (lambda: mix(noise(0.08, 3000, 11000, 0.35, 2.0, 33), tone(1300, 2100, 0.07, "triangle", 0.25)),
              "Spikes come out."),
-    "stairs": (lambda: np.concatenate([mix(noise(0.07, 100, 900, 0.5 - 0.09 * i, 2.0, 34 + i), np.zeros(int(0.14 * RATE)))
+    "stairs": (lambda: np.concatenate([mix(noise(0.07, 100, 900, 0.5 - 0.09 * i, 2.0, 34 + i),
+                                           np.zeros(int(0.14 * RATE)))
                                        for i in range(4)]), "A hero takes the stairs down."),
     # The torch
     "tick": (lambda: mix(noise(0.02, 1500, 6000, 0.4, 2.0, 38), tone(1000, 900, 0.03, "triangle", 0.3)),
@@ -156,7 +159,8 @@ SOUNDS = {
     "hover": (lambda: tone(700, 700, 0.03, "triangle", 0.3), "A button is chosen."),
     "click": (lambda: tone(520, 780, 0.07, "triangle", 0.5), "A button is pressed."),
     "ready": (lambda: notes([392, 587], 0.09, "triangle", 0.5), "A player joins, or is ready."),
-    "done": (lambda: np.concatenate([notes([392, 392, 523, 659], 0.13, "square", 0.25), tone(784, 784, 0.6, "square", 0.25)]),
+    "done": (lambda: np.concatenate([notes([392, 392, 523, 659], 0.13, "square", 0.25),
+                                     tone(784, 784, 0.6, "square", 0.25)]),
              "A level is done."),
 }
 DRY = ("heart", "hover", "click")            # no echo: inside a hero, or outside of the dungeon
@@ -292,11 +296,10 @@ def main():
     sfx, music = os.path.join(OUT, "sfx"), os.path.join(OUT, "music")
     os.makedirs(sfx, exist_ok=True)
     os.makedirs(music, exist_ok=True)
-    for name, (makes, text) in SOUNDS.items():
-        for number, make in (makes if isinstance(makes, dict) else {"": makes}).items():
-            path = os.path.join(sfx, name + number + ".wav")
-            write_wav(path, make() if name in DRY else echo(make()), 0.7)
-            describe(path, name + number, text)
+    for name, (make, text) in SOUNDS.items():
+        path = os.path.join(sfx, name + ".wav")
+        write_wav(path, make() if name in DRY else echo(make()), 0.7)
+        describe(path, name, text)
     write_ogg(os.path.join(sfx, "fire.ogg"), crackle(), 0.5)
     describe(os.path.join(sfx, "fire.ogg"), "fire", "A torch burns; repeats.")
     for name, (tempo, base, drum, loops, text, bars) in SONGS.items():

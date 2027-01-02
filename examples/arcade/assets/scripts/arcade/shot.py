@@ -2,6 +2,7 @@
 import math
 import genie
 from genie import Behaviour, Param
+import scripts.arcade.sounds as sounds
 
 CELL = 16
 
@@ -43,5 +44,7 @@ class Shot(Behaviour):
         if self.way:
             self.way = None         # only the first thing it meets
             if other.has_tag(self.hits):
-                genie.send(other, 'hit', self.strength)
+                genie.send(other, 'hit', self.strength)     # which sounds as what it is
+            else:
+                sounds.play_at(self.object, 'wall')
             genie.scene.destroy(self.object)

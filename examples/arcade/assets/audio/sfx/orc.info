@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "An orc is hit.",
+  "description": "An orc, hit or near.",
   "tags": [
     "sound"
   ],

@@ -274,7 +274,7 @@ others: food when he is whole, a fourth blue potion, a power he has three times.
 
 ## 8. Audio and feedback
 
-The kit has no sounds; they are made for this game.
+The kit has no sounds; they are made for this game. What happens in the level is heard from its place.
 
 | Event | Seen | Heard |
 |---|---|---|
@@ -287,7 +287,7 @@ The kit has no sounds; they are made for this game.
 | Door, gate | swings open, the light spreads | creak, chain |
 | Blue potion | a white wave of light from the hero | boom |
 | The last minute; 30 seconds; 0:00 | light and view shrink; the time turns red; all torches go out | crackling; ticking; a gong |
-| Monsters near but unseen | | their steps and squeaks, from their side |
+| Monsters near but unseen | | their voices, from their side |
 
 Music: title, three for the dungeon (one for each three levels), the King, game over.
 

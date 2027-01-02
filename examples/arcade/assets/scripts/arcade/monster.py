@@ -5,6 +5,7 @@ import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
 import scripts.arcade.pickup as pickup
+import scripts.arcade.sounds as sounds
 
 CELL = 16
 BODY = 5                            # the radius of its Rigidbody at size 1
@@ -32,6 +33,7 @@ class Monster(Behaviour):
         self.blow = 0.0
         self.loaded = 0.0           # when it can shoot again
         self.step = 0.0             # of a giant, until the ground shakes again
+        self.silent = 0.0           # seconds until it is heard, when nobody does anything to it
 
     def on_start(self):
         self.become(self.kind, self.strain, self.awake, self.far)
@@ -73,6 +75,7 @@ class Monster(Behaviour):
             self.think()
         self.strike(dt)
         self.walk(dt)
+        self.mutter(dt)
         if self.heavy:
             self.stamp(dt)
 
@@ -175,6 +178,18 @@ class Monster(Behaviour):
             self.step = 0.5
             genie.publish('shake', x=self.object.pose.position.x, y=self.object.pose.position.y)
 
+    def say(self, volume):
+        """The larger, the deeper."""
+        sounds.play_at(self.object, self.numbers['picture'], volume, math.sqrt(BODY / self.body))
+
+    def mutter(self, dt):
+        """Who is awake can be heard, also where nobody sees it yet."""
+        if self.awake:
+            self.silent -= dt
+            if self.silent <= 0:
+                self.silent = random.uniform(4.0, 12.0)
+                self.say(0.3)
+
     def strike(self, dt):
         """The blow falls a moment after it began: who steps back in time is not hit."""
         if self.prey:
@@ -195,6 +210,7 @@ class Monster(Behaviour):
         spell = genie.scene.instantiate('prefabs/spell.prefab', name='Spell', layer='World')
         spell.pose.set_position(here.x + x / away * 6, here.y + y / away * 6, here.z)
         genie.send(spell, 'fly', x / away, y / away, 'fireball', self.numbers['strength'])
+        sounds.play_at(self.object, 'throw_fireball')
 
     def hit(self, strength):
         """A weapon hits it."""
@@ -205,6 +221,8 @@ class Monster(Behaviour):
         self.flash = 0.1
         self.object.get_component('SpriteComponent').shader_params.flash = [1.0]
         self.prey = None
+        sounds.play_at(self.object, 'hit')
+        self.say(0.6)
         if self.health > 0:
             self.stop = 0.2
             self.show('hurt', loop=False)

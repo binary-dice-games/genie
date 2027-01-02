@@ -849,8 +849,8 @@ def level_3(game):
         if y:
             game.send(pad(1, 'left_stick_y', value=y, hold=True), {'type': 'wait', 'ms': 90}, {'type': 'release_all'})
         game.look('level_3_name', 0, 0, 40, 20)
-        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 120}, {'type': 'release_all'},
-                  {'type': 'wait', 'ms': 120})
+        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 250}, {'type': 'release_all'},
+                  {'type': 'wait', 'ms': 250})
     game.until(lambda: game.find('ScoresPanel') and shown(game, 'ScoresPanel'), 'the table of the best')
     time.sleep(0.5)
     game.look('scores', 0, 0, 28, 16)
@@ -973,8 +973,8 @@ def main():
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
          'strains': strains, 'horde': horde, 'torch': torch,
          'traps': traps, 'menu': menu, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3}[what](game)
-        wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
-        check(not wrong, 'no errors in the log ' + ' '.join(wrong))
+        wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line or 'cannot play' in line]
+        check(not wrong, 'no errors in the log, and every sound was found ' + ' '.join(wrong))
     except Failure as failure:
         print('FAILED: %s' % failure)
         print(game.output()[-3000:])

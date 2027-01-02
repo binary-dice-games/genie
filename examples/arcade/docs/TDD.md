@@ -129,6 +129,7 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | `result.py` | `Result` | The end of a level or run; letters for the scores | `Level`, by `result_seen` |
 | `scores.py`, `brightness.py` | no behaviour | The ten best in `genie.storage`; the brightness of the settings | |
 | `music.py` | `Music` | The music of a scene, which goes on in the next one; what is heard when a run ends | listens |
+| `sounds.py`, `party_sounds.py` | no behaviour; `PartySounds` | Plays a sound at a place or for all; the sounds of what happens to the party | `genie.audio`; listens |
 | `button.py`, `stroll.py` | `Button`, `Stroll` | Publishes `clicked_<its name>`; a hero walks by behind the title | |
 
 Events on `genie.events`: `points_changed`, `hero_health`, `hero_down`, `hero_below`, `picked_up`, `keys_changed`,
@@ -155,7 +156,7 @@ events then say which player. The two halves of the keyboard are bindings of thi
 - Shots fly at 240 units a second. Measured at that speed: they climb ramps, fall off an edge within 0.11 s and stop at a platform's side.
 - **UI:** anchors for 16:9; the kit's font. Four `player_panel` at the top.
 - **Audio:** a listener on the camera; *Audio Source* with *Attenuation Model* `Linear` on what stays where it is, silent from 340 units on, a torch
-  from 260. Buses `music` and `sfx`, which the settings turn.
+  from 260. What is over soon is played by `sounds.py`, without an object. Buses `music` and `sfx`, which the settings turn.
 - **Saving:** `genie.storage`: settings, the ten best, and the run as it is at the beginning of each level. A lost run is deleted.
   Scenes that are only for trying (no *Title*) keep neither scores nor the run.
 
@@ -187,8 +188,8 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` came before there was a script, and was lost | Such events [wait](../../../docs/scripting.md) until `on_start` has run, as messages do |
 | 25 | Doors that stand in the perspective of their wall | A side door was one upright picture: away from the middle of the screen it stood straight, while its wall slanted | Your idea, a trapezoid: a sprite has a [*Ground Depth*](../../../docs/perspective.md), its length on the ground, and the perspective slants it like a wall. It stays a sprite, with its art and its animation. On the way the engine also learned to order the blocks of several maps right |
 | 26 | Health bars, a black curtain: areas of one color | A Sprite without an *Image* is not drawn, and nothing says so. The docs promise plain widgets in *Create > UI* made of such sprites | **Closed.** It is drawn as an area in its *Color* |
-| 28 | One Audio Source for several sounds, as in our other games | After its first sound, a source ignores a new *Sound* set by a script, and plays the first one again. Also in the platformer, chess and billiards | **Open.** Proposal: a new *Sound* counts at the next `play()`, also while the old one is still heard |
-| 29 | Sounds of things that are gone at once: a weapon that hits, a monster that falls, coins | A sound ends with its object, and a script can play none without one | **Open.** Proposal: `genie.audio.play(sound, volume, pitch)`, and `play_at(sound, x, y, ...)` for a place. With `pitch` one file gives many variants |
+| 28 | One Audio Source for several sounds, as in our other games | After its first sound, a source ignores a new *Sound* set by a script, and plays the first one again. Also in the platformer, chess and billiards | **Closed** in `main`: a new *Sound* counts at the next `play()`, also while the old one is still heard |
+| 29 | Sounds of things that are gone at once: a weapon that hits, a monster that falls, coins | A sound ends with its object, and a script can play none without one | **Closed:** `genie.audio.play_sound(sound, volume, pitch)`, and `play_sound_at(sound, x, y, ...)` for a place. With `pitch` one file gives many variants |
 
 **Open, for later**
 
@@ -238,8 +239,7 @@ Note how the light passes over the low walls of the room: that is why rooms with
 8. ~~**Levels 1 to 3**, HUD, result.~~ Done: the scenes `level_1` to `level_3`.
    *First playable version, for your review.*
 9. ~~Menus, hero selection, scores, saving.~~ Done: the scene `menu`. *You judge the menus, and whether names are easy to enter.*
-10. Sounds and music. *Begun:* all files, the music, the buttons, and what stands in the dungeon. The fight, what one picks up and
-    the events of the party wait for gaps 28 and 29. *You listen to it.*
+10. ~~Sounds and music.~~ Done, but for the music of the deeper levels and the King, which comes with them. *You listen to it.*
 11. **Levels 4 to 9**, the King.
 12. Touch controls, built game, finished checklist.
 

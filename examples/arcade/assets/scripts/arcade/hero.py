@@ -6,6 +6,7 @@ from genie import Behaviour, Param
 import scripts.arcade.data as data
 import scripts.arcade.party_camera as party_camera
 import scripts.arcade.run as run
+import scripts.arcade.sounds as sounds
 
 CELL = 16
 DIAGONAL = 0.7071
@@ -141,6 +142,7 @@ class Hero(Behaviour):
         self.flying.append(shot)
         self.wait = self.pause
         self.show('attack', loop=False)
+        sounds.play_at(self.object, 'throw_' + weapon)
 
     # ── What lies on the floor ───────────────────────────────────────────────
 
@@ -186,6 +188,7 @@ class Hero(Behaviour):
         self.burst = 1.5
         here = self.object.pose.position
         genie.publish('shake', x=here.x, y=here.y)
+        sounds.play_at(self.object, 'boom')
         for monster in genie.scene.find_by_tag('monster'):
             if genie.vision.visibility_of(monster) > 0.5:
                 genie.send(monster, 'hit', data.POTION * self.numbers['magic'])
@@ -209,6 +212,7 @@ class Hero(Behaviour):
             self.health = max(0, self.health - max(1, strength - self.numbers['armor']))
         self.safe = self.safe_time
         self.tell()
+        sounds.play_at(self.object, 'hurt')
         if self.health == 0:
             self.fall()
 

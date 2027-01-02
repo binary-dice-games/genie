@@ -4,6 +4,7 @@ import genie
 from genie import Behaviour, Param
 import scripts.arcade.data as data
 import scripts.arcade.run as run
+import scripts.arcade.sounds as sounds
 
 KINDS = ['knight', 'mage', 'archer', 'barbarian']
 MOST = {'speed': 6.0, 'strength': 3, 'armor': 3, 'magic': 3}       # a full bar
@@ -47,6 +48,7 @@ class Heroes(Behaviour):
             hero = self.saved_hero(player)
             self.chosen[player] = {'kind': KINDS.index(hero['kind']) if hero else player - 1, 'ready': False,
                                    'held': True, 'tilted': False}
+            sounds.play('ready')
             self.draw(player)
 
     def on_tick(self, dt):
@@ -66,8 +68,10 @@ class Heroes(Behaviour):
         before = mine['kind'], mine['ready']
         if throws and not mine['held']:
             mine['ready'] = not mine['ready']
+            sounds.play('ready' if mine['ready'] else 'hover')
         if abs(x) > 0.5 and not mine['tilted'] and not mine['ready'] and not self.saved_hero(player):
             mine['kind'] = (mine['kind'] + (1 if x > 0 else -1)) % len(KINDS)
+            sounds.play('hover')
         mine['held'] = throws
         mine['tilted'] = abs(x) > 0.5
         if before != (mine['kind'], mine['ready']):
