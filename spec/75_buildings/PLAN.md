@@ -13,6 +13,7 @@ first.
 | C. Every view | 7 | Turned buildings, art per direction, importer |
 | D. Diamond ground | 8 | Roads and pavements drawn as diamonds |
 | | 9 | Demo and documentation |
+| E. Cleanup | 10 | Block stamps removed: buildings replace them |
 
 Stages A and D do not depend on B and C.
 
@@ -35,6 +36,13 @@ the Inspector, which shows the resulting cell.
 - `src/imgui/tests`, both backends: a noise sprite with its pivot on a cell corner,
   isometric, camera at several places: every pixel equals the source.
 
+**Status:** done. `CameraPixelSnap.*`, `SceneFields.IsometricCellWidth*`
+(`src/scene/tests`) and `IsometricPixels.SpriteEqualsItsSource` pass; the last runs
+the app on both backends (`tests/test_isometric_pixels.cpp`), because the pixels
+depend on everything between scene file and window. Two changes: a width that is no
+multiple of 4 is rounded without a warning, and the Inspector says in the field's
+description what the cell becomes.
+
 ## Step 2: the building in assets
 
 **Goal:** a tileset can hold buildings (sections 3.1, 7.1).
@@ -51,18 +59,26 @@ the Inspector, which shows the resulting cell.
 - Adding, renaming and removing art keeps the ids.
 - `members` for 1, 4 and 8 drawn directions, with and without `mirror`.
 
+**Status:** done. Toolchain, asset and baked tests pass. The tileset listing shows
+name, box and number of variants; the drawn directions come with step 6's MCP
+tools, which need them.
+
 ## Step 3: the building on a map
 
 **Goal:** buildings can be placed, found and removed (sections 3.2, 7.2).
 
 **Deliverables:** the four faces in `tile_face`; `building_index`;
-`place_building()` and the other methods of section 7.2; covered cells ignored by
-the readers of blocks, walls, ramps and floors (`tile_reader` and
-`block_at()`, `thin_wall_sides()`, `ramp_at()`); `bounds()` with the whole extent.
+`place_building()` and the other methods of section 7.2; `bounds()` with the whole
+extent.
 
-First list every reader of raw faces in `src/scene`, `src/physics`,
-`src/navigation`, `src/imgui`, `src/editor` and `src/mcp`, and record here which
-go through the index.
+Covered cells are not filtered in the readers of blocks, walls, ramps and floors:
+placing empties the box, and what a raw write puts there later is the writer's
+(DESIGN 3.2). `faces()` and `block_levels()` therefore stay as they are, and
+`filled()` lists the building faces, which brings the chunks that hold only
+buildings to everything that walks chunks: `layer::insert_object_cells()`,
+`tilemap_level_collision_chunks()` and its revision, `physics_manager`,
+`nav_manager`, `tilemap_ao_cache`, `scene_overlays` and MCP's map listing. Nobody
+but `building_index` reads the ids of the four faces.
 
 **Tests** (`src/scene/tests/test_building_index.cpp`, `test_tilemap_component.cpp`):
 
@@ -71,6 +87,8 @@ go through the index.
 - Overlaps from raw writes and from a grown `box`: who wins, one warning.
 - Pages, clone, save and load, undo payloads, prefab and network round trips.
 - A map without buildings never builds an index.
+
+**Status:** done (`BuildingIndex.*`).
 
 ## Step 4: drawing blocks and order
 
@@ -96,6 +114,22 @@ lighting as blocks.
 **Performance:** the stress scenes of 72 without buildings: no change. 2000
 buildings of 2x2 on one map: record order and emission time here.
 
+**Status:** done (`src/scene/tests/test_building_draw.cpp`). The order differs from
+the first design: pairs separated by an axis instead of entries in the chain
+(DESIGN section 4, item 3). The order test compares lines of sight through 150
+random scenes in ten views instead of painted pixels, as
+`WhatIsDrawnLastIsWhatIsNearest` does for blocks. All on screen at once, Release,
+this container:
+
+| Items | Expand | Order |
+|---|---|---|
+| 2000 buildings of 2x2x2 | 0.2 ms | 4.0 ms |
+| the same area in cubes (16000), no building | 4.3 ms | 6.4 ms |
+| 200 buildings among 14400 cubes | 3.6 ms | 21 ms |
+
+Without buildings the code path is the former one. Mixing costs about three times
+as much per item, because pairs replace the chain.
+
 ## Step 5: one picture
 
 **Goal:** a building shows its art on whole pixels (sections 3.4, 3.5).
@@ -112,6 +146,11 @@ picking by alpha.
   camera at several places; a building in front covers it correctly.
 - The case that started this project: props in front of both near walls of a 3x2
   building are in front, those behind it are hidden.
+
+**Status:** done (`BuildingPicture.*`, `IsometricPixels.Buildings*`,
+`IsometricPixels.Props*`, the last two on both backends). Found on the way: the
+screenshot's outermost pixels are the window's border and are not compared; a level
+is no whole number of pixels high, so a card on an upper level is rounded to one.
 
 ## Step 6: solid and editable
 
@@ -136,6 +175,13 @@ Turning a building works from here on; its other views show blocks until step 7.
 - *New building* writes the source and keeps what was there.
 - MCP: placement with refused entries, listings.
 
+**Status:** done (`TilemapCollision.*Building*`, `PhysicsManagerTest.ABuilding*`,
+`NavManagerTest.PathGoesRoundABuilding`, `TileToolTest.*Building*`,
+`BuildingToolsTest.*`, `TilePaletteWindowTest.*Building*`,
+`McpTest.BuildingsArePlacedListedAndRemoved`). *New building* proposes the size of
+the block-out the pointer was last over. The MCP paint tools leave out cells inside
+buildings and count them as `inside_buildings`.
+
 ## Step 7: every view
 
 **Goal:** art per direction, in all pitches (sections 3.4, 7.4).
@@ -153,13 +199,20 @@ palette and guides; `--output building` in the importer.
 - Importer: an L-shaped model gives a set and a box that agree in every direction;
   importing again changes nothing.
 
+**Status:** done (`BuildingPicture.*`, `IsometricPixels.EveryTurnShowsItsOwnPicture`
+on both backends, `test_glb_import.py` with Blender 5.3). The importer stretches
+heights to the grid (`--match-grid`) for buildings, or the box of the isometric and
+the top view would differ; four directions are the default, and only one
+animation can be imported.
+
 ## Step 8: diamond ground
 
 **Goal:** flat cells drawn as diamonds (section 3.7).
 
-**Deliverables:** `"art": "Diamond"` in the tileset source, definition and
-toolchain, with the filled edge and turned normals; texture coordinates in
-`tile_quads` and the ghosts; the refusal on walls and ramps.
+**Deliverables:** `"diamonds"` in the atlas's `.meta` and a flag per baked image,
+with the filled edge and turned normals; texture coordinates in `tile_quads` and
+the ghosts. (Changed from `"art": "Diamond"` per tile: the edge and the normals are
+the image's, so the atlas has to know anyway, and then nothing else does.)
 
 Begin with the pixel test below on hand-made tiles: if the GPU's edges and the
 filled image do not meet without holes, change the design before the rest.
@@ -171,6 +224,11 @@ filled image do not meet without holes, change the design before the rest.
 - A road turns with the view; transitions put each corner where section 3.7 says;
   upper floors and animated tiles.
 - Toolchain: filled pixels, kept alpha, wrong image size.
+
+**Status:** done (`IsometricPixels.Diamond*` on both backends,
+`TextureAtlasToolchainTest.*Diamonds*`). The pixel test passed at once: between
+whole corners no pixel centre ever lies on the edge of a 2:1 diamond, so two tiles
+neither share nor miss one.
 
 ## Step 9: demo and documentation
 
@@ -186,6 +244,22 @@ saying that diamonds do not fit a tilemap), `docs/importing.md`,
 
 **Tests:** the scene in `tests/test_demo_lighting.cpp` on both backends: the
 character in front of and behind a building, blocks where there is no art.
+
+## Step 10: no block stamps
+
+**Goal:** one way to put pre-rendered isometric art on a map. Block stamps (62
+section 5: a stamp with `block_depth`, its art cut over three faces of a box) were
+never used in a project, are hard to draw by hand, and buildings do the same job
+with one uncut picture per view.
+
+**Deliverables:** `block_depth` and the unfolded box gone from the tileset
+definition (a source that still has it fails its bake, naming buildings), the
+toolchain, asset, autotile, scripts, editor and MCP; the importer's stamps for the
+flat views only, `--output building` for the isometric one; docs and spec 62.
+Flat stamps stay.
+
+**Tests:** the block stamp tests go; a source with `block_depth` fails with its
+message; flat stamps paint as before.
 
 ## Completion criteria
 

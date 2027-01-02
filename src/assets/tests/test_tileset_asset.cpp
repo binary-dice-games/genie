@@ -158,6 +158,66 @@ TEST_F(TilesetAssetTest, BakedRoundTripKeepsEveryField) {
   EXPECT_EQ(genie::baked::decode_tileset(bytes.data(), bytes.size()), def);
 }
 
+// ── Buildings (spec/75_buildings/DESIGN.md sections 3.1, 3.4) ─────────────────
+
+/// Building "house" whose variants show @p tiles (JSON members of each).
+static std::string building_tileset(const std::vector<std::string>& tiles, int isometric_width = 64) {
+  std::string layouts, list;
+  for (size_t i = 0; i < tiles.size(); ++i) {
+    const std::string id = std::to_string(i + 1);
+    layouts += (i ? ", [" : "[") + id + "]";
+    list += (i ? "," : "") + ("{\"id\": " + id) + ", \"group\": 1, " + tiles[i] + "}";
+  }
+  return R"({"atlas": "a.atlas", "grid": {"tile_size": [16, 16], "isometric_width": )" + std::to_string(isometric_width) +
+      R"(}, "groups": [{"id": 1, "name": "house", "kind": "Building", "box": [3, 2, 1], "solid": ["###", "#.#"],
+      "shadow": "None", "variants": [)" + layouts + "]}], \"tiles\": [" + list + "]}";
+}
+
+TEST_F(TilesetAssetTest, BuildingsSurviveEveryForm) {
+  genie::tileset_definition def;
+  std::string error;
+  ASSERT_TRUE(genie::parse_tileset(
+      building_tileset({R"("image": "a", "image_top": "b", "image_side": "c", "frame_rate": 4)", R"("image": "")"}), def, error))
+      << error;
+  def.groups[0].variant_weights = {1.0f, 0.5f};
+  const auto bytes = genie::baked::encode_tileset(def);
+  EXPECT_EQ(genie::baked::decode_tileset(bytes.data(), bytes.size()), def);
+  genie::tileset_definition again;
+  ASSERT_TRUE(genie::parse_tileset(genie::serialize_tileset(def), again, error)) << error;
+  EXPECT_EQ(def, again);
+}
+
+TEST_F(TilesetAssetTest, BuildingPicturesAreTheDrawnDirectionsOnly) {
+  using genie::view_pitch;
+  const auto a = atlas(R"({"page_size": 256, "channels": {"albedo": 1}, "directions": [{"image": "fort", "mirror": true}],
+      "images": [)" + image_entry("plain", 0) + "," + image_entry("hut-down-left", 16) + "," + image_entry("hut-down-right", 32) +
+      "," + image_entry("hut-right", 48) + "," + image_entry("lone-up-left", 64) + "," + image_entry("fort-down-left", 80) +
+      "," + image_entry("roof", 96) + "]}");
+  const auto ts = load(building_tileset({R"("image": "plain")", R"("image": "hut")", R"("image": "lone")",
+      R"("image": "fort")", R"("image": "plain", "image_top": "roof", "image_side": "hut")", R"("image": "gone")"}));
+  const auto shown = [&](int variant, view_pitch pitch) {
+    std::map<int, std::string> out;
+    const auto& p = ts->pictures_of(*ts->tile(variant), *a, pitch);
+    for (int slot = 0; slot < genie::kDirectionSlots; ++slot)
+      if (p.first[static_cast<size_t>(slot)] >= 0)
+        out[slot] = a->image(p.first[static_cast<size_t>(slot)]).name + (p.mirrored >> slot & 1 ? " mirrored" : "");
+    return out;
+  };
+  using slots = std::map<int, std::string>;
+  EXPECT_EQ(shown(1, view_pitch::isometric), (slots{{14, "plain"}}));
+  EXPECT_EQ(shown(1, view_pitch::top), (slots{{14, "plain"}})) << "no top view shows a diagonal";
+  EXPECT_EQ(shown(2, view_pitch::isometric), (slots{{2, "hut-down-right"}, {4, "hut-right"}, {14, "hut-down-left"}}));
+  EXPECT_EQ(shown(3, view_pitch::isometric), (slots{{10, "lone-up-left"}})) << "one direction forms no set";
+  EXPECT_EQ(shown(4, view_pitch::isometric), (slots{{2, "fort-down-left mirrored"}, {14, "fort-down-left"}}));
+  EXPECT_EQ(shown(5, view_pitch::top), (slots{{0, "roof"}}));
+  EXPECT_EQ(shown(5, view_pitch::side), (slots{{2, "hut-down-right"}, {4, "hut-right"}, {14, "hut-down-left"}}));
+  EXPECT_EQ(shown(1, view_pitch::side), slots{});
+  EXPECT_EQ(shown(6, view_pitch::isometric), slots{});
+  // Without isometric art a picture without a direction is a top view's.
+  const auto top = load(building_tileset({R"("image": "plain")"}, 0));
+  EXPECT_EQ(top->pictures_of(*top->tile(1), *a, view_pitch::top).first[0], a->image_index("plain"));
+}
+
 TEST_F(TilesetAssetTest, LoadRejectsJsonStaleAndTruncatedFiles) {
   auto try_load = [&](const std::string& bytes) {
     auto path = temp_path(".tileset");

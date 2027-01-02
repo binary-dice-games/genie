@@ -101,6 +101,9 @@ struct atlas_image_entry {
   /// Nine-slice border in pixels: left, top, right, bottom (all zero when
   /// none; spec/44_game_ui/DESIGN.md section 9.1).
   std::array<float, 4> border{};
+  /// The 2:1 picture of a flat cell in isometric art (the `.meta`'s
+  /// `"diamonds"`, spec/75_buildings/DESIGN.md section 3.7).
+  bool diamond = false;
   /// Named pivot points (the `.meta`'s named `"pivots"`), sorted by name.
   std::vector<atlas_point> points;
   /// Collider shape (the `.meta`'s `"colliders"`), if any.

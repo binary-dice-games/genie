@@ -133,6 +133,14 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * (`box_px`, `circle_px` or `none`) records each image's light occluder
  * shape. `process()` fails on a malformed entry or one matching no image.
  *
+ * **Diamonds** (spec/75_buildings/DESIGN.md section 3.7). An optional
+ * `"diamonds"` array of names (matched like `"pivots"`, or by the image a
+ * piece was sliced from; a final `*` stands for any ending) marks the 2:1
+ * pictures of flat cells in isometric art. Floors draw them fitted to the cell.
+ * Pixels along the diamond's edge are made opaque and its normals are turned to
+ * the cell's axes. `process()` fails on a name matching no image and on an
+ * image that is not twice as wide as high.
+ *
  * **Borders** (spec/44_game_ui/DESIGN.md section 9.1). An optional
  * `"borders"` array of `{"image": <name>, "border": [left, top, right,
  * bottom]}` (pixels, `<name>` matched like `"pivots"`) records nine-slice
@@ -175,9 +183,9 @@ class texture_atlas_toolchain : public toolchain {
   /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
   /// 3: rectangular pages. 5: lookup tables, 6: direction sets
   /// (spec/64_directional_sprites), 7: 16 directions.
-  /// 8, 9: mipmaps (spec/73_texture_filtering).
+  /// 8, 9: mipmaps (spec/73_texture_filtering). 10: diamonds (spec/75_buildings).
   uint32_t output_version() const override {
-    return 9;
+    return 10;
   }
 
   bool process(

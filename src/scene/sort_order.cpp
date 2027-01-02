@@ -330,7 +330,8 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   for (const item& it : items) {
     if (const tilemap_component* map = ground_map(it)) {
       any_ground = true;
-      if (!volume && map != checked && map->has_structure())
+      // Of several, one whose blocks and buildings ask for their order.
+      if (map != checked && map->has_structure() && (!volume || (!holds_solids(*volume) && holds_solids(*map))))
         volume = map;
       checked = map;
     }
@@ -386,7 +387,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
       if (auto* sprite = it.root->component_as<sprite_component>(); sprite && rows.blocks)
         v.height = sprite->height() * it.root->draw_transform().apply_vector({0.0f, 1.0f}).length();
     }
-    const bool below = cellars && (it.cell.cell_index == kTilemapWallCell ? it.cell.level < 0 : v.z < -0.5f);
+    const bool below = cellars && (it.cell.cell_index == kTilemapWallCell ? v.below_ground() : v.z < -0.5f);
     (below ? by_order[order].below : by_order[order].above).push_back(i);
   }
   size_t next = 0;

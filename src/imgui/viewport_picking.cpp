@@ -193,7 +193,8 @@ bool object_passes_alpha_test(
 ///        (spec/30_tilemaps/DESIGN.md section 4.4). Undecodable pages count
 ///        as solid.
 bool tile_passes_alpha_test(
-    context& gs, tilemap_component& map, int32_t image, const rect& local_rect, vec2 local_point) {
+    context& gs, tilemap_component& map, int32_t image, const rect& local_rect, vec2 local_point,
+    const std::optional<rect>& part = std::nullopt) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts)
@@ -206,13 +207,25 @@ bool tile_passes_alpha_test(
   float h = local_rect.max.y - local_rect.min.y;
   float tx = w != 0.0f ? std::clamp((local_point.x - local_rect.min.x) / w, 0.0f, 1.0f) : 0.0f;
   float ty = h != 0.0f ? std::clamp((local_point.y - local_rect.min.y) / h, 0.0f, 1.0f) : 0.0f;
-  float u = entry->uv.min.x + tx * (entry->uv.max.x - entry->uv.min.x);
-  float v = entry->uv.min.y + ty * (entry->uv.max.y - entry->uv.min.y);
+  const rect uv = part.value_or(entry->uv);
+  float u = uv.min.x + tx * (uv.max.x - uv.min.x);
+  float v = uv.min.y + ty * (uv.max.y - uv.min.y);
   const auto solid = sample_texture_solid(path, gs, u, v);
   if (!solid)
     return true;
   return *solid && map.color().a > kAlphaPickThreshold;
 }
+
+#ifndef GENIE_PLAYER_ONLY
+bool building_picture_hit(
+    context& gs, tilemap_component& map, const shown_building& picture, const view_2d& view, vec2 screen) {
+  view_2d card = view.facing_north();
+  card.lift += picture.height;
+  const vec2 foot = view.turn(picture.foot);
+  const vec2 point = card.to_world_upright(foot, screen) - foot;
+  return picture.card.contains(point) && tile_passes_alpha_test(gs, map, picture.image, picture.card, point, picture.uv);
+}
+#endif
 
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
                              const std::function<bool(object&)>& accept,
@@ -232,6 +245,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     tilemap_component* map = nullptr; ///< A tile hit (spec/30_tilemaps).
     int32_t tile_image = -1;          ///< The tile's atlas image.
     rect tile_rect{};                 ///< The tile's local image rect.
+    std::optional<rect> tile_uv;      ///< The part of it that is drawn; none: all.
     layer* lyr = nullptr;             ///< A sprite's layer.
   };
   std::vector<candidate> candidates;
@@ -260,8 +274,29 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     // A wall is hit where its quad is drawn (spec/53_view_directions 3.7).
     auto add_wall_candidate = [&](object& owner, tilemap_component& map, const wall_draw& w, int pos) {
       if (cut && cut->hides() && map.cached_tileset() &&
-          face_sliced_out(*cut, map, map.cached_tileset(), w.cell, w.at))
+          face_sliced_out(*cut, map, map.cached_tileset(), w.judged(), w.at))
         return;
+      const shown_building picture =
+          w.building ? building_image(map, w, lview) : shown_building{};
+      if (picture.shows == shown_building::what::nothing)
+        return;
+      if (picture.shows == shown_building::what::picture) {
+        // Hit where its picture is solid, as a sprite.
+        view_2d card = north;
+        card.lift += picture.height;
+        const vec2 foot = lview.turn(picture.foot);
+        const vec2 point = card.to_world_upright(foot, screen_point) - foot;
+        if (!picture.card.contains(point))
+          return;
+        candidate c{&owner, nullptr, 0, point, false, world_point, layer_rank, pos};
+        c.map = &map;
+        c.tile_image = picture.image;
+        c.tile_rect = picture.card;
+        c.tile_uv = picture.uv;
+        c.sub_pos = ++walls_found;
+        candidates.push_back(std::move(c));
+        return;
+      }
       const vec2 a = lview.turn(w.left), b = lview.turn(w.right);
       if (!w.shape && !w.flat() && !face_in_sight(lview, a, b, w.bottom, w.top))
         return;
@@ -472,7 +507,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 
   for (candidate& c : candidates) {
     const bool solid = c.is_text || c.is_wall ||
-        (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point)
+        (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point, c.tile_uv)
                : object_passes_alpha_test(
                      gs, *c.obj, *c.mesh, layer_view(base, *c.lyr), c.cell_index, c.local_point));
     if (solid) {

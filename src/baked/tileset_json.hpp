@@ -26,6 +26,8 @@ using json = nlohmann::json;
 bool check_orientation(const json& grid, std::string& error);
 
 const char* property_type_name(tile_property_type t);
+/// @brief "Terrain", "Stamp" or "Building".
+const char* group_kind_name(tile_group_kind kind);
 std::optional<tile_property_type> parse_property_type(const std::string& s);
 
 /// @brief Whether @p v holds the alternative @p t stores.

@@ -19,6 +19,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/editor/block_tools.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -72,6 +73,8 @@ class TileToolTest : public test::GenieSessionTest {
   /// and water (2, tile 2) with all corner transitions (tiles 100+bits),
   /// a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left) and a
   /// one-cell block stamp "crate" (group 4, top 20, south 21, east 22).
+  /// Two buildings: "hut" (group 5, tile 30, 2 x 1 cells and 2 levels, no
+  /// picture) and "booth" (group 6, tile 31, one cell, drawn).
   /// With @p grass_variants, grass also picks among tiles 200-202.
   void write_tileset(bool grass_variants = false) {
     constexpr int corners = 4;
@@ -95,12 +98,15 @@ class TileToolTest : public test::GenieSessionTest {
           std::to_string(i % 2) + ", " + std::to_string(i / 2) + "]}";
     tiles += R"(, {"id": 20, "image": "x", "group": 4, "stamp_cell": [0, 0]}, {"id": 21, "image": "x", "group": 4,
         "stamp_cell": [0, 1]}, {"id": 22, "image": "x", "group": 4, "stamp_cell": [1, 1]})";
+    tiles += R"(, {"id": 30, "image": "hut", "group": 5}, {"id": 31, "image": "x", "group": 6})";
     bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset",
         R"({"atlas": "textures/t.atlas", "grid": {"tile_size": [16, 16]},
           "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                      {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "variants": [[10, 11, 12, 13]]},
                      {"id": 4, "name": "crate", "kind": "Stamp", "size": [2, 2], "block_depth": 1,
-                      "variants": [[20, 0, 21, 22]]}],
+                      "variants": [[20, 0, 21, 22]]},
+                     {"id": 5, "name": "hut", "kind": "Building", "box": [2, 1, 2], "variants": [[30]]},
+                     {"id": 6, "name": "booth", "kind": "Building", "box": [1, 1, 1], "variants": [[31]]}],
           "tiles": [)" + tiles + "]}");
     for (auto [path, klass] : {std::pair{"textures/t.atlas", "AtlasAsset"_key},
              std::pair{"tilesets/t.tileset", "TilesetAsset"_key}}) {
@@ -270,6 +276,8 @@ const genie::tile_brush kTile1{genie::tile_brush::kind_t::tile, 1, -1};
 const genie::tile_brush kWater{genie::tile_brush::kind_t::terrain, 2, -1};
 const genie::tile_brush kHouse{genie::tile_brush::kind_t::stamp, 3, 0};
 const genie::tile_brush kCrate{genie::tile_brush::kind_t::stamp, 4, 0};
+const genie::tile_brush kHut{genie::tile_brush::kind_t::building, 5, 0};
+const genie::tile_brush kBooth{genie::tile_brush::kind_t::building, 6, 0};
 
 } // namespace
 
@@ -1371,6 +1379,13 @@ TEST_F(TileToolTest, TileEdgesAreDrawnWithTheirTiles) {
         EXPECT_LE(p.y, 110.0f + 1e-3f);
       }
   map().set_tiles({{0, 0}, {1, 0}}, {0, 0});
+  // Over a building's picture, the sides of its box that are seen: its front
+  // and its roof.
+  const genie::face_ref building{genie::tile_face::building_south, 0};
+  map().set_tiles({{0, 0}}, {31}, std::nullopt, building);
+  EXPECT_EQ(draw(), 8);
+  EXPECT_FALSE(is_line(0)) << "over the picture";
+  map().set_tiles({{0, 0}}, {0}, std::nullopt, building);
 
   // From the front, a wall in front of another is drawn over its lines; the
   // face turned away has none.
@@ -1782,4 +1797,169 @@ TEST_F(TileToolTest, GridGizmoArmsMeetAtTheOriginInEveryHeading) {
       EXPECT_EQ(em.tile_slice(static_cast<genie::tile_axis>(axis)), 2) << "axis " << axis;
     }
   }
+}
+
+// ── Buildings (spec/75_buildings/DESIGN.md section 6) ────────────────────────
+
+TEST_F(TileToolTest, AClickPlacesABuildingAsOneUndoStep) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kHut);
+  // What stands in its box goes; the ground under it stays.
+  map().set_tiles({{3, 2}}, {1});
+  map().set_blocks({{3, 2}}, 0, {*genie::parse_block_shape("cube")});
+  stroke({{2, 2}});
+  ASSERT_EQ(map().buildings().all().size(), 1U);
+  const genie::placed_building b = map().buildings().all()[0];
+  EXPECT_EQ(b.at, (tile_coord{2, 2}));
+  EXPECT_EQ(b.size, (std::array<int32_t, 3>{2, 1, 2}));
+  EXPECT_EQ(map().get_tile({3, 2}), 1);
+  EXPECT_FALSE(genie::has_block(map(), {3, 2}, 0));
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(map().buildings().empty());
+  EXPECT_TRUE(genie::has_block(map(), {3, 2}, 0)) << "one step gives the blocks back too";
+  ASSERT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  EXPECT_EQ(map().buildings().all().size(), 1U);
+  EXPECT_FALSE(genie::has_block(map(), {3, 2}, 0));
+}
+
+TEST_F(TileToolTest, ADragPlacesBuildingsWithoutOverlap) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kHut);
+  stroke({{0, 0}, {5, 0}});
+  std::vector<int32_t> columns;
+  for (const auto& b : map().buildings().all())
+    columns.push_back(b.at.x);
+  EXPECT_EQ(columns, (std::vector<int32_t>{0, 2, 4}));
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(map().buildings().empty()) << "one stroke is one step";
+
+  // Another one in the way refuses it.
+  stroke({{2, 2}});
+  stroke({{1, 2}});
+  stroke({{3, 2}});
+  EXPECT_EQ(map().buildings().all().size(), 1U);
+}
+
+TEST_F(TileToolTest, ARectangleTakesWholeBuildings) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::rect, kHut);
+  stroke({{0, 0}, {4, 1}}); // five columns hold two
+  EXPECT_EQ(map().buildings().all().size(), 4U);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_TRUE(map().buildings().empty());
+}
+
+TEST_F(TileToolTest, TheBuildingBrushTurnsAndIsPickedFromAnyCell) {
+  write_tileset();
+  build_scene();
+  genie::tile_brush turned = kHut;
+  turned.turns = 1;
+  use(genie::tile_tool::brush, turned);
+  stroke({{1, 1}});
+  ASSERT_EQ(map().buildings().all().size(), 1U);
+  EXPECT_EQ(map().buildings().all()[0].size, (std::array<int32_t, 3>{1, 2, 2}));
+  EXPECT_EQ(map().buildings().all()[0].front(), genie::facing::west);
+
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{1, 2}}, /*alt=*/true);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_brush(), turned);
+
+  // `]` and `[` turn the brush.
+  frame(cell_screen({5, 5}));
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_RightBracket, true);
+  frame(cell_screen({5, 5}));
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_RightBracket, false);
+  frame(cell_screen({5, 5}));
+  EXPECT_EQ(ctx_->editor_manager->current_tile_brush().turns, 2);
+}
+
+TEST_F(TileToolTest, TheEraserTakesAWholeBuildingFromAnyCellOrPixel) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kHut);
+  stroke({{2, 4}}); // drawn from row 4 up to row 2: two levels
+  use(genie::tile_tool::erase, kTile1); // whatever the brush
+  stroke({{3, 4}});
+  EXPECT_TRUE(map().buildings().empty());
+  ctx_->editor_manager->undo(*ctx_);
+  ASSERT_EQ(map().buildings().all().size(), 1U);
+  stroke({{2, 2}}); // its roof
+  EXPECT_TRUE(map().buildings().empty());
+  ctx_->editor_manager->undo(*ctx_);
+  stroke({{2, 1}}); // past it
+  EXPECT_EQ(map().buildings().all().size(), 1U);
+
+  // And one with a picture, where the picture is.
+  use(genie::tile_tool::brush, kBooth);
+  stroke({{6, 4}});
+  ASSERT_EQ(map().buildings().all().size(), 2U);
+  use(genie::tile_tool::erase, kBooth);
+  stroke({{6, 4}});
+  EXPECT_EQ(map().buildings().all().size(), 1U);
+}
+
+TEST_F(TileToolTest, ABuildingTakesThePlaceOfABlockOutOfItsSize) {
+  write_tileset();
+  build_scene();
+  const genie::block_ref cube{*genie::parse_block_shape("cube")};
+  // As the brush stands, and a quarter further.
+  for (const int32_t level : {0, 1}) {
+    map().set_blocks({{-4, 0}, {-3, 0}}, level, cube);
+    map().set_blocks({{4, 3}, {4, 4}}, level, cube);
+    map().set_blocks({{-5, 5}, {-4, 5}, {-3, 5}}, level, cube); // another size
+  }
+  use(genie::tile_tool::brush, kHut);
+  stroke({{-3, 0}}); // the south face of its lowest level, right half
+  ASSERT_EQ(map().buildings().all().size(), 1U);
+  EXPECT_EQ(map().buildings().all()[0].at, (tile_coord{-4, 0}));
+  EXPECT_FALSE(genie::has_block(map(), {-4, 0}, 1));
+  stroke({{4, 4}});
+  ASSERT_EQ(map().buildings().all().size(), 2U);
+  const genie::placed_building* turned = map().buildings().at({4, 3}, 1);
+  ASSERT_TRUE(turned);
+  EXPECT_EQ(turned->at, (tile_coord{4, 3}));
+  EXPECT_EQ(turned->turns, 1);
+  stroke({{-4, 5}});
+  const genie::placed_building* over = map().buildings().at({-4, 5}, 0);
+  ASSERT_TRUE(over);
+  EXPECT_EQ(over->at, (tile_coord{-4, 5})) << "where the pointer is";
+  EXPECT_TRUE(genie::has_block(map(), {-5, 5}, 0));
+}
+
+TEST_F(TileToolTest, NothingElseIsPaintedIntoABuilding) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kHut);
+  stroke({{2, 2}});
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{2, 2}});
+  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {genie::tile_face::south, 0}), 0);
+  ctx_->editor_manager->set_blocks_mode(true);
+  genie::block_brush brush;
+  brush.on_surface = false;
+  ctx_->editor_manager->set_block_brush(brush);
+  stroke({{1, 2}, {2, 2}});
+  EXPECT_TRUE(genie::has_block(map(), {1, 2}, 0));
+  EXPECT_FALSE(genie::has_block(map(), {2, 2}, 0));
+  // The eraser of the Blocks mode takes the building.
+  ctx_->editor_manager->set_tile_tool(genie::tile_tool::erase);
+  stroke({{3, 2}});
+  EXPECT_TRUE(map().buildings().empty());
+}
+
+TEST_F(TileToolTest, ASideViewPlacesABuildingOnItsSlice) {
+  write_tileset();
+  build_scene();
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
+  ctx_->editor_manager->set_tile_slice(genie::tile_axis::row, 3);
+  use(genie::tile_tool::brush, kHut);
+  stroke({{2, -2}}); // column 2, level 1
+  ASSERT_EQ(map().buildings().all().size(), 1U);
+  EXPECT_EQ(map().buildings().all()[0].at, (tile_coord{2, 3}));
+  EXPECT_EQ(map().buildings().all()[0].level, 1);
 }

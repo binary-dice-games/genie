@@ -131,6 +131,10 @@ struct view_2d {
   /// Set for one upright object's overlays: `to_screen()` and `to_world()`
   /// then map points of a billboard standing on this ground point.
   std::optional<vec2> stand{};
+  /// The view keeps art on whole screen pixels (a camera with `"pixel_snap"`
+  /// and a whole zoom): what stands at a height that is none is rounded to one
+  /// (spec/75_buildings/DESIGN.md section 3.6). Not used by the projection.
+  bool whole_pixels = false;
   /// Side view: depth rows nearer than this turned coordinate
   /// (`turn_vector(world).y`) are not drawn (spec/55 DESIGN 3.3).
   std::optional<float> near_row{};

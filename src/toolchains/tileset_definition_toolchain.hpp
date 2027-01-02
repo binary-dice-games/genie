@@ -32,7 +32,7 @@ class tileset_definition_toolchain : public toolchain {
   }
 
   uint32_t output_version() const override {
-    return 1;
+    return 2; // 2: buildings (spec/75_buildings)
   }
 
   bool supports_thumbnail() const override {

@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_read.cpp
 /// @brief The read-only MCP tools (spec/22_mcp_server/DESIGN.md section 5.2).
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
@@ -13,6 +14,7 @@
 #include "src/editor/scene_preview.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/editor/building_tools.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/component.hpp"
@@ -441,6 +443,21 @@ json list_assets(tool_context& tc, const json& a) {
   return out;
 }
 
+/// @brief The directions building @p group has pictures for, by view.
+json building_pictures_json(tool_context& tc, const tileset_asset& tileset, const tile_group& group) {
+  json out = json::object();
+  const auto atlas = std::dynamic_pointer_cast<atlas_asset>(
+      tc.ctx.asset_manager->load_sync(tileset.definition().atlas, "AtlasAsset"_key));
+  if (!atlas || atlas->state() != "loaded"_key)
+    return out;
+  constexpr std::pair<const char*, view_pitch> kViews[] = {
+      {"isometric", view_pitch::isometric}, {"top", view_pitch::top}, {"side", view_pitch::side}};
+  for (const auto& [name, pitch] : kViews)
+    if (const auto drawn = drawn_directions(tileset, *atlas, group, pitch); !drawn.empty())
+      out[name] = drawn;
+  return out;
+}
+
 json get_asset(tool_context& tc, const json& a) {
   if (!tc.ctx.asset_manager)
     throw tool_error("not_supported", "no asset manager");
@@ -468,10 +485,16 @@ json get_asset(tool_context& tc, const json& a) {
   if (auto* tileset = dynamic_cast<tileset_asset*>(as.get())) {
     json groups = json::array();
     for (const auto& g : tileset->definition().groups) {
-      const bool terrain = g.kind == tile_group_kind::Terrain;
-      json group = {{"id", g.id}, {"name", g.name}, {"kind", terrain ? "terrain" : "stamp"}};
-      if (!terrain)
+      const bool stamp = g.kind == tile_group_kind::Stamp;
+      json group = {{"id", g.id}, {"name", g.name},
+          {"kind", stamp ? "stamp" : g.kind == tile_group_kind::Terrain ? "terrain" : "building"}};
+      if (stamp)
         group["size"] = g.size;
+      if (g.kind == tile_group_kind::Building) {
+        group["box"] = g.box;
+        group["variants"] = g.variants.size();
+        group["pictures"] = building_pictures_json(tc, *tileset, g);
+      }
       if (g.block_depth)
         group["block_depth"] = g.block_depth;
       groups.push_back(std::move(group));

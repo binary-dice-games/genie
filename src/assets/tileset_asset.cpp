@@ -229,6 +229,106 @@ int32_t tileset_asset::image_at(const tile_def& tile, const atlas_asset& atlas, 
   return images.frames.first + tile_frame_at(tile, images.frames.count, time_seconds, loop);
 }
 
+namespace {
+
+/// @brief How far @p image of building @p g reaches past its box in a view of
+///        @p pitch, as an offset in cells of the ground.
+float picture_margin(const tileset_grid& grid, const tile_group& g, const atlas_image_entry& image, view_pitch pitch) {
+  const bool isometric = pitch == view_pitch::isometric;
+  const float cells = isometric ? std::sqrt(2.0f) / static_cast<float>(std::max(grid.isometric_width, 1))
+                                : 1.0f / std::max(grid.tile_size.x, 1.0f);
+  const vec2 size = image.pixel_size * cells;
+  const bool centred = image.pivot == vec2{0.5f, 0.5f}; // it has no pivot of its own
+  const float w = static_cast<float>(g.box[0]), d = static_cast<float>(g.box[1]), h = static_cast<float>(g.box[2]);
+  // From the near corner (isometric), or the middle of the near edge.
+  const float side = isometric ? std::min(w, d) * std::sqrt(0.5f) : std::min(w, d) * 0.5f;
+  const float wide = centred ? size.x * 0.5f : std::max(image.pivot.x, 1.0f - image.pivot.x) * size.x;
+  const float up = (centred ? 1.0f : image.pivot.y) * size.y, down = centred ? 0.0f : (1.0f - image.pivot.y) * size.y;
+  const float across = std::max(wide - side, 0.0f);
+  const float along = std::max({up - h, down, 0.0f});
+  // A screen offset on a ground seen along its diagonal at half its depth.
+  return isometric ? (across + 2.0f * along) * std::sqrt(0.5f) : std::max(across, along);
+}
+
+} // namespace
+
+void tileset_asset::resolve_pictures(const atlas_asset& atlas) const {
+  const content& c = *content_;
+  if (pictures_revision_ != c.revision || pictures_generation_ != atlas.generation()) {
+    pictures_generation_ = atlas.generation();
+    pictures_revision_ = c.revision;
+    pictures_.clear();
+    pictures_margin_ = 0.0f;
+    const auto resolve = [&](const std::string& name, int undirected) {
+      building_pictures out;
+      out.first.fill(-1);
+      if (name.empty())
+        return out;
+      atlas_handle found = atlas.find_still(name);
+      if (!found)
+        found = atlas.find_animation(name);
+      if (found && found.set >= 0) {
+        const baked::atlas_set_record& set = atlas.direction_set(found.set);
+        out.count = set.count;
+        for (int slot = 0; slot < kDirectionSlots; ++slot)
+          if (set.members >> slot & 1)
+            out.first[static_cast<size_t>(slot)] = set.first[static_cast<size_t>(slot)];
+        out.mirrored = set.mirrored & set.members;
+      } else if (found) {
+        out.count = found.sequence.count;
+        out.first[static_cast<size_t>(undirected)] = found.sequence.first;
+      } else {
+        // One direction alone forms no set.
+        for (int slot = 0; slot < kDirectionSlots; ++slot) {
+          const std::string member = name + "-" + std::string{kDirectionNames[static_cast<size_t>(slot)]};
+          atlas_handle one = atlas.find_still(member);
+          if (!one)
+            one = atlas.find_animation(member);
+          if (!one || out.count)
+            continue;
+          out.count = one.sequence.count;
+          out.first[static_cast<size_t>(slot)] = one.sequence.first;
+        }
+      }
+      return out;
+    };
+    constexpr int kDown = 0, kDownLeft = 14;
+    for (const tile_group& g : c.def.groups)
+      if (g.kind == tile_group_kind::Building)
+        for (const auto& variant : g.variants)
+          if (const tile_def* t = c.tile(variant[0])) {
+            auto& by_pitch = pictures_[t->id];
+            const auto of = [&](view_pitch p) -> building_pictures& { return by_pitch[static_cast<size_t>(p)]; };
+            of(view_pitch::isometric) = resolve(c.def.grid.isometric_width ? t->image : std::string{}, kDownLeft);
+            // An isometric picture without a direction is none of the front.
+            of(view_pitch::top) = resolve(t->image_top.empty() ? t->image : t->image_top,
+                t->image_top.empty() && c.def.grid.isometric_width ? kDownLeft : kDown);
+            of(view_pitch::side) = resolve(t->image_side, kDown);
+            for (const view_pitch p : {view_pitch::isometric, view_pitch::top, view_pitch::side})
+              for (const int32_t first : of(p).first)
+                for (int32_t i = first; first >= 0 && i < first + of(p).count; ++i)
+                  pictures_margin_ = std::max(pictures_margin_, picture_margin(c.def.grid, g, atlas.image(i), p));
+          }
+  }
+}
+
+float tileset_asset::building_margin(const atlas_asset& atlas) const {
+  resolve_pictures(atlas);
+  return pictures_margin_;
+}
+
+const tileset_asset::building_pictures& tileset_asset::pictures_of(
+    const tile_def& tile, const atlas_asset& atlas, view_pitch pitch) const {
+  resolve_pictures(atlas);
+  static const building_pictures kNone = [] {
+    building_pictures none;
+    none.first.fill(-1);
+    return none;
+  }();
+  const auto it = pictures_.find(tile.id);
+  return it == pictures_.end() ? kNone : it->second[static_cast<size_t>(pitch)];
+}
+
 int32_t tileset_asset::frame_count(const tile_def& tile, const atlas_asset& atlas) const {
   return images_of(tile, atlas).frames.count;
 }
@@ -262,10 +362,15 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
     return out;
   const vec2 page = atlas->page_size();
   for (const auto& t : definition().tiles) {
+    const tile_group* g = group(t.group);
+    if (g && g->kind == tile_group_kind::Building)
+      continue; // no tile of a cell: its map grows by where it stands
     const int32_t image = images_of(t, *atlas).still;
     if (image < 0)
       continue;
     const atlas_image_entry* entry = &atlas->image(image);
+    if (entry->diamond)
+      continue; // fitted to its cell
     float w = (entry->uv.max.x - entry->uv.min.x) * page.x;
     float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
     float extra_w = std::max(0.0f, w - definition().grid.tile_size.x);
@@ -572,6 +677,7 @@ void tileset_asset::sync_fields() {
   (*this)["atlas"_key] = def.atlas;
   dynamic_ptr grid_d{key_t{0U}, {}};
   (*grid_d)["tile_size"_key] = std::vector<float>{def.grid.tile_size.x, def.grid.tile_size.y};
+  (*grid_d)["isometric_width"_key] = def.grid.isometric_width;
   (*this)["grid"_key] = grid_d;
   (*this)["next_tile_id"_key] = def.next_tile_id;
 
@@ -581,7 +687,7 @@ void tileset_asset::sync_fields() {
     auto rec = dynamic::create_instance("genie"_key, "TileGroup"_key);
     (*rec)["id"_key] = g.id;
     (*rec)["name"_key] = g.name;
-    (*rec)["kind"_key] = key_t{g.kind == tile_group_kind::Terrain ? "Terrain" : "Stamp"};
+    (*rec)["kind"_key] = key_t{group_kind_name(g.kind)};
     (*rec)["color"_key] = std::vector<float>(g.color.begin(), g.color.end());
     (*rec)["size"_key] = std::vector<int32_t>{g.size[0], g.size[1]};
     (*rec)["anchor"_key] = std::vector<int32_t>{g.anchor[0], g.anchor[1]};
@@ -591,6 +697,7 @@ void tileset_asset::sync_fields() {
     (*rec)["variants"_key] = variants;
     (*rec)["variant_weights"_key] = g.variant_weights;
     (*rec)["block_depth"_key] = g.block_depth;
+    (*rec)["box"_key] = std::vector<int32_t>(g.box.begin(), g.box.end());
     (*rec)["properties"_key] = properties_dynamic(g.properties);
     (*groups)[i] = rec;
   }
@@ -602,6 +709,8 @@ void tileset_asset::sync_fields() {
     auto rec = dynamic::create_instance("genie"_key, "Tile"_key);
     (*rec)["id"_key] = t.id;
     (*rec)["image"_key] = t.image;
+    (*rec)["image_top"_key] = t.image_top;
+    (*rec)["image_side"_key] = t.image_side;
     (*rec)["animation"_key] = t.animation;
     (*rec)["frame_rate"_key] = t.frame_rate;
     (*rec)["group"_key] = t.group;
@@ -667,10 +776,10 @@ std::string string_param(const dynamic& p, const char* name) {
 
 tile_group_kind kind_param(const dynamic& p) {
   if (const field* f = p.findField("kind"_key)) {
-    if (f->is<key_t>())
-      return f->as<key_t>() == "Stamp"_key ? tile_group_kind::Stamp : tile_group_kind::Terrain;
-    if (f->is<std::string>())
-      return f->as<std::string>() == "Stamp" ? tile_group_kind::Stamp : tile_group_kind::Terrain;
+    const key_t kind = f->is<key_t>() ? f->as<key_t>() : f->is<std::string>() ? key_t{f->as<std::string>()} : key_t{0U};
+    for (const tile_group_kind k : {tile_group_kind::Stamp, tile_group_kind::Building})
+      if (kind == key_t{group_kind_name(k)})
+        return k;
   }
   return tile_group_kind::Terrain;
 }
@@ -693,8 +802,8 @@ void register_records() {
     proto->addField("id"_rkey, field{int32_t{0}, attr<DisplayName>("Id")});
     proto->addField("name"_rkey, field{std::string{}, attr<DisplayName>("Name")});
     proto->addField("kind"_rkey, field{"Terrain"_key, attr<DisplayName>("Kind"),
-                                       attr<Description>("\"Terrain\" or \"Stamp\"."),
-                                       attr<Enum>(Enum::table{{"Terrain", 0}, {"Stamp", 1}})});
+                                       attr<Description>("\"Terrain\", \"Stamp\" or \"Building\"."),
+                                       attr<Enum>(Enum::table{{"Terrain", 0}, {"Stamp", 1}, {"Building", 2}})});
     proto->addField("color"_rkey, field{std::vector<float>{1, 1, 1, 1}, attr<DisplayName>("Color")});
     proto->addField("size"_rkey, field{std::vector<int32_t>{1, 1}, attr<DisplayName>("Size")});
     proto->addField("anchor"_rkey, field{std::vector<int32_t>{0, 0}, attr<DisplayName>("Anchor")});
@@ -703,16 +812,21 @@ void register_records() {
     proto->addField("block_depth"_rkey, field{int32_t{0}, attr<DisplayName>("Block Depth"),
                                               attr<Description>("Rows of the top face of a block stamp, whose layout "
                                                                 "is an unfolded box; 0 for an ordinary stamp.")});
+    proto->addField("box"_rkey, field{std::vector<int32_t>{1, 1, 1}, attr<DisplayName>("Box"),
+                                      attr<Description>("A building's cells along x and y, and its levels, with its "
+                                                        "front to the south (spec/75_buildings).")});
     proto->addField("properties"_rkey, field{dynamic_ptr{}, attr<DisplayName>("Properties")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Tile Group"));
     (*proto)[dynamic::CLASS].addAttribute(
-        attr<Description>("A terrain or stamp group of a tileset (read-only view; edit through the tileset)."));
+        attr<Description>("A terrain, stamp or building group of a tileset (read-only view; edit through the tileset)."));
     dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<dynamic>("genie"_key, "TileGroup"_key));
   }
   {
     auto proto = dynamic_ptr{"Tile"_rkey, {}};
     proto->addField("id"_rkey, field{int32_t{0}, attr<DisplayName>("Id")});
     proto->addField("image"_rkey, field{std::string{}, attr<DisplayName>("Image")});
+    proto->addField("image_top"_rkey, field{std::string{}, attr<DisplayName>("Top Image")});
+    proto->addField("image_side"_rkey, field{std::string{}, attr<DisplayName>("Side Image")});
     proto->addField("animation"_rkey, field{std::string{}, attr<DisplayName>("Animation")});
     proto->addField("frame_rate"_rkey, field{8.0f, attr<DisplayName>("Frame Rate")});
     proto->addField("group"_rkey, field{int32_t{0}, attr<DisplayName>("Group")});
@@ -745,7 +859,7 @@ void register_tileset_asset() {
                                       attr<Description>("Sandbox-relative .atlas path every tile image comes from."),
                                       attr<Category>("Content"), attr<ScriptReadOnly>()});
   proto->addField("grid"_rkey, field{dynamic_ptr{}, attr<DisplayName>("Grid"),
-                                     attr<Description>("{tile_size}: a cell in atlas pixels."),
+                                     attr<Description>("{tile_size, isometric_width}: a cell, and the width of its diamond in isometric art, in atlas pixels."),
                                      attr<Category>("Content"), attr<ScriptReadOnly>()});
   proto->addField("next_tile_id"_rkey, field{int32_t{1}, attr<DisplayName>("Next Tile Id"), attr<Category>("Content"),
                                              attr<ScriptReadOnly>()});

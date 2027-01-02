@@ -350,9 +350,6 @@ tile_group crop_stamp(const tile_group& group, const stamp_region& region) {
   return out;
 }
 
-namespace {
-
-/// @brief @p variant of stamp @p g if it has it, else a random one by weight.
 int32_t pick_variant(const tile_group& g, int32_t variant, tile_coord cell, int32_t seed) {
   if (variant >= 0 && variant < static_cast<int32_t>(g.variants.size()))
     return variant;
@@ -362,8 +359,6 @@ int32_t pick_variant(const tile_group& g, int32_t variant, tile_coord cell, int3
   const int32_t picked = pick_weighted(choices, cell, seed ^ 0x5A17);
   return picked ? picked - 1 : 0;
 }
-
-} // namespace
 
 paint_result place_stamp(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group,
     int32_t variant, int32_t seed, const stamp_region& region) {

@@ -672,7 +672,20 @@ std::shared_ptr<genie::tileset_asset> nav_tileset() {
   add(2, "None");
   add(3, "RampRight");
   add(4, "None", 25.0f);
-  def.next_tile_id = 5;
+  // Building 5: 2 x 4 cells and two levels.
+  genie::tile_group house;
+  house.id = 1;
+  house.name = "house";
+  house.kind = genie::tile_group_kind::Building;
+  house.box = {2, 4, 2};
+  house.variants = {{5}};
+  def.groups.push_back(house);
+  genie::tile_def look;
+  look.id = 5;
+  look.group = 1;
+  def.tiles.push_back(look);
+  def.next_group_id = 2;
+  def.next_tile_id = 6;
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   ts->set_definition(def);
   (*ts)["state"_key] = "loaded"_key;
@@ -755,6 +768,27 @@ TEST_F(NavManagerTest, PathAvoidsTileWall) {
   ASSERT_TRUE(path.has_value());
   for (const auto& p : *path)
     EXPECT_FALSE(p.x > 0.0f && p.x < 20.0f && p.y > -40.0f && p.y < 60.0f) << p.x << "," << p.y;
+}
+
+TEST_F(NavManagerTest, PathGoesRoundABuilding) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, -3, -3, 3, 3, 2);
+  // Turned: 4 x 2 cells, at x in [-40, 40], y in [0, 40].
+  map->set_tiles({{-2, 0}}, {5}, std::nullopt, {genie::tile_face::building_west, 0});
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  params.bounds_margin = 40.0f;
+  nav->bake(*sc, params);
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 20.0f}));
+  const auto path = nav->find_path(*sc, {0.0f, -20.0f}, {0.0f, 60.0f});
+  ASSERT_TRUE(path.has_value());
+  bool round = false;
+  for (const auto& p : *path) {
+    EXPECT_FALSE(p.x > -40.0f && p.x < 40.0f && p.y > 0.0f && p.y < 40.0f) << p.x << "," << p.y;
+    round = round || std::abs(p.x) > 40.0f;
+  }
+  EXPECT_TRUE(round);
 }
 
 // -- Tile walls (spec/53_view_directions/DESIGN.md section 3.7) --------------

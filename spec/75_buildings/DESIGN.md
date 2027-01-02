@@ -1,6 +1,6 @@
 # 75_buildings -- boxes of cells drawn with pre-rendered art
 
-Status: design, not implemented. Steps: [PLAN.md](PLAN.md).
+Status: implemented. Steps: [PLAN.md](PLAN.md).
 
 Builds on [../71_block_shapes/DESIGN.md](../71_block_shapes/DESIGN.md) (shapes,
 solid colors, draw order), [../61_isometric_view/DESIGN.md](../61_isometric_view/DESIGN.md)
@@ -98,9 +98,11 @@ chunk entries `[cx, cy, face, level, ids]`. The id is the variant's tile.
   covers, on its lowest level, whichever way it is turned. Turned east or west it
   covers D x W cells.
 - Needs a map that `takes_structure()` (57 section 3.2).
-- **What a building covers it owns.** Its cells show and collide no block, wall,
-  ramp or floor of their own, except the floor under it and the floor on top of
-  it. Placing one removes them; whatever a raw write leaves there is ignored.
+- **What a building covers it owns.** Placing one removes the blocks, walls, ramps
+  and floors inside its box, except the floor under it and the floor on top of it.
+  The editor and MCP do not paint blocks or walls into one. Whatever a raw write
+  (`set_tiles()`, a `box` that grew) puts there stays: it is drawn and solid, and
+  nothing is promised about its order against the building.
 - Two buildings never overlap. Placing refuses it. If raw writes or a changed
   `box` make two overlap, the first by level, row and column counts, and the other
   is neither drawn nor solid, with one warning.
@@ -163,9 +165,11 @@ One upright card, never foreshortened, as 61 draws sprites.
 - **Pivot.** The image's pivot pixel lies on the box's near corner (isometric: the
   south corner of the diamond, in any direction) or on the middle of its near edge
   (`Top`, `Side`), at the height of its lowest level.
-- **Default pivot**, for an image that sets none in the atlas's `"pivots"`: its
+- **Default pivot**, for an image whose pivot is the unset one, its middle in the atlas's `"pivots"`: its
   bottom edge, with the image centred on the box's width. So a picture cut to its
   box needs no pivot, and one with a painted shadow or a wide roof needs one.
+- A level is no whole number of pixels high, so where whole pixels are asked for
+  (3.6) a card on an upper level is moved to the nearest one.
 - The picture may leave the box on any side: antennas, awnings, chimneys. Chunk
   bounds grow by box and picture, as they do by `overhang()`. What leaves the box
   is ordered with the box, so a far overhang can cover a neighbour wrongly.
@@ -191,9 +195,10 @@ characters, text. With `"pixel_snap"` the zoom is a whole number, as today.
 
 ### 3.7 Diamond ground
 
-Terrains, stamps and loose tiles may say `"art": "Diamond"` (baked per tile): the
-image is the 2:1 picture of a flat cell. It is an ordinary floor tile with other
-texture coordinates: the cell's corners take the middles of the image's edges.
+The atlas's `.meta` names the images that are 2:1 pictures of a flat cell:
+`"diamonds": ["road", "grass*"]`, where a final `*` stands for any ending. Any tile
+can use one. On a floor or a block's top it is fitted to the cell with other texture
+coordinates: the cell's corners take the middles of the image's edges.
 
 | Cell corner | On the image |
 |---|---|
@@ -205,12 +210,11 @@ texture coordinates: the cell's corners take the middles of the image's edges.
 - On screen the cell is exactly that diamond, so each pixel shows its own texel
   (3.6). In turned and top views the art turns with the ground like any floor.
 - Terrains, transitions, collision, animation and upper floors work unchanged.
-  Only the floor and `Top` surfaces take such a tile; painting it on a wall or
-  ramp is refused.
-- The toolchain fills transparent pixels inside the diamond from their neighbours,
-  with full alpha: artists' stepped edges differ by a pixel from what the GPU
-  covers, which would leave holes between tiles. Alpha further than two pixels from
-  the edge is kept.
+  On a wall such an image is a picture like any other.
+- The toolchain makes the pixels within two of the diamond's edge opaque, filling
+  the transparent ones from their neighbours: artists' stepped edges differ by a
+  pixel from what the GPU covers, which would leave holes between tiles. All other
+  alpha is kept.
 - Its normal map is authored on the screen, so its directions are turned back an
   eighth at bake.
 - Ground with thickness (a raised kerb, a cliff) is a building of 1 x 1 cells.
@@ -219,17 +223,17 @@ texture coordinates: the cell's corners take the middles of the image's edges.
 
 1. `expand_tilemap_cells()` emits one entry per visible building, named by its
    anchor and face. The quad tree finds it by its whole extent.
-2. Cull volumes and slices (67) test it once, at the middle of its box's footprint
-   and half a level above its lowest floor, like a wall: shown, faded or hidden
-   whole.
+2. Cull volumes and slices (67) test it once, at the cell in the middle of its
+   footprint and on its lowest level, like a wall: shown, faded or hidden whole.
 3. **Order.** `volume_item` carries the building's shape. Blocks have a total order
-   because cells are equal boxes; boxes of several cells do not. In each screen
-   strip of `block_draw_order()` a building is therefore one entry in the chain of
-   cells:
-   - cells before its far side or under it come first, cells past its near side or
-     on top of it after;
-   - chains of several strips are joined by the topological sort objects already
-     use.
+   because cells are equal boxes; boxes of several cells do not. Two boxes that do
+   not intersect always have an axis that separates them (x, y or height), and
+   which of them the viewer meets first follows from it. So as soon as one box of
+   several cells is drawn, `volume_draw_order()` gives up the chain of cells and
+   ties every two items whose screen rectangles overlap in a strip; the
+   topological sort that objects already use makes one order of the ties. (Making
+   a building one entry in the chain, the first idea, fails where two cells that
+   the chain puts on either side of it are themselves not comparable.)
 
    Without buildings the total order stays, at its present cost. Axis-aligned boxes
    can form a cycle only if at least three overlap each other on screen at different
@@ -277,7 +281,7 @@ reach past that chunk.
   pixels (the picture's alpha, then the box).
 - **Without art.** *New building* in the panel takes a name, a size and a color
   and writes the entry to the tileset's source, as the tileset editor does (51).
-  With a block-out under the pointer it proposes that size.
+  It proposes the size of the block-out the pointer was last over.
 - **Guide.** *Show guides* draws the box over the building. *Export guide* writes
   the box's outline as a PNG at art scale with its pivot, per direction, for a
   layer in the paint program (71 section 7.1).
@@ -290,7 +294,6 @@ reach past that chunk.
 
 ```json
 "grid": {"tile_size": [64, 64], "isometric_width": 128},
-"terrains": [{"name": "road", "art": "Diamond"}],
 "buildings": [
   {"name": "house", "box": [2, 2, 1]},
   {"name": "factory", "box": [3, 2, 2], "shadow": "None", "solid": ["###", "##."],
@@ -300,8 +303,8 @@ reach past that chunk.
 
 `"images"` has one entry per variant, default the building's name. An image that
 does not exist is a warning, not an error (goal 2). A box out of range, a `solid`
-that does not match the box, an `isometric_width` that is no multiple of 4 and a
-diamond tile whose image is not `isometric_width` by half of it fail the bake.
+that does not match the box, an `isometric_width` that is no multiple of 4 and, in
+the atlas, a diamond that is not twice as wide as high fail the bake.
 
 Baked: the tileset's format version goes to 4, the atlas's goes up by one.
 
@@ -326,15 +329,16 @@ four faces.
 ### 7.3 MCP
 
 `place_buildings` (several at once, with the refused ones in the answer) and
-`remove_buildings`; `get_tilemap` and `get_tilemap_cells` list buildings; the
-tileset listing shows name, box and drawn directions. Artists' agents get
+`remove_buildings`; `get_tilemap` and `get_tilemap_cells` list buildings; the paint
+tools skip cells inside one and count them as `inside_buildings`; the tileset
+listing shows name, box and, under `pictures`, the drawn directions of each view. Artists' agents get
 `export_building_guides`.
 
 ### 7.4 GLB importer
 
 `--output building` writes, for each `--view`, the directions asked for as one set,
-and a `"buildings"` entry whose box is the model's bounds in cells. Block stamps
-stay for existing content.
+and a `"buildings"` entry whose box is the model's bounds in cells. Importing again
+keeps what was added to the entry and to the tileset.
 
 ## 8. Design decisions
 
@@ -391,5 +395,6 @@ stay for existing content.
 - No wish or bison change is expected.
 - Depends on 71 for shapes and order, 64 for slots, 57 for faces. A change to
   `block_draw_order()` must keep buildings in its tests.
-- Supersedes 62 section 5 (block stamps) for new isometric content.
+- Replaces 62 section 5 (block stamps), which are removed: nothing used them, their
+  art is hard to draw by hand, and a building does the same job with one picture.
 - 72's measurements of the draw order are the baseline for section 4, item 3.

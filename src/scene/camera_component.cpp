@@ -36,20 +36,27 @@ color4 camera_component::background_color() const {
 }
 
 camera_component::pixel_view camera_component::snap_to_pixels(
-    vec2 position, float zoom, float viewport_w, float viewport_h) {
+    vec2 position, float zoom, float viewport_w, float viewport_h, const view_2d& look) {
   // A few pixels of window padding must not drop 2x to 1x: whole steps
   // within 6% count (720 px tall / 360 units through a padded panel).
   const float z = std::max(1.0f, std::floor(zoom * 1.06f));
-  // screen = (world - p) * z + v/2 is integral for integral world when
-  // p * z - v/2 is integral: round that, then solve for p.
-  auto snap = [z](float p, float v) { return (std::round(p * z - v * 0.5f) + v * 0.5f) / z; };
-  return {{snap(position.x, viewport_w), snap(position.y, viewport_h)}, z};
+  // The world origin is drawn at v/2 - c * z, where c is the camera in screen
+  // directions: turned, foreshortened and with its height (`-lift`) up the
+  // screen. Round c * z - v/2, then solve for the camera.
+  auto snap = [z](float c, float v) { return (std::round(c * z - v * 0.5f) + v * 0.5f) / z; };
+  const vec2 turned = look.turn_vector(position);
+  const float x = snap(turned.x, viewport_w);
+  if (look.pitch == view_pitch::side) // the row's depth is not seen, the height is
+    return {look.unturn_vector({x, turned.y}), z, -snap(look.lift, viewport_h)};
+  const float squash = look.ground_squash();
+  const float y = (snap(turned.y * squash + look.lift, viewport_h) - look.lift) / squash;
+  return {look.unturn_vector({x, y}), z, -look.lift};
 }
 
 camera_component::pixel_view camera_component::snap_to_reference(
-    vec2 position, float zoom, float viewport_h, float reference_w, float reference_h) {
+    vec2 position, float zoom, float viewport_h, float reference_w, float reference_h, const view_2d& look) {
   const float scale = viewport_h / reference_h;
-  pixel_view out = snap_to_pixels(position, zoom / scale, reference_w, reference_h);
+  pixel_view out = snap_to_pixels(position, zoom / scale, reference_w, reference_h, look);
   out.zoom *= scale;
   return out;
 }

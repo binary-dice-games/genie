@@ -415,10 +415,12 @@ void write_mcp_tileset(genie::context& gs) {
   std::filesystem::create_directories(gs.resource_dir / "tilesets");
   bdg::genie::test::write_baked_tileset(gs.resource_dir / "tilesets/m.tileset", R"({"atlas": "textures/m.atlas",
     "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
-               {"id": 3, "name": "crate", "kind": "Stamp", "size": [2, 2], "block_depth": 1, "variants": [[3, 0, 4, 5]]}],
+               {"id": 3, "name": "crate", "kind": "Stamp", "size": [2, 2], "block_depth": 1, "variants": [[3, 0, 4, 5]]},
+               {"id": 4, "name": "house", "kind": "Building", "box": [3, 2, 2], "variants": [[6]]}],
     "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2},
               {"id": 3, "image": "c", "group": 3, "stamp_cell": [0, 0]}, {"id": 4, "image": "c", "group": 3, "stamp_cell": [0, 1]},
-              {"id": 5, "image": "c", "group": 3, "stamp_cell": [1, 1]}]})");
+              {"id": 5, "image": "c", "group": 3, "stamp_cell": [1, 1]},
+              {"id": 6, "image": "house", "group": 4}]})");
 }
 
 } // namespace
@@ -454,7 +456,7 @@ TEST_F(McpTest, PaintTilesIsOneUndoStep) {
 TEST_F(McpTest, PaintTilesTakesATileByItsName) {
   with_context([](genie::context& gs) { write_mcp_tileset(gs); });
   const json asset = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
-  ASSERT_EQ(asset["tiles"].size(), 5U);
+  ASSERT_EQ(asset["tiles"].size(), 6U);
   EXPECT_EQ(asset["tiles"][1], (json{{"id", 2}, {"name", "w"}, {"group", 2}}));
   EXPECT_EQ(asset["groups"][2]["size"], json({2, 2}));
   EXPECT_EQ(asset["groups"][2]["block_depth"], 1);
@@ -476,6 +478,56 @@ TEST_F(McpTest, PaintTilesTakesATileByItsName) {
   EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "nope"}, {"cells", cells}})["code"], "not_found");
   EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "c"}, {"cells", cells}})["code"], "invalid_argument")
       << "three tiles show that image";
+}
+
+TEST_F(McpTest, BuildingsArePlacedListedAndRemoved) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  const json asset = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
+  EXPECT_EQ(asset["groups"][3]["kind"], "building");
+  EXPECT_EQ(asset["groups"][3]["box"], json({3, 2, 2}));
+  EXPECT_EQ(asset["groups"][3]["pictures"], json::object()) << "nobody drew it";
+  ok("create_scene", {{"name", "S"}});
+  const auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  const size_t depth = undo_depth();
+  const json placed = ok("place_buildings", {{"object", id},
+      {"buildings", json::array({json{{"name", "house"}, {"x", 0}, {"y", 0}},
+                        json{{"name", "house"}, {"x", 2}, {"y", 1}},
+                        json{{"name", "house"}, {"x", 5}, {"y", 0}, {"facing", "East"}}})}});
+  EXPECT_EQ(undo_depth(), depth + 1);
+  ASSERT_EQ(placed["placed"].size(), 2U) << placed.dump();
+  EXPECT_EQ(placed["placed"][1]["size"], json({2, 3, 2}));
+  ASSERT_EQ(placed["refused"].size(), 1U);
+  EXPECT_EQ(placed["refused"][0]["blocked_by"]["x"], 0);
+
+  EXPECT_EQ(ok("get_tilemap", {{"object", id}})["buildings"], (json{{"house", 2}}));
+  const json near = ok("get_tilemap_cells", {{"object", id}, {"rect", {6, 2, 9, 9}}});
+  EXPECT_EQ(near["buildings"],
+      json::array({json{{"name", "house"}, {"x", 5}, {"y", 0}, {"level", 0}, {"facing", "East"}, {"size", {2, 3, 2}}}}));
+
+  // Blocks and walls stay out of it.
+  const json blocks = ok("paint_blocks", {{"object", id}, {"rect", {2, 0, 3, 0}}});
+  EXPECT_EQ(blocks["changed"], 1);
+  EXPECT_EQ(blocks["inside_buildings"], 1);
+  EXPECT_EQ(ok("paint_tiles", {{"object", id}, {"tile", "w"}, {"face", "south"}, {"rect", {0, 0, 0, 0}}})["changed"], 0);
+  EXPECT_EQ(ok("paint_tiles", {{"object", id}, {"tile", "w"}, {"rect", {0, 0, 0, 0}}})["changed"], 1) << "its ground";
+
+  const json removed = ok("remove_buildings", {{"object", id}, {"cells", json::array({json::array({1, 1})})}});
+  ASSERT_EQ(removed["removed"].size(), 1U);
+  EXPECT_EQ(removed["removed"][0]["x"], 0);
+  EXPECT_EQ(ok("get_tilemap", {{"object", id}})["buildings"], (json{{"house", 1}}));
+  ok("undo");
+  EXPECT_EQ(ok("get_tilemap", {{"object", id}})["buildings"], (json{{"house", 2}}));
+
+  const json one = json::array({json{{"name", "barn"}, {"x", 0}, {"y", 9}}});
+  EXPECT_EQ(fail("place_buildings", {{"object", id}, {"buildings", one}})["code"], "not_found");
+  EXPECT_EQ(fail("remove_buildings", {{"object", id}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"group", 4}, {"rect", {9, 9, 9, 9}}})["code"], "invalid_argument");
+  const json guides = ok("export_building_guides", {{"tileset", "tilesets/m.tileset"}});
+  EXPECT_EQ(guides["files"].size(), 4U) << "no isometric ones without an isometric_width";
 }
 
 TEST_F(McpTest, PaintBlocksFillsRecolorsAndErasesInOneUndoStepEach) {

@@ -63,6 +63,10 @@ float tile_random(tile_coord c, int32_t seed, uint32_t salt = 0);
 /// @return The chosen id, or 0 if no candidate has a positive weight.
 int32_t pick_weighted(const std::vector<tile_candidate>& candidates, tile_coord c, int32_t seed);
 
+/// @brief @p variant of stamp or building @p group if it has it, else one picked
+///        by weight for @p cell and @p seed.
+int32_t pick_variant(const tile_group& group, int32_t variant, tile_coord cell, int32_t seed);
+
 /**
  * @brief Paints terrain group @p group over @p cells (DESIGN 4.3): sets
  *        every vertex of the painted cells to @p group, propagates

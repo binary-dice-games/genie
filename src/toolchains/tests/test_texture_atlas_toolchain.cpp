@@ -13,8 +13,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace toolchains = bdg::genie::toolchains;
@@ -911,6 +913,75 @@ TEST_F(TextureAtlasToolchainTest, BadBordersFail) {
       make_input(256, ", \"borders\": [{\"image\": \"nope\", \"border\": [1, 1, 1, 1]}]"), outputs, error));
   EXPECT_FALSE(toolchain.process(
       make_input(256, ", \"borders\": [{\"image\": \"panel\", \"border\": [1, 1]}]"), outputs, error));
+}
+
+// ── Diamonds (spec/75_buildings/DESIGN.md section 3.7) ───────────────────────
+
+TEST_F(TextureAtlasToolchainTest, DiamondsAreOpaqueAlongTheirEdgeWithNormalsTurnedToTheCell) {
+  constexpr int kW = 32, kH = 16;
+  // From the screen's edge of the diamond, in pixels; positive inside.
+  const auto inside = [](int x, int y) {
+    return (16.0f - std::abs(static_cast<float>(x) - 15.5f) - 2.0f * std::abs(static_cast<float>(y) - 7.5f)) /
+        std::sqrt(5.0f);
+  };
+  // Drawn a pixel short of its edge, half transparent in the middle.
+  std::vector<uint8_t> pixels(kW * kH * 4, 0);
+  for (int y = 0; y < kH; ++y)
+    for (int x = 0; x < kW; ++x)
+      if (inside(x, y) > 1.0f) {
+        uint8_t* p = &pixels[static_cast<size_t>(y * kW + x) * 4];
+        p[0] = 200;
+        p[3] = inside(x, y) > 2.5f ? 120 : 255;
+      }
+  for (const char* name : {"road", "road-edge"})
+    ASSERT_TRUE(stbi_write_png(
+        (images_dir / (std::string{name} + "_color.png")).string().c_str(), kW, kH, 4, pixels.data(), kW * 4));
+  write_solid_png(images_dir / "road_normal.png", kW, kH, 255, 128, 128, 255); // to the right of the screen
+  write_solid_png(images_dir / "plain_color.png", kW, kH, 9, 9, 9, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, R"(, "diamonds": ["road*"])"), outputs, error)) << error;
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+  int w = 0, h = 0, n = 0;
+  const auto load = [&](const char* file) {
+    return std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>(
+        stbi_load((output_dir / file).string().c_str(), &w, &h, &n, 4), stbi_image_free);
+  };
+  const auto albedo = load("atlas.albedo.0.png");
+  const auto normal = load("atlas.normal.0.png");
+  ASSERT_TRUE(albedo && normal);
+  for (const auto& img : data.images) {
+    EXPECT_EQ(img.diamond, img.name != "plain") << img.name;
+    if (img.name != "road")
+      continue;
+    for (int y = 0; y < kH; ++y)
+      for (int x = 0; x < kW; ++x) {
+        const size_t at = static_cast<size_t>((img.y + y) * w + img.x + x) * 4;
+        const float d = inside(x, y);
+        const int want = std::abs(d) <= 2.0f ? 255 : d < 0.0f ? 0 : d > 2.5f ? 120 : 255;
+        ASSERT_EQ(albedo.get()[at + 3], want) << x << "," << y;
+        if (want) {
+          ASSERT_EQ(albedo.get()[at], 200) << x << "," << y;
+        }
+      }
+    // The screen's right is between the cell's east and north.
+    const size_t middle = static_cast<size_t>((img.y + 8) * w + img.x + 16) * 4;
+    EXPECT_NEAR(normal.get()[middle], 128 + 90, 1);
+    EXPECT_NEAR(normal.get()[middle + 1], 128 - 90, 1);
+  }
+}
+
+TEST_F(TextureAtlasToolchainTest, BadDiamondsFail) {
+  write_solid_png(images_dir / "road_color.png", 32, 16, 9, 9, 9, 255);
+  write_solid_png(images_dir / "square_color.png", 16, 16, 9, 9, 9, 255);
+  for (const auto& [value, part] : std::vector<std::pair<std::string, std::string>>{{R"(["square"])", "twice as wide"},
+           {R"(["roof"])", "matches no image"}, {R"("road")", "array"}, {"[]", "array"}, {R"(["road", ""])", "array"}}) {
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    EXPECT_FALSE(toolchain.process(make_input(256, ", \"diamonds\": " + value), outputs, error)) << value;
+    EXPECT_NE(error.find(part), std::string::npos) << value << ": " << error;
+  }
 }
 
 TEST_F(TextureAtlasToolchainTest, NoPivotsBakesUnchangedManifest) {

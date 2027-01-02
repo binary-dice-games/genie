@@ -65,10 +65,19 @@ class tile_palette_window : public wish::form {
     mode_row, tiles_mode, blocks_mode, block_rows, turn_left, turn_right, flip, height, on_surface, recolor,
     show_tiles, collision, palette, export_size, export_run, exported, guides, guide,
   };
+  /// The widgets of the buildings' part (spec/75_buildings 6).
+  enum class building_widget {
+    section, list, turn_row, turn_left, turn_right, facing, export_run, add, form, name, width, depth, levels, color,
+    create, note,
+  };
   /// Shows the Blocks mode's state: whether the map takes blocks (@p offered),
   /// the mode is @p on, and there are @p tiles to paint.
   void update_blocks(context& gs, bool offered, bool on, bool tiles);
   void on_block_event(context& gs, block_widget which, const bison::dynamic& payload);
+  /// Shows the buildings' part: whether the map can hold them (@p offered), and
+  /// the brush's turn.
+  void update_buildings(context& gs, bool offered);
+  void on_building_event(context& gs, building_widget which, const bison::dynamic& payload);
   void refresh(context& gs);
   void on_page_event(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void update_checked(context& gs);
@@ -97,6 +106,9 @@ class tile_palette_window : public wish::form {
   std::unordered_map<bison::key_t, wish::ui_element_ptr, bison::key_t, bison::key_t> buttons_;
   std::unordered_map<bison::key_t, block_widget, bison::key_t, bison::key_t> block_ids_;
   std::map<block_widget, wish::ui_element_ptr> block_widgets_;
+  std::unordered_map<bison::key_t, building_widget, bison::key_t, bison::key_t> building_ids_;
+  std::map<building_widget, wish::ui_element_ptr> building_widgets_;
+  bool adding_building_ = false; ///< The New building form is open.
   std::vector<wish::ui_element_ptr> tile_only_; ///< Hidden in Blocks mode.
   int32_t export_scale_ = 1; ///< Reference tile pixels per tile pixel.
   wish::ui_element_ptr target_ptr_;

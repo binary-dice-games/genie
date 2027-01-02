@@ -25,9 +25,9 @@ namespace {
 
 constexpr format kAtlasFormat{{'G', 'A', 'T', 'L'}, kAtlasFormatVersion, "atlas"};
 
-/// Numbers stored per direction set: six of its fields, then the first image
+/// Numbers stored per direction set: seven of its fields, then the first image
 /// of each slot.
-constexpr size_t kSetFields = 6;
+constexpr size_t kSetFields = 7;
 constexpr size_t kSetInts = kSetFields + kDirectionSlots;
 
 /// The members of a set being built, by their slot: an image range each.
@@ -165,6 +165,9 @@ void build_sets(atlas_data& data, const std::vector<atlas_direction_rule>& rules
       set.first[slot] = members.ranges[static_cast<size_t>(sources[slot].slot)].first;
       if (sources[slot].mirrored)
         set.mirrored = static_cast<uint16_t>(set.mirrored | 1u << slot);
+      const int opposite = (kDirectionSlots - static_cast<int>(slot)) % kDirectionSlots;
+      if ((members.slots >> slot & 1) != 0 || (members.mirror && (members.slots >> opposite & 1) != 0))
+        set.members = static_cast<uint16_t>(set.members | 1u << slot);
     }
     set.directions = directions_shown(members.slots);
     set_flags(data, set);
@@ -259,6 +262,8 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
       (*o)[key_t{"values"}] = img.occluder->values;
       (*n)[key_t{"occluder"}] = o;
     }
+    if (img.diamond)
+      (*n)[key_t{"diamond"}] = true;
     return n;
   });
   (*root)[key_t{"images_by_name"}] = data.images_by_name;
@@ -274,7 +279,7 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
   std::vector<int32_t> sets; // kSetInts per set
   for (const atlas_set_record& s : data.sets) {
     names.push_back(s.name);
-    sets.insert(sets.end(), {s.animated, s.count, s.mirrored, s.same_box, s.same_collider, s.directions});
+    sets.insert(sets.end(), {s.animated, s.count, s.mirrored, s.same_box, s.same_collider, s.directions, s.members});
     sets.insert(sets.end(), s.first.begin(), s.first.end());
   }
   (*root)[key_t{"set_names"}] = make_string_list(names);
@@ -353,6 +358,7 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
         occ.values = get<std::vector<float>>(o, "values");
         img.occluder = std::move(occ);
       }
+      img.diamond = n.findField(key_t{"diamond"}) != nullptr;
       data.images.push_back(std::move(img));
     });
     // Readers index these tables without looking again.
@@ -378,7 +384,7 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
     for (size_t i = 0; i < set_names.size(); ++i) {
       const int32_t* v = &sets[i * kSetInts];
       atlas_set_record set{
-          set_names[i], v[0] != 0, v[1], {}, static_cast<uint16_t>(v[2]), v[5], v[3] != 0, v[4] != 0};
+          set_names[i], v[0] != 0, v[1], {}, static_cast<uint16_t>(v[2]), static_cast<uint16_t>(v[6]), v[5], v[3] != 0, v[4] != 0};
       std::copy(v + kSetFields, v + kSetInts, set.first.begin());
       for (const int32_t first : set.first)
         if (first < 0 || set.count <= 0 || first > count - set.count)
@@ -454,6 +460,7 @@ atlas_data atlas_from_json(const std::string& text) {
         img.collider = atlas_collider_record{str_of(*c, "shape", ""), (*c)["values"].get<std::vector<float>>()};
       if (auto o = e.find("occluder"); o != e.end() && o->is_object() && o->contains("values"))
         img.occluder = atlas_occluder_record{str_of(*o, "shape", ""), (*o)["values"].get<std::vector<float>>()};
+      img.diamond = e.value("diamond", false);
       data.images.push_back(std::move(img));
     }
   }

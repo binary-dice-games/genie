@@ -21,10 +21,12 @@
 #include "src/loading/scene_loader.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/vision_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
@@ -47,6 +49,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #ifndef GENIE_PLAYER_ONLY
@@ -211,6 +214,7 @@ class gizmo_drag_state : public bison::userdata {
   tile_face block_side = tile_face::south; ///< The side of a thin wall brush, or of a slot stroke.
   bool slot_stroke = false;                ///< Painting the slots of shapes.
   vec2 slot_last{};                        ///< Where on screen it last painted.
+  bool building_stroke = false;            ///< Placing or erasing buildings (spec/75_buildings).
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
   // the element's rect spec at drag start and its parent's inverse world
   // transform, which turns mouse motion into offset units.
@@ -599,6 +603,46 @@ void handle_block_tool(gizmo_drag_state& state, context& gs, const tile_target& 
 /// @return Whether the pointer or the stroke is on a shape, so that the
 ///         painted surface does not matter.
 bool handle_slot_tool(gizmo_drag_state& state, context& gs, const tile_target& t, const view_2d& view, tile_tool tool);
+
+/// @brief The tile tool on buildings (spec/75_buildings/DESIGN.md section 6):
+///        places the building brush, and erases or picks the building under the
+///        pointer whatever the brush is.
+/// @return Whether the pointer or the stroke is on buildings, so that no other
+///         tool acts.
+bool handle_building_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
+    const tile_target& t, const view_2d& view, tile_tool tool, int32_t scene_view);
+
+/// @brief Draws @p ghosts: their pictures, or their boxes in the group's color,
+///        red where one cannot stand or is to be erased.
+void draw_building_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const view_2d& view,
+    const tile_target& t, const std::vector<building_ghost>& ghosts);
+
+/// @brief The cell and level of the block, wall or ramp of map @p t seen at
+///        @p screen (from the side: on the active slice), if nothing hides it.
+std::optional<std::pair<tile_coord, int32_t>> block_under(
+    context& gs, const tile_target& t, const view_2d& view, vec2 screen);
+
+/// @brief The building of map @p t whose picture, or box where it shows blocks
+///        (@p solid: always), is seen at @p screen, or null. Valid until the map
+///        changes.
+const placed_building* building_under(
+    context& gs, const tile_target& t, const view_2d& view, vec2 screen, bool solid = false);
+
+/// @brief Whether @p picture of a building of @p map is solid at @p screen in the
+///        unturned @p view: inside its card, where its texel is not clear.
+bool building_picture_hit(
+    context& gs, tilemap_component& map, const shown_building& picture, const view_2d& view, vec2 screen);
+
+/// @brief A quad standing over @p ground at heights @p z, on screen.
+std::array<ImVec2, 4> on_screen(
+    const view_2d& view, const std::array<vec2, 4>& ground, const std::array<float, 4>& z);
+/// @brief Twice the area of @p p, positive when its corners run clockwise.
+float area_of(const std::array<ImVec2, 4>& p);
+/// @brief Whether @p at is inside the convex @p p.
+bool inside(const std::array<ImVec2, 4>& p, vec2 at);
+/// @brief The cell of the plane a side view paints on: a column of the active
+///        slice, and a level.
+std::pair<tile_coord, int32_t> side_cell(context& gs, const tile_target& t, const view_2d& view, vec2 screen);
 
 /// @brief Draws the ghosts of @p blocks: shapes in their color, or the outline
 ///        of what is erased.

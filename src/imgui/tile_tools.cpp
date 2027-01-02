@@ -13,6 +13,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/render/quad_emitters.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tile_autotile.hpp"
@@ -125,6 +126,8 @@ paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_
       r.ids.insert(r.ids.end(), one.ids.begin(), one.ids.end());
     }
     break;
+  case tile_brush::kind_t::building: // building_tool.cpp
+    break;
   }
   return r;
 }
@@ -147,6 +150,11 @@ std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& br
 void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std::vector<wall_write>& writes) {
   state.tile_page = t.map->active_page();
   for (const wall_write& w : writes) {
+    // What a building covers it owns, but for the floor it stands on.
+    if (w.value && !is_building(w.at.face))
+      if (const placed_building* b = t.map->buildings(t.ts).at(w.cell, w.at.level);
+          b && !(w.at.face == tile_face::floor && w.at.level == b->level))
+        continue;
     state.wall_old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y},
         t.map->get_tile(w.cell, std::nullopt, w.at));
     // A floor or ramp clears the cell's others on its level: keep them for undo.
@@ -190,7 +198,7 @@ bool just_painted(gizmo_drag_state& state, tile_coord at) {
 
 /// @brief Ends a stroke: one undoable `set_tiles` call for its net diff.
 void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
-  state.tile_stroke = false;
+  state.tile_stroke = state.building_stroke = false;
   state.tile_fresh = true;
   gs.editor_manager->advance_tile_roll();
   commit_wall_stroke(state, gs);
@@ -257,9 +265,9 @@ void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
         resolve_atlas_page_texture(r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
     if (!tex)
       continue;
-    const vec2 page = t.atlas->page_size();
-    rect local = tile_image_rect(grid, t.ts->definition().grid.tile_size, result.cells[i],
-        {(entry->uv.max.x - entry->uv.min.x) * page.x, (entry->uv.max.y - entry->uv.min.y) * page.y});
+    const vec2 tile_size = t.ts->definition().grid.tile_size;
+    const rect local =
+        tile_image_rect(grid, tile_size, result.cells[i], entry->diamond ? tile_size : entry->pixel_size);
     // Upright tiles stay standing in a turned view (spec/53_view_directions).
     const bool stands = view.heading != view_heading::north && !t.map->flat_on_ground();
     const view_2d shown = stands ? view.facing_north() : view;
@@ -267,9 +275,10 @@ void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
         ? view.view_transform(world, true, tile_floor_point(*t.map, result.cells[i], view.heading))
         : world;
     auto at = [&](float x, float y) { return to_im(shown.to_screen(placed.apply({x, y}))); };
+    const auto uv = floor_uvs(*entry);
     dl->AddImageQuad(tex, at(local.min.x, local.min.y), at(local.max.x, local.min.y), at(local.max.x, local.max.y),
-        at(local.min.x, local.max.y), ImVec2(entry->uv.min.x, entry->uv.min.y), ImVec2(entry->uv.max.x, entry->uv.min.y),
-        ImVec2(entry->uv.max.x, entry->uv.max.y), ImVec2(entry->uv.min.x, entry->uv.max.y), IM_COL32(255, 255, 255, 160));
+        at(local.min.x, local.max.y), to_im(uv[0]), to_im(uv[1]), to_im(uv[2]), to_im(uv[3]),
+        IM_COL32(255, 255, 255, 160));
   }
 }
 
@@ -336,6 +345,15 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
     return;
   }
   tile_brush brush = em.current_tile_brush();
+  if (brush.kind == tile_brush::kind_t::building) {
+    const int turn = ImGui::IsKeyPressed(ImGuiKey_RightBracket, false) - ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false);
+    if (!turn)
+      return;
+    brush.turns = static_cast<uint8_t>((brush.turns + turn) & 3);
+    em.set_tile_brush(brush);
+    em.notify_view_changed();
+    return;
+  }
   if (brush.kind != tile_brush::kind_t::stamp)
     return;
   const tile_group* g = t.ts->group(brush.id);
@@ -396,9 +414,11 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
           r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
       if (!tex)
         continue;
-      const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
-      dl->AddImageQuad(tex, quad[0], quad[1], quad[2], quad[3], ImVec2(u0, entry->uv.min.y),
-          ImVec2(u1, entry->uv.min.y), ImVec2(u1, entry->uv.max.y), ImVec2(u0, entry->uv.max.y),
+      const rect& whole = entry->uv;
+      const auto uv = w.flat() ? floor_uvs(*entry)
+                               : std::array{whole.min, vec2{whole.max.x, whole.min.y}, whole.max,
+                                     vec2{whole.min.x, whole.max.y}};
+      dl->AddImageQuad(tex, quad[0], quad[1], quad[2], quad[3], to_im(uv[0]), to_im(uv[1]), to_im(uv[2]), to_im(uv[3]),
           IM_COL32(255, 255, 255, 160));
     }
   }
@@ -426,6 +446,7 @@ void draw_shared_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawL
   draw_tile_ghosts(r, s, dl, view, t, shared.tiles);
   draw_wall_ghosts(r, s, dl, view, t, shared.walls, shared.wall_images, /*outlines=*/true);
   draw_block_ghosts(dl, view, t, shared.blocks);
+  draw_building_ghosts(r, s, dl, view, t, shared.buildings);
 }
 
 /// @brief Whether tile @p id is one @p brush paints.
@@ -1095,6 +1116,9 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     const view_2d shown = object_view(base, *target->obj);
     if (!state.tile_stroke && !ImGui::IsItemHovered())
       draw_shared_ghosts(r, s, ImGui::GetWindowDrawList(), gs, shown, *target, scene_view);
+    if (gs.editor_manager->current_tile_tool() == tile_tool::erase && target->ts &&
+        handle_building_tool(r, s, state, gs, *target, shown, tile_tool::erase, scene_view))
+      return;
     handle_block_tool(state, gs, *target, shown, scene_view);
     return;
   }
@@ -1122,7 +1146,8 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   const tile_brush brush = gs.editor_manager->current_tile_brush();
   const int32_t size = gs.editor_manager->tile_brush_size();
   const view_2d view = object_view(base, *target->obj);
-  if (handle_slot_tool(state, gs, *target, view, tool))
+  const bool building = handle_building_tool(r, s, state, gs, *target, view, tool, scene_view);
+  if (!building && handle_slot_tool(state, gs, *target, view, tool))
     return;
   const tile_grid grid = target->map->grid(target->ts);
   const transform2d world = target->map->world_transform();
@@ -1133,7 +1158,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
 
   if (view.pitch == view_pitch::side) {
     // Only a map that takes walls has faces a side view can show.
-    if (target->map->takes_structure(target->ts))
+    if (!building && target->map->takes_structure(target->ts))
       handle_side_tool(r, s, state, gs, *target, view, tool, scene_view);
     return;
   }
@@ -1145,6 +1170,8 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     raised.lift += level_height(*target, level);
     draw_tile_grid(dl, raised, *target);
   }
+  if (building)
+    return;
   // A block brush places and erases faces on every surface; the picker and
   // fill read the surface chosen.
   const bool block = block_brush(*target, brush) && tool != tile_tool::pick && tool != tile_tool::fill;

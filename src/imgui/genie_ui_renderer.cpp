@@ -469,6 +469,7 @@ void resolve_view(viewport_frame& f, const wish::ui_element& node) {
   view.pitch = pitch;
   view.horizon = horizon;
   view.lift = -camera_height;
+  view.whole_pixels = f.game_view && cam.found && cam.whole_pixels;
   view.level_height = f.sc.cell_size();
   // From the side, depth rows in front of the focused one are hidden: the
   // game camera's row ("level_cull"), or in the Scene view, when asked, the

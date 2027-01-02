@@ -5,6 +5,7 @@
 #include "src/imgui/ui_scale.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/block_tools.hpp"
+#include "src/editor/building_tools.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
@@ -105,9 +106,31 @@ constexpr const char* kLayout = R"JSON({
         "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 13 },
         "picker": { "type": "TileStampPicker", "order": 14 },
         "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 15 },
-        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 16 },
-        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 17 },
-        "tiles": { "type": "WrapLayout", "order": 18 }
+        "buildings": { "type": "VerticalLayout", "visible": false, "order": 16, "children": {
+          "label": { "type": "Label", "text": "Buildings", "order": 0 },
+          "list": { "type": "WrapLayout", "order": 1 },
+          "turn": { "type": "HorizontalLayout", "spacing": 2.0, "visible": false, "order": 2, "children": {
+            "left": { "type": "Button", "label": "Turn left", "tooltip": "Turn the building a quarter to the left ([)", "order": 0 },
+            "right": { "type": "Button", "label": "Turn right", "tooltip": "Turn the building a quarter to the right (])", "order": 1 },
+            "facing": { "type": "Label", "text": "", "order": 2 }
+          } },
+          "tools": { "type": "HorizontalLayout", "spacing": 2.0, "order": 3, "children": {
+            "add": { "type": "Button", "label": "New building", "tooltip": "Add a box of cells to the tileset; draw its picture later", "order": 0 },
+            "export": { "type": "Button", "label": "Export guides", "tooltip": "Write the outline of the chosen building (or of all) from every side as PNGs to paint over, into the project's reference_tiles/buildings folder", "order": 1 }
+          } },
+          "form": { "type": "VerticalLayout", "visible": false, "order": 4, "children": {
+            "name": { "type": "InputText", "label": "Name", "value": "", "tooltip": "Also the name its pictures begin with", "order": 0 },
+            "width": { "type": "SliderInt", "label": "Cells wide", "tooltip": "Along x, with its front to the south", "value": 2, "min": 1, "max": 32, "order": 1 },
+            "depth": { "type": "SliderInt", "label": "Cells deep", "tooltip": "Along y", "value": 2, "min": 1, "max": 32, "order": 2 },
+            "levels": { "type": "SliderInt", "label": "Levels", "tooltip": "Cells high", "value": 2, "min": 1, "max": 32, "order": 3 },
+            "color": { "type": "ColorEdit", "label": "Color", "tooltip": "Of its blocks, shown where it has no picture", "value": [0.77, 0.57, 0.35], "order": 4 },
+            "create": { "type": "Button", "label": "Create", "order": 5 }
+          } },
+          "note": { "type": "Label", "text": "", "visible": false, "order": 5 }
+        } },
+        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 17 },
+        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 18 },
+        "tiles": { "type": "WrapLayout", "order": 19 }
       } }
     } }
   }
@@ -267,6 +290,19 @@ void tile_palette_window::on_init() {
       block_ids_[wish_id_of(e)] = which;
       block_widgets_[which] = e;
     });
+  const std::pair<const char*, building_widget> buildings[] = {{"", building_widget::section},
+      {".list", building_widget::list}, {".turn", building_widget::turn_row}, {".turn.left", building_widget::turn_left},
+      {".turn.right", building_widget::turn_right}, {".turn.facing", building_widget::facing},
+      {".tools.add", building_widget::add}, {".tools.export", building_widget::export_run},
+      {".form", building_widget::form}, {".form.name", building_widget::name}, {".form.width", building_widget::width},
+      {".form.depth", building_widget::depth}, {".form.levels", building_widget::levels},
+      {".form.color", building_widget::color}, {".form.create", building_widget::create},
+      {".note", building_widget::note}};
+  for (const auto& [name, which] : buildings)
+    tree.with(std::string{"vbox.body.buildings"} + name, [&](const auto& e) {
+      building_ids_[wish_id_of(e)] = which;
+      building_widgets_[which] = e;
+    });
   for (const char* name : {"terrains_label", "terrains", "stamps_label", "stamp", "picker", "tiles_label", "filter", "tiles"})
     tree.with(std::string{"vbox.body."} + name, [&](const auto& e) { tile_only_.push_back(e); });
   tree.with("vbox.body.terrains", [&](const auto& e) { terrains_ptr_ = e; });
@@ -320,7 +356,7 @@ void tile_palette_window::clear_stamped(context& gs) {
   for (const auto& p : stamped_paths_)
     gs.ui_objects.erase(p);
   stamped_paths_.clear();
-  for (auto* grid : {&terrains_ptr_, &tiles_ptr_})
+  for (auto* grid : {&terrains_ptr_, &tiles_ptr_, &building_widgets_.at(building_widget::list)})
     (**grid)["children"_key] = dynamic_ptr{key_t{0U}, {}};
 }
 
@@ -397,6 +433,7 @@ void tile_palette_window::refresh(context& gs) {
     buttons_[wish_id_of(b)] = b;
     auto* children = grid->findField<dynamic_ptr>("children"_key);
     (**children)[index] = dynamic_ptr{b};
+    return b;
   };
 
   size_t ti = 0;
@@ -404,7 +441,42 @@ void tile_palette_window::refresh(context& gs) {
   stamp_groups_ = {0};
   std::string filter_items = "All";
   filter_groups_ = {0};
+  size_t bi = 0;
+  const auto atlas = std::dynamic_pointer_cast<atlas_asset>(
+      gs.asset_manager->find(def.atlas, "AtlasAsset"_key));
   for (const auto& g : def.groups) {
+    if (g.kind == tile_group_kind::Building) {
+      // Its picture, or without one its name on a button in its color.
+      int32_t image = -1;
+      if (atlas && atlas->state() == "loaded"_key && !g.variants.empty())
+        if (const tile_def* tile = ts->tile(g.variants[0][0]))
+          for (const view_pitch pitch : {view_pitch::isometric, view_pitch::top})
+            for (const int32_t first : ts->pictures_of(*tile, *atlas, pitch).first)
+              image = image < 0 ? first : image;
+      std::string drawn;
+      for (const auto& [view, pitch] : {std::pair{"Isometric", view_pitch::isometric}, {"Top", view_pitch::top}})
+        if (const auto names = atlas && atlas->state() == "loaded"_key ? drawn_directions(*ts, *atlas, g, pitch)
+                                                                       : std::vector<std::string>{};
+            !names.empty()) {
+          drawn += std::string{"\n"} + view + " pictures: ";
+          for (size_t i = 0; i < names.size(); ++i)
+            drawn += (i ? ", " : "") + names[i];
+        }
+      if (drawn.empty())
+        drawn = "\nNo pictures: drawn as blocks";
+      tile_brush brush{tile_brush::kind_t::building, g.id, -1};
+      auto& list = building_widgets_.at(building_widget::list);
+      auto button = add_button(list, base + ".buildings.list.b" + std::to_string(g.id), bi++,
+          image < 0 ? std::string{} : atlas->image(image).name,
+          g.name + ": " + std::to_string(g.box[0]) + " x " + std::to_string(g.box[1]) + " cells, " +
+              std::to_string(g.box[2]) + (g.box[2] == 1 ? " level" : " levels") + drawn,
+          brush);
+      if (image < 0) {
+        (*button)["icon"_key] = std::string{};
+        (*button)["label"_key] = g.name;
+      }
+      continue;
+    }
     filter_items += "\n" + g.name;
     filter_groups_.push_back(g.id);
     if (g.kind == tile_group_kind::Terrain) {
@@ -423,11 +495,9 @@ void tile_palette_window::refresh(context& gs) {
   for (const auto& t : def.tiles) {
     if (filter_group_ && t.group != filter_group_)
       continue;
-    if (large && !filter_group_) {
-      const tile_group* g = ts->group(t.group);
-      if (g && g->kind == tile_group_kind::Stamp)
-        continue;
-    }
+    const tile_group* g = ts->group(t.group);
+    if (g && (g->kind == tile_group_kind::Building || (large && !filter_group_ && g->kind == tile_group_kind::Stamp)))
+      continue;
     if (xi == kMaxTileButtons) {
       truncated = true;
       break;
@@ -443,7 +513,7 @@ void tile_palette_window::refresh(context& gs) {
   (*filter_ptr_)["items"_key] = filter_items;
   auto pos = std::find(filter_groups_.begin(), filter_groups_.end(), filter_group_);
   (*filter_ptr_)["value"_key] = static_cast<int32_t>(pos == filter_groups_.end() ? 0 : pos - filter_groups_.begin());
-  for (auto* grid : {&terrains_ptr_, &tiles_ptr_})
+  for (auto* grid : {&terrains_ptr_, &tiles_ptr_, &building_widgets_.at(building_widget::list)})
     (*grid)->refresh_children_order();
   update_checked(gs);
 }
@@ -490,7 +560,8 @@ void tile_palette_window::update_checked(context& gs) {
   (*top_ptr_)["checked"_key] = surface == tile_surface::top;
   (*edges_ptr_)["visible"_key] = map != nullptr;
   (*edges_ptr_)["value"_key] = gs.editor_manager->show_tile_edges();
-  if (ts && brush.kind == tile_brush::kind_t::stamp)
+  const bool varied = brush.kind == tile_brush::kind_t::stamp || brush.kind == tile_brush::kind_t::building;
+  if (ts && varied)
     if (const tile_group* g = ts->group(brush.id)) {
       for (size_t i = 0; i < g->variants.size(); ++i)
         items += "\nVariant " + std::to_string(i + 1);
@@ -498,7 +569,93 @@ void tile_palette_window::update_checked(context& gs) {
     }
   (*variant_ptr_)["items"_key] = items;
   (*variant_ptr_)["value"_key] = value;
-  (*variant_ptr_)["visible"_key] = brush.kind == tile_brush::kind_t::stamp && !blocks && ts;
+  (*variant_ptr_)["visible"_key] = varied && !blocks && ts;
+  update_buildings(gs, faces);
+}
+
+void tile_palette_window::update_buildings(context& gs, bool offered) {
+  const tile_brush brush = gs.editor_manager->current_tile_brush();
+  const bool chosen = brush.kind == tile_brush::kind_t::building;
+  (*building_widgets_.at(building_widget::section))["visible"_key] = offered;
+  (*building_widgets_.at(building_widget::turn_row))["visible"_key] = chosen;
+  (*building_widgets_.at(building_widget::facing))["text"_key] =
+      std::string{"Front: "} + building_facing_name(brush.turns);
+  (*building_widgets_.at(building_widget::form))["visible"_key] = adding_building_;
+  (*building_widgets_.at(building_widget::add))["checked"_key] = adding_building_;
+}
+
+void tile_palette_window::on_building_event(context& gs, building_widget which, const dynamic& payload) {
+  editor_manager& em = *gs.editor_manager;
+  const auto [map, ts] = selected_map(gs);
+  if (!ts)
+    return;
+  const auto widget = [&](building_widget w) -> wish::ui_element& { return *building_widgets_.at(w); };
+  const auto note = [&](const std::string& text) {
+    widget(building_widget::note)["text"_key] = text;
+    widget(building_widget::note)["visible"_key] = !text.empty();
+  };
+  tile_brush brush = em.current_tile_brush();
+  constexpr building_widget kSizes[] = {building_widget::width, building_widget::depth, building_widget::levels};
+  switch (which) {
+  case building_widget::turn_left:
+  case building_widget::turn_right:
+    brush.turns = static_cast<uint8_t>((brush.turns + (which == building_widget::turn_right ? 1 : 3)) & 3);
+    em.set_tile_brush(brush);
+    break;
+  case building_widget::add:
+    adding_building_ = !adding_building_;
+    note({});
+    if (adding_building_) {
+      // The size of the block-out the pointer was last over.
+      const tile_guides last = em.current_tile_guides();
+      constexpr size_t kMost = static_cast<size_t>(16) * 16 * 16;
+      if (const auto box = block_out_at(*map, last.cell, last.level, kMost))
+        for (size_t i = 0; i < 3; ++i)
+          widget(kSizes[i])["value"_key] = std::min(box->size[i], kMaxBuildingEdge);
+    }
+    break;
+  case building_widget::name:
+  case building_widget::width:
+  case building_widget::depth:
+  case building_widget::levels:
+  case building_widget::color:
+    if (const field* value = payload.findField("value"_key))
+      widget(which)["value"_key] = *value;
+    break;
+  case building_widget::create: {
+    new_building b;
+    b.name = widget(building_widget::name).get_as<std::string>("value"_key, std::string{});
+    for (size_t i = 0; i < 3; ++i)
+      b.box[i] = widget(kSizes[i]).get_as<int32_t>("value"_key, 1);
+    const auto color = widget(building_widget::color).get_as<std::vector<float>>("value"_key, {});
+    for (size_t i = 0; i < 3 && i < color.size(); ++i)
+      b.color[i] = color[i];
+    std::string error;
+    auto command = make_new_building_command(gs, tileset_path_, b, error);
+    if (!command || !em.execute(gs, std::move(command))) {
+      note(error.empty() ? "The building was not added." : error);
+      break;
+    }
+    adding_building_ = false;
+    note(std::string{em.unbaked_assets().contains(tileset_path_) ? "Added: build the assets to use it." : "Added."} +
+        " Name its pictures \"" + b.name + "\" or \"" + b.name + "-<direction>\".");
+    break;
+  }
+  case building_widget::export_run: {
+    const tile_group* group = building_brush(*ts, brush);
+    try {
+      const auto dir = (gs.project_dir.empty() ? gs.resource_dir : gs.project_dir) / "reference_tiles";
+      const auto files = export_building_guides(dir, ts->definition(), group ? group->name : std::string{});
+      note(std::to_string(files.size()) + " guides in " + (dir / "buildings").generic_string());
+    } catch (const std::exception& e) {
+      note(e.what());
+    }
+    break;
+  }
+  default:
+    break;
+  }
+  update_checked(gs);
 }
 
 void tile_palette_window::update_blocks(context& gs, bool offered, bool on, bool tiles) {
@@ -675,6 +832,11 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
   if (const auto it = block_ids_.find(widget_id);
       it != block_ids_.end() && (event_name == "clicked"_key || event_name == "changed"_key)) {
     on_block_event(gs, it->second, payload);
+    return;
+  }
+  if (const auto it = building_ids_.find(widget_id);
+      it != building_ids_.end() && (event_name == "clicked"_key || event_name == "changed"_key)) {
+    on_building_event(gs, it->second, payload);
     return;
   }
   if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_ || widget_id == sides_id_ ||

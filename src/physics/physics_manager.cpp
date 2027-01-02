@@ -15,6 +15,7 @@
 #include "src/physics/physics_manager.hpp"
 #include "src/physics/physics_task_pool.hpp"
 
+#include "src/scene/building_index.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -1436,6 +1437,8 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
                 static_cast<float>(base + level) * state.level_height};
         }
       }
+      for (const building_footprint& f : tilemap_chunk_building_collision(map, *ts, chunk))
+        add_polygons(body_in(base + f.level), shape_def, world, {f.polygon}, shapes);
       for (int32_t level : wall_levels)
         add_polygons(body_in(base + level), shape_def, world,
             tilemap_chunk_wall_collision(map, *ts, chunk, 0.0f, level), shapes);

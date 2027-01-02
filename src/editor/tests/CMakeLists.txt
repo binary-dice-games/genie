@@ -21,6 +21,7 @@ genie_add_test(genie_editor_tests
   test_prefab_commands.cpp
   test_prefab_ui.cpp
   test_block_tools.cpp
+  test_building_tools.cpp
   test_tile_palette_window.cpp
   test_command_text.cpp
   test_undo_history.cpp

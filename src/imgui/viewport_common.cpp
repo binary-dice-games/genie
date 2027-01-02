@@ -34,6 +34,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -344,13 +345,20 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.position = obj.draw_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = framed / (2.0f * size);
+    out.height = height_of(obj);
     if (cam.pixel_snap()) {
+      view_2d look;
+      look.pitch = cam.pitch();
+      look.heading = heading_for(cam.heading(), look.pitch);
+      look.lift = -out.height;
       auto snapped = reference.x > 0.0f && reference.y > 0.0f
-          ? camera_component::snap_to_reference(out.position, out.zoom, framed, reference.x, reference.y)
-          : camera_component::snap_to_pixels(out.position, out.zoom, width, height);
+          ? camera_component::snap_to_reference(out.position, out.zoom, framed, reference.x, reference.y, look)
+          : camera_component::snap_to_pixels(out.position, out.zoom, width, height, look);
       out.position = snapped.position;
       out.zoom = snapped.zoom;
+      out.height = snapped.height;
     }
+    out.whole_pixels = cam.pixel_snap() && cam.perspective() == 0.0f && std::abs(out.zoom - std::round(out.zoom)) < 1e-4f;
     const float g = cam.gamma();
     const float k = g * cam.exposure();
     const color3 f = cam.color_filter();
@@ -363,7 +371,6 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.heading = cam.heading();
     out.pitch = cam.pitch();
     out.horizon = cam.horizon() * sc.cell_size();
-    out.height = height_of(obj);
     out.cull_nearer = cam.get_as<key_t>("level_cull"_key, "Auto"_key).id != "All"_key.id;
     if (cam.clears()) {
       const color4 b = cam.background_color();
