@@ -69,10 +69,6 @@ struct tile_group {
   /// Row-major `cols * rows` tile ids per variant, 0 = leave the cell.
   std::vector<std::vector<int32_t>> variants;
   std::vector<float> variant_weights;  ///< Empty = all 1.
-  /// Rows of the top face when the layout is an unfolded box of cells, a
-  /// block stamp (spec/62_glb_import/DESIGN.md section 5): the top above the
-  /// south face, the east face right of that one. 0 = an ordinary stamp.
-  int32_t block_depth = 0;
   // Buildings only (spec/75_buildings/DESIGN.md section 3.1):
   /// Cells along x and y, and levels, with the front facing south.
   std::array<int32_t, 3> box{1, 1, 1};

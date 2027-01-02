@@ -70,9 +70,8 @@ class TileToolTest : public test::GenieSessionTest {
   }
 
   /// Writes the atlas and a tileset of 16 px cells: terrain grass (1, tile 1)
-  /// and water (2, tile 2) with all corner transitions (tiles 100+bits),
-  /// a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left) and a
-  /// one-cell block stamp "crate" (group 4, top 20, south 21, east 22).
+  /// and water (2, tile 2) with all corner transitions (tiles 100+bits)
+  /// and a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left).
   /// Two buildings: "hut" (group 5, tile 30, 2 x 1 cells and 2 levels, no
   /// picture) and "booth" (group 6, tile 31, one cell, drawn).
   /// With @p grass_variants, grass also picks among tiles 200-202.
@@ -96,15 +95,11 @@ class TileToolTest : public test::GenieSessionTest {
     for (int i = 0; i < 4; ++i)
       tiles += ", {\"id\": " + std::to_string(10 + i) + ", \"image\": \"x\", \"group\": 3, \"stamp_cell\": [" +
           std::to_string(i % 2) + ", " + std::to_string(i / 2) + "]}";
-    tiles += R"(, {"id": 20, "image": "x", "group": 4, "stamp_cell": [0, 0]}, {"id": 21, "image": "x", "group": 4,
-        "stamp_cell": [0, 1]}, {"id": 22, "image": "x", "group": 4, "stamp_cell": [1, 1]})";
     tiles += R"(, {"id": 30, "image": "hut", "group": 5}, {"id": 31, "image": "x", "group": 6})";
     bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset",
         R"({"atlas": "textures/t.atlas", "grid": {"tile_size": [16, 16]},
           "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                      {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "variants": [[10, 11, 12, 13]]},
-                     {"id": 4, "name": "crate", "kind": "Stamp", "size": [2, 2], "block_depth": 1,
-                      "variants": [[20, 0, 21, 22]]},
                      {"id": 5, "name": "hut", "kind": "Building", "box": [2, 1, 2], "variants": [[30]]},
                      {"id": 6, "name": "booth", "kind": "Building", "box": [1, 1, 1], "variants": [[31]]}],
           "tiles": [)" + tiles + "]}");
@@ -275,7 +270,6 @@ class TileToolTest : public test::GenieSessionTest {
 const genie::tile_brush kTile1{genie::tile_brush::kind_t::tile, 1, -1};
 const genie::tile_brush kWater{genie::tile_brush::kind_t::terrain, 2, -1};
 const genie::tile_brush kHouse{genie::tile_brush::kind_t::stamp, 3, 0};
-const genie::tile_brush kCrate{genie::tile_brush::kind_t::stamp, 4, 0};
 const genie::tile_brush kHut{genie::tile_brush::kind_t::building, 5, 0};
 const genie::tile_brush kBooth{genie::tile_brush::kind_t::building, 6, 0};
 
@@ -549,85 +543,6 @@ TEST_F(TileToolTest, WallStampRisesLevelByLevelAsOneUndoStep) {
   EXPECT_EQ(at(0, 0), 0);
   EXPECT_EQ(at(0, 1), 0); // the whole column
   EXPECT_EQ(at(1, 1), 11);
-}
-
-// Block stamps (spec/62_glb_import/DESIGN.md section 5).
-TEST_F(TileToolTest, BlockStampStandsOnTheHoveredCellAsOneUndoStep) {
-  write_tileset();
-  build_scene();
-  map().set_tiles({{2, 2}}, {1});
-  const auto crate = [&](tile_coord c, int32_t level = 0) {
-    return std::vector<int32_t>{map().get_tile(c, std::nullopt, {genie::tile_face::floor, level + 1}),
-        map().get_tile(c, std::nullopt, {genie::tile_face::south, level}),
-        map().get_tile(c, std::nullopt, {genie::tile_face::east, level})};
-  };
-  const std::vector<int32_t> whole{20, 21, 22}, none{0, 0, 0};
-  using genie::tile_surface;
-  for (const tile_surface surface : {tile_surface::floor, tile_surface::wall, tile_surface::sides}) {
-    ctx_->editor_manager->set_tile_surface(surface);
-    use(genie::tile_tool::brush, kCrate);
-    stroke({{2, 2}});
-    EXPECT_EQ(crate({2, 2}), whole);
-    EXPECT_EQ(map().get_tile({2, 2}), 1); // the ground stays
-    ctx_->editor_manager->undo(*ctx_);
-    EXPECT_EQ(crate({2, 2}), none);
-    ctx_->editor_manager->redo(*ctx_);
-    EXPECT_EQ(crate({2, 2}), whole);
-    // With its brush the eraser takes the block and leaves the ground.
-    use(genie::tile_tool::erase, kCrate);
-    stroke({{2, 2}});
-    EXPECT_EQ(crate({2, 2}), none);
-    EXPECT_EQ(map().get_tile({2, 2}), 1);
-  }
-
-  // Where no block stands it erases the ground, flat stamps whole.
-  ctx_->editor_manager->set_tile_surface(tile_surface::floor);
-  genie::apply_paint(map(), genie::place_stamp(map(), *map().cached_tileset(), {4, 4}, 3, 0, 0));
-  use(genie::tile_tool::erase, kCrate);
-  stroke({{4, 4}});
-  EXPECT_EQ(map().get_tile({5, 3}), 0);
-
-  use(genie::tile_tool::rect, kCrate);
-  stroke({{0, 0}, {2, 1}});
-  for (const tile_coord c : {tile_coord{0, 0}, {2, 0}, {0, 1}, {2, 1}})
-    EXPECT_EQ(crate(c), whole) << c.x << "," << c.y;
-  EXPECT_EQ(crate({3, 1}), none);
-}
-
-TEST_F(TileToolTest, AWallTakesItsWholeBlockWhenErasedOrPicked) {
-  write_tileset();
-  build_scene();
-  using genie::tile_face;
-  for (const auto& w : genie::place_wall_stamp(*map().cached_tileset(), {2, 2}, genie::view_heading::north, 4, 0, 0))
-    map().set_tiles({w.cell}, {w.value}, std::nullopt, w.at);
-  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
-  use(genie::tile_tool::pick, kTile1);
-  stroke({{2, 2}});
-  EXPECT_EQ(ctx_->editor_manager->current_tile_brush().id, 4);
-  use(genie::tile_tool::erase, kTile1);
-  stroke({{2, 2}}, /*alt=*/false, /*shift=*/true);
-  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {tile_face::south, 0}), 0);
-  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {tile_face::east, 0}), 22); // one face only
-  ctx_->editor_manager->undo(*ctx_);
-  stroke({{2, 2}});
-  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {tile_face::east, 0}), 0);
-  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {tile_face::floor, 1}), 0);
-}
-
-TEST_F(TileToolTest, SideViewPlacesABlockStampOnItsSlice) {
-  write_tileset();
-  build_scene();
-  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
-  ctx_->editor_manager->set_tile_slice(genie::tile_axis::row, 3);
-  use(genie::tile_tool::brush, kCrate);
-  // Column 2, level 1: levels go up from the view's centre.
-  stroke({{2, -2}});
-  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 1}), 21);
-  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::east, 1}), 22);
-  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::floor, 2}), 20);
-  use(genie::tile_tool::erase, kCrate);
-  stroke({{2, -2}});
-  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::east, 1}), 0);
 }
 
 TEST_F(TileToolTest, ThreeRowStampWritesThreeLevels) {

@@ -415,7 +415,7 @@ void write_mcp_tileset(genie::context& gs) {
   std::filesystem::create_directories(gs.resource_dir / "tilesets");
   bdg::genie::test::write_baked_tileset(gs.resource_dir / "tilesets/m.tileset", R"({"atlas": "textures/m.atlas",
     "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
-               {"id": 3, "name": "crate", "kind": "Stamp", "size": [2, 2], "block_depth": 1, "variants": [[3, 0, 4, 5]]},
+               {"id": 3, "name": "crate", "kind": "Stamp", "size": [2, 2], "variants": [[3, 0, 4, 5]]},
                {"id": 4, "name": "house", "kind": "Building", "box": [3, 2, 2], "variants": [[6]]}],
     "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2},
               {"id": 3, "image": "c", "group": 3, "stamp_cell": [0, 0]}, {"id": 4, "image": "c", "group": 3, "stamp_cell": [0, 1]},
@@ -459,7 +459,6 @@ TEST_F(McpTest, PaintTilesTakesATileByItsName) {
   ASSERT_EQ(asset["tiles"].size(), 6U);
   EXPECT_EQ(asset["tiles"][1], (json{{"id", 2}, {"name", "w"}, {"group", 2}}));
   EXPECT_EQ(asset["groups"][2]["size"], json({2, 2}));
-  EXPECT_EQ(asset["groups"][2]["block_depth"], 1);
   ok("create_scene", {{"name", "S"}});
   auto id = ok("create_object",
       {{"name", "Map"},
@@ -795,32 +794,6 @@ TEST_F(McpTest, PaintTilesRejectsWallsOnASubdividedMap) {
   const json err = fail("paint_tiles", {{"object", id}, {"tile", 2}, {"face", "south"}, {"rect", {0, 0, 1, 1}}});
   EXPECT_EQ(err["code"], "wrong_state");
   ok("paint_tiles", {{"object", id}, {"tile", 2}, {"rect", {0, 0, 1, 1}}}); // floors are fine
-}
-
-TEST_F(McpTest, PaintTilesPlacesAndErasesBlockStamps) {
-  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
-  ok("create_scene", {{"name", "S"}});
-  const auto create = [&](const char* name, int32_t divisions) {
-    return ok("create_object",
-        {{"name", name},
-         {"components", json::array({json{{"class", "TilemapComponent"},
-                            {"fields", {{"tileset", "tilesets/m.tileset"}, {"cell_divisions", divisions}}}}})}})
-        ["id"].get<uint32_t>();
-  };
-  const auto id = create("Map", 1);
-  const size_t depth = undo_depth();
-  json r = ok("paint_tiles", {{"object", id}, {"group", 3}, {"level", 1}, {"cells", json::array({json::array({2, 3})})}});
-  EXPECT_EQ(r["changed"], 3);
-  EXPECT_EQ(undo_depth(), depth + 1);
-  r = ok("paint_tiles", {{"object", id}, {"erase", true}, {"face", "south"}, {"level", 1}, {"cells", json::array({json::array({2, 3})})}});
-  EXPECT_EQ(r["changed"], 3);
-  ok("undo");
-  r = ok("paint_tiles",
-      {{"object", id}, {"erase", true}, {"single_piece", true}, {"face", "south"}, {"level", 1}, {"cells", json::array({json::array({2, 3})})}});
-  EXPECT_EQ(r["changed"], 1);
-
-  const json err = fail("paint_tiles", {{"object", create("Fine", 2)}, {"group", 3}, {"cells", json::array({json::array({0, 0})})}});
-  EXPECT_EQ(err["code"], "wrong_state");
 }
 
 TEST_F(McpTest, PaintTilesRejectsUnknownGroup) {

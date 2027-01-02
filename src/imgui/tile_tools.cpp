@@ -505,34 +505,13 @@ float facing_row(const view_2d& view, vec2 origin, vec2 cell, int32_t slice) {
   return std::max(view.turn(lo).y, view.turn(lo + cell).y);
 }
 
-/// @brief The stamp of @p brush if it is a block, which covers three sides of
-///        a box of cells (spec/62_glb_import/DESIGN.md section 5).
-const tile_group* block_brush(const tile_target& t, const tile_brush& brush) {
-  const tile_group* g = brush.kind == tile_brush::kind_t::stamp ? t.ts->group(brush.id) : nullptr;
-  return g && g->block_depth ? g : nullptr;
-}
-
-/// @brief What the eraser clears with a block brush: the whole block of the
-///        brush over @p cell on @p level (nothing with @p exact, which erases
-///        single faces), as writes of 0.
-std::vector<wall_write> erased_block(
-    const tile_target& t, const tile_brush& brush, tile_coord cell, int32_t level, bool exact) {
-  if (exact || !block_brush(t, brush))
-    return {};
-  std::vector<wall_write> out = find_block_over(*t.map, *t.ts, cell, brush.id, level);
-  for (wall_write& w : out)
-    w.value = 0;
-  return out;
-}
-
 /// @brief The tile tool on a map's faces (spec/53_view_directions
 ///        DESIGN section 4). Walls: the slot at the bottom of the hovered cell,
 ///        runs along the screen's horizontal axis, stamps rising level by
 ///        level. Floors above level 0 and block tops (4.1): the hovered cell
 ///        on that floor's plane, stamps laid flat. Sides: all four faces of
 ///        each block of a square brush or rectangle; a stamp gives each face
-///        the column that falls on it along that face's run. A block stamp
-///        stands on the hovered cell whatever the surface.
+///        the column that falls on it along that face's run.
 void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
     const tile_target& t, const view_2d& view, tile_tool tool, int32_t scene_view) {
   ImGuiIO& io = ImGui::GetIO();
@@ -543,9 +522,8 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const bool floors =
       surface == tile_surface::floor || surface == tile_surface::top || surface == tile_surface::ramp;
   const bool sides = surface == tile_surface::sides;
-  const tile_group* block = block_brush(t, brush);
   // Walls paint runs; floors and blocks paint areas.
-  const bool area = floors || sides || block;
+  const bool area = floors || sides;
   const int32_t level = painted_level(*gs.editor_manager);
   const tile_coord cell = level_cell(t, view, to_vec(io.MousePos), level);
   // A stroke keeps to the side of the blocks and the ramp it began on.
@@ -570,7 +548,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   // Ramps are floors that rise toward one side (spec/54).
   const face_ref floor_at{surface == tile_surface::ramp ? state.tile_ramp : tile_face::floor, level};
   // A stamp placed whole; on block sides it is split into columns instead.
-  const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase && (!sides || block);
+  const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase && !sides;
 
   auto id_at = [&](tile_coord c) {
     if (brush.kind == tile_brush::kind_t::terrain) {
@@ -621,19 +599,10 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     return id ? std::vector<wall_write>{{slot.cell, {slot.face, level}, id}} : std::vector<wall_write>{};
   };
   auto surface_writes = [&](tile_coord c, tile_tool how) {
-    if (block && how != tile_tool::erase)
-      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.seed, brush.region, level);
     if (floors) {
       if (how == tile_tool::erase) {
         // The ramp tool erases a ramp of any direction.
         const face_ref gone{surface == tile_surface::ramp ? t.map->ramp_at(c, level) : tile_face::floor, level};
-        if (gone.is_default()) { // the ground, reached with a block brush
-          const paint_result r = erase_cells(*t.map, *t.ts, {c}, !exact);
-          std::vector<wall_write> out;
-          for (tile_coord e : r.cells)
-            out.push_back({e, gone, 0});
-          return out;
-        }
         return is_floor_like(gone.face) && t.map->get_tile(c, std::nullopt, gone)
             ? std::vector<wall_write>{{c, gone, 0}}
             : std::vector<wall_write>{};
@@ -656,21 +625,13 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.seed, brush.region, level);
     return face_writes(c, heading, how);
   };
-  auto writes_at = [&](tile_coord c, tile_tool how) {
-    if (how != tile_tool::erase)
-      return surface_writes(c, how);
-    if (auto whole = erased_block(t, brush, c, level, exact); !whole.empty())
-      return whole;
-    auto out = surface_writes(c, how);
-    return exact ? out : with_whole_blocks(*t.map, *t.ts, std::move(out));
-  };
   auto brush_writes = [&](tile_coord c) {
     std::vector<wall_write> out;
     const int32_t n = stamped ? 1 : size;
     // A wall brush is a run; a floor or block brush a square.
     for (int32_t j = 0; j < (area ? n : 1); ++j)
       for (int32_t i = 0; i < n; ++i) {
-        const auto one = writes_at(below(along(c, i - n / 2), area ? j - n / 2 : 0), tool);
+        const auto one = surface_writes(below(along(c, i - n / 2), area ? j - n / 2 : 0), tool);
         out.insert(out.end(), one.begin(), one.end());
       }
     return out;
@@ -678,17 +639,6 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   // The run from the stroke's start to the hovered column.
   auto rect_writes = [&] {
     const tile_coord start = state.tile_rect_start;
-    if (block) {
-      // As many whole blocks as fit, along the map's own axes.
-      std::vector<wall_write> out;
-      const int32_t width = block->size[0] - block->block_depth, depth = block->block_depth;
-      for (int32_t y = std::min(start.y, cell.y); y + depth - 1 <= std::max(start.y, cell.y); y += depth)
-        for (int32_t x = std::min(start.x, cell.x); x + width - 1 <= std::max(start.x, cell.x); x += width) {
-          const auto one = writes_at({x + block->anchor[0], y + block->anchor[1]}, tile_tool::brush);
-          out.insert(out.end(), one.begin(), one.end());
-        }
-      return out;
-    }
     const int32_t end = (cell.x - start.x) * step.x + (cell.y - start.y) * step.y;
     // Floors and blocks fill the rectangle; walls only its run.
     const int32_t depth = area ? (cell.x - start.x) * down.x + (cell.y - start.y) * down.y : 0;
@@ -701,7 +651,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     std::vector<wall_write> out;
     for (int32_t j = std::min(0, depth); j <= std::max(0, depth); j += height)
       for (int32_t i = std::min(0, end); i <= std::max(0, end); i += width) {
-        const auto one = writes_at(below(along(start, i), j), tile_tool::brush);
+        const auto one = surface_writes(below(along(start, i), j), tile_tool::brush);
         out.insert(out.end(), one.begin(), one.end());
       }
     return out;
@@ -790,7 +740,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       while (!open.empty() && seen.size() < 4096) {
         const tile_coord c = open.back();
         open.pop_back();
-        const auto one = writes_at(c, tile_tool::brush);
+        const auto one = surface_writes(c, tile_tool::brush);
         writes.insert(writes.end(), one.begin(), one.end());
         for (const tile_coord next : {tile_coord{c.x + 1, c.y}, tile_coord{c.x - 1, c.y}, tile_coord{c.x, c.y + 1},
                  tile_coord{c.x, c.y - 1}})
@@ -855,7 +805,6 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const float cell_height = level_height(t, 1);
   if (cell_height <= 0.0f)
     return;
-  const tile_group* block = block_brush(t, brush);
 
   // The paint plane: x is a cell's place along the screen, y its level.
   const transform2d map_world = t.map->world_transform();
@@ -902,9 +851,6 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   };
   auto writes_at = [&](tile_coord at, tile_tool how) {
     std::vector<wall_write> out;
-    if (how != tile_tool::erase && block)
-      return place_wall_stamp(
-          *t.ts, ground_cell(at.x), heading, brush.id, brush.variant, t.seed, brush.region, at.y);
     if (how != tile_tool::erase && brush.kind == tile_brush::kind_t::stamp) {
       if (surface != tile_surface::floor && surface != tile_surface::top && surface != tile_surface::ramp)
         for (const view_heading h : sides) {
@@ -914,9 +860,6 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
         }
       return out;
     }
-    if (how == tile_tool::erase)
-      if (auto whole = erased_block(t, brush, ground_cell(at.x), at.y, io.KeyShift); !whole.empty())
-        return whole;
     for (const auto& [c, ref] : face_refs(at, how == tile_tool::erase)) {
       int32_t value = 0;
       if (how != tile_tool::erase) {
@@ -932,8 +875,6 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       }
       out.push_back({c, ref, value});
     }
-    if (how == tile_tool::erase && !io.KeyShift)
-      return with_whole_blocks(*t.map, *t.ts, std::move(out));
     return out;
   };
   const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase;
@@ -980,10 +921,6 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
         width = std::max(crop_stamp(*g, brush.region).size[0], 1);
         rows = std::max(crop_stamp(*g, brush.region).size[1], 1);
       }
-    if (block) {
-      width = down.x != 0 ? block->block_depth : block->size[0] - block->block_depth;
-      rows = block->size[1] - block->block_depth;
-    }
     std::vector<tile_coord> cells;
     for (int32_t y = std::min(a.y, hovered.y); y <= std::max(a.y, hovered.y); y += rows)
       for (int32_t x = std::min(a.x, hovered.x); x <= std::max(a.x, hovered.x); x += width)
@@ -1172,11 +1109,8 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   }
   if (building)
     return;
-  // A block brush places and erases faces on every surface; the picker and
-  // fill read the surface chosen.
-  const bool block = block_brush(*target, brush) && tool != tile_tool::pick && tool != tile_tool::fill;
   if (target->map->takes_structure(target->ts) &&
-      (gs.editor_manager->current_tile_surface() != tile_surface::floor || level != 0 || block)) {
+      (gs.editor_manager->current_tile_surface() != tile_surface::floor || level != 0)) {
     handle_wall_tool(r, s, state, gs, *target, view, tool, scene_view);
     return;
   }

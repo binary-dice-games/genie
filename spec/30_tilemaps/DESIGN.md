@@ -147,9 +147,8 @@ stamp cell under the cursor; default bottom-left, `[0, rows − 1]`) and
   1 × 1 stamp with several variants is random variants of one object; an
   8 × 8 stamp is the house in section 3.5. One variant is chosen per
   placement, weighted by `"variant_weights"` (default all 1).
-- A stamp with `"block_depth"` > 0 is a **block stamp**: its layout is an
-  unfolded box whose pieces go to walls and an upper floor. See
-  `spec/62_glb_import/DESIGN.md` section 5.
+- `Building` groups are boxes of cells drawn with one picture per view:
+  `spec/75_buildings/DESIGN.md`.
 
 **Tile** (`"Tile"` record):
 

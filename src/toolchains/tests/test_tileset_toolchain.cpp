@@ -143,20 +143,10 @@ TEST_F(TilesetToolchainTest, AnimatedStampHoldsThePiecesOfEveryFrame) {
   EXPECT_NE(error_.find("differ in size"), std::string::npos) << error_;
 }
 
-TEST_F(TilesetToolchainTest, BlockStampTakesItsDepthFromTheMeta) {
-  // 2 x 2 pieces; a 1 x 1 x 1 block leaves the top right one without a face.
-  std::vector<unsigned char> px(4 * 4 * 4, 255);
-  for (const int y : {0, 1})
-    for (const int x : {2, 3})
-      px[static_cast<size_t>((y * 4 + x) * 4 + 3)] = 0;
-  stbi_write_png((images_ / "house_color.png").string().c_str(), 4, 4, 4, px.data(), 4 * 4);
-  ASSERT_TRUE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])")) << error_;
-  EXPECT_EQ(out_["groups"][0]["block_depth"], 1);
-  EXPECT_EQ(out_["groups"][0]["anchor"], (json{0, 0}));
-
+TEST_F(TilesetToolchainTest, BlockDepthFailsNamingBuildings) {
   image("house_color", 4, 4);
   EXPECT_FALSE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])"));
-  EXPECT_NE(error_.find("no face"), std::string::npos) << error_;
+  EXPECT_NE(error_.find("make it a building"), std::string::npos) << error_;
 }
 
 // ── Buildings (spec/75_buildings/DESIGN.md sections 3.1, 7.1) ────────────────

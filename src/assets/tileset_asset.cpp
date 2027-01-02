@@ -696,7 +696,6 @@ void tileset_asset::sync_fields() {
       (*variants)[v] = g.variants[v];
     (*rec)["variants"_key] = variants;
     (*rec)["variant_weights"_key] = g.variant_weights;
-    (*rec)["block_depth"_key] = g.block_depth;
     (*rec)["box"_key] = std::vector<int32_t>(g.box.begin(), g.box.end());
     (*rec)["properties"_key] = properties_dynamic(g.properties);
     (*groups)[i] = rec;
@@ -809,9 +808,6 @@ void register_records() {
     proto->addField("anchor"_rkey, field{std::vector<int32_t>{0, 0}, attr<DisplayName>("Anchor")});
     proto->addField("variants"_rkey, field{dynamic_ptr{}, attr<DisplayName>("Variants")});
     proto->addField("variant_weights"_rkey, field{std::vector<float>{}, attr<DisplayName>("Variant Weights")});
-    proto->addField("block_depth"_rkey, field{int32_t{0}, attr<DisplayName>("Block Depth"),
-                                              attr<Description>("Rows of the top face of a block stamp, whose layout "
-                                                                "is an unfolded box; 0 for an ordinary stamp.")});
     proto->addField("box"_rkey, field{std::vector<int32_t>{1, 1, 1}, attr<DisplayName>("Box"),
                                       attr<Description>("A building's cells along x and y, and its levels, with its "
                                                         "front to the south (spec/75_buildings).")});

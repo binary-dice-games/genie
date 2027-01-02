@@ -315,6 +315,9 @@ class builder {
       const int id = add_group(decl, "Stamp");
       const size_t index = static_cast<size_t>(id - 1);
       const std::string name = decl.at("name");
+      if (decl.contains("block_depth"))
+        throw std::runtime_error("stamp \"" + name +
+            "\": \"block_depth\" is no longer supported; make it a building (docs/tilemaps.md)");
       const json names = decl.contains("images") ? decl["images"] : json::array({name});
       const json rows_props = decl.value("row_properties", json::object());
       int cols = 0, rows = 0;
@@ -328,10 +331,7 @@ class builder {
       }
       json& g = groups_[index];
       g["size"] = {cols, rows};
-      const int depth = decl.value("block_depth", 0);
-      if (depth)
-        g["block_depth"] = depth;
-      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, (depth ? depth : rows) - 1});
+      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, rows - 1});
       g["variants"] = std::move(variants);
       if (decl.contains("variant_weights"))
         g["variant_weights"] = decl["variant_weights"];

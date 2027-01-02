@@ -11,7 +11,7 @@ direction, as colour, normal and depth images:
     textures/<name>/*.png            sprite frames, ``<clip>-<direction>``
     textures/<name>.meta/.info       texture_atlas toolchain
     prefabs/<name>.prefab/...        object that plays the first animation
-    textures/<name>-tiles/*.png      the same cut into tiles
+    textures/<name>-tiles/*.png      the same cut into tiles (not isometric)
     textures/<name>-tiles.meta/...   texture_atlas toolchain, with slices
     tilesets/<name>.meta/.info       tileset toolchain, one stamp per animation
 
@@ -59,7 +59,7 @@ DIRECTIONS = ["down", "down-by-right", "down-right", "right-by-down", "right", "
               "down-by-left"]
 
 FAINT_SHADOW = 0.04  # darkness left out, or the sky's share would fill the canvas
-SUBTEXELS = 4  # samples per texel side when projecting onto a block
+
 ROOT_HALF = math.sqrt(0.5)
 DEVICES = ("auto", "gpu", "cpu")
 GPU_BACKENDS = ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL")  # the faster first
@@ -183,18 +183,6 @@ def plan_canvas(points, projection, pixels, pad=2):
     return Canvas(2 * half, top + bottom, (half, top))
 
 
-def plan_block(points, projection, cells):
-    """The box ``(width, depth, height)`` in cells, centred on the origin, that
-    holds @p points (already turned) at @p cells per unit in the isometric view.
-
-    Heights are those of the picture, so with natural proportions the box is a
-    little lower than the model."""
-    x = (points[:, 0] - points[:, 1]) * ROOT_HALF * cells  # along the map's x axis
-    y = -(points[:, 0] + points[:, 1]) * ROOT_HALF * cells
-    size = [2 * np.abs(x).max(), 2 * np.abs(y).max(), points[:, 2].max() * projection.height * cells]
-    return tuple(max(1, math.ceil(s - 1e-3)) for s in size)
-
-
 def building_box(points, cells):
     """The box ``[width, depth, levels]`` in cells that holds @p points, an
     unturned model standing on the ground, at @p cells per unit."""
@@ -293,34 +281,6 @@ def block_sum(array, n):
 
 def reduced(frame, supersample):
     return frame.gathered(lambda a: block_sum(a, supersample), supersample ** 2)
-
-
-def block_sheet(frame, pivot, cell, box, tile):
-    """The unfolded faces of a block stamp (DESIGN section 5) that show
-    @p frame, an isometric picture with its origin at pixel @p pivot and
-    @p cell pixels per map cell.
-
-    @param box   ``(width, depth, height)`` in cells, centred on the origin.
-    @param tile  Texels per cell of the result.
-    """
-    width, depth, height = box
-    n = SUBTEXELS * tile
-
-    def face(cols, rows, place):
-        across, down = np.meshgrid((np.arange(cols * n) + 0.5) / n, (np.arange(rows * n) + 0.5) / n)
-        return np.stack(np.broadcast_arrays(*place(across, down)))
-
-    where = np.full((3, (depth + height) * n, (width + depth) * n), np.nan)
-    where[:, :depth * n, :width * n] = face(width, depth, lambda i, j: (i - width / 2, j - depth / 2, float(height)))
-    where[:, depth * n:, :width * n] = face(width, height, lambda i, j: (i - width / 2, depth / 2, height - j))
-    where[:, depth * n:, width * n:] = face(depth, height, lambda i, j: (width / 2, depth / 2 - i, height - j))
-    x, y, z = where
-    u = np.floor((x - y) * ROOT_HALF * cell + pivot[0])
-    v = np.floor(((x + y) * ROOT_HALF * 0.5 - z) * cell + pivot[1])
-    h, w = frame.cover.shape[:2]
-    inside = (u >= 0) & (v >= 0) & (u < w) & (v < h)  # NaN: the corner without a face
-    row, col = np.where(inside, v, 0).astype(int), np.where(inside, u, 0).astype(int)
-    return frame.gathered(lambda a: block_sum(a[row, col] * inside[..., None], SUBTEXELS), SUBTEXELS ** 2)
 
 
 # ── Lights ───────────────────────────────────────────────────────────────────
@@ -814,42 +774,30 @@ def build_prefab(name, canvas, shadow_canvas, scale, animation, fps, emissive):
 class Stamps:
     """Collects the tile sheets of one view."""
 
-    def __init__(self, projection, tile, supersample, canvas, box, extent):
-        """@param box     Of the isometric view: ``{direction: cells}``.
-        @param extent  Of the others: pixels ``(half width, up, down)`` that
-                       hold every picture."""
-        self.view, self.tile, self.supersample = projection.view, tile, supersample
-        self.canvas, self.box = canvas, box
+    def __init__(self, view, tile, canvas, extent):
+        """@param extent  Pixels ``(half width, up, down)`` that hold every
+                       picture."""
+        self.view, self.tile, self.canvas = view, tile, canvas
         self.images, self.stamps = {}, []
-        if box is None:
-            half, up, down = extent
-            columns = math.ceil(2 * half / tile)
-            if self.view == "overhead":
-                rows = math.ceil(2 * max(up, down) / tile)
-                pivot = rows * tile // 2
-            else:  # standing on the bottom row
-                rows = math.ceil((up + down) / tile)
-                pivot = rows * tile - down
-            self.sheet = Canvas(columns * tile, rows * tile, (columns * tile // 2, pivot))
+        half, up, down = extent
+        columns = math.ceil(2 * half / tile)
+        if self.view == "overhead":
+            rows = math.ceil(2 * max(up, down) / tile)
+            pivot = rows * tile // 2
+        else:  # standing on the bottom row
+            rows = math.ceil((up + down) / tile)
+            pivot = rows * tile - down
+        self.sheet = Canvas(columns * tile, rows * tile, (columns * tile // 2, pivot))
 
-    def add(self, name, clip, direction, number, large, small):
+    def add(self, name, clip, number, frame):
         """One frame; @p number is None for a still."""
-        if self.box is None:
-            sheet = small.placed(self.canvas, self.sheet)
-        else:
-            pivot = [p * self.supersample for p in self.canvas.pivot]
-            sheet = block_sheet(large, pivot, self.tile * self.supersample, self.box[direction], self.tile)
         suffix = "" if number is None else f"_{clip}_{number:02}"
-        for channel, image in sheet.images().items():
+        for channel, image in frame.placed(self.canvas, self.sheet).images().items():
             self.images[f"{name}_{channel}{suffix}"] = image
         if any(stamp["name"] == name for stamp in self.stamps):
             return
-        if self.box is None:
-            columns, rows = self.sheet.width // self.tile, self.sheet.height // self.tile
-            self.stamps.append({"name": name, "anchor": [columns // 2, rows // 2 if self.view == "overhead" else rows - 1]})
-        else:
-            width, depth, _ = self.box[direction]
-            self.stamps.append({"name": name, "block_depth": depth, "anchor": [width // 2, depth // 2]})
+        columns, rows = self.sheet.width // self.tile, self.sheet.height // self.tile
+        self.stamps.append({"name": name, "anchor": [columns // 2, rows // 2 if self.view == "overhead" else rows - 1]})
 
 
 def import_building(model, writer, name, file_name, clip, times, seen, projections, hull, offset, cells, grid, fps,
@@ -943,6 +891,8 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
         if value <= 0:
             raise ImportError_(f"{option} must be positive")
     isometric_width = isometric_width or 2 * tile_size
+    if output == "tileset" and "isometric" in views:
+        raise ImportError_("isometric tiles are buildings: use --output building")
     if output == "building":
         if directions not in (None, 1, 4):
             raise ImportError_("a building is drawn from 1 or 4 directions")
@@ -961,10 +911,10 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
         name += "-model"
     names = {view: name if len(views) == 1 else f"{name}-{view}" for view in views}
     targets = []
-    for own in names.values():
+    for view, own in names.items():
         if output in ("both", "sprite"):
             targets += [("textures", own), ("prefabs", own)]
-        if output in ("both", "tileset"):
+        if output in ("both", "tileset") and view != "isometric":
             targets += [("textures", f"{own}-tiles"), ("tilesets", own)]
     if output == "building":
         targets = [("textures", f"{name}-tiles"), ("tilesets", name)]
@@ -1051,12 +1001,11 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
             soft = tall * pixels * 0.12  # a sun's disc blurs the far end
             shade = plan_canvas(np.concatenate(ground), projection, pixels, pad=max(4, math.ceil(soft)))
         stamps = None
-        if output != "sprite":
-            box = {d: plan_block(around[d], projection, cells) for d in seen[view]} if view == "isometric" else None
+        if output != "sprite" and view != "isometric":
             screen = everything @ projection.up * projection.stretch * pixels
             extent = (max(1, math.ceil(np.abs(everything[:, 0]).max() * pixels - 1e-3)),
                       max(1, math.ceil(max(screen.max(), 0) - 1e-3)), max(0, math.ceil(max(-screen.min(), 0) - 1e-3)))
-            stamps = Stamps(projection, tile_size, supersample, canvas, box, extent)
+            stamps = Stamps(view, tile_size, canvas, extent)
         log(f"{view}: {total} frames of {canvas.width}x{canvas.height} pixels")
 
         images, played, sets = {}, [], []
@@ -1079,15 +1028,14 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
                     if not still and number == 1 and len(played) == 1:
                         suffixes.append("")  # the image shown when nothing plays
                     model.look(projection, canvas, pixels, depth_range, supersample)
-                    large = model.render()
-                    small = reduced(large, supersample)
+                    frame = reduced(model.render(), supersample)
                     if output != "tileset":
-                        for channel, image in small.images().items():
+                        for channel, image in frame.images().items():
                             for suffix in suffixes:
                                 images[f"{own}_{channel}{suffix}"] = image
                     if stamps:
                         moving = len(times[clip]) > 1
-                        stamps.add(stamp, label, direction, number if moving else None, large, small)
+                        stamps.add(stamp, label, number if moving else None, frame)
                     if shade:
                         # Soft and dark, it needs less detail than the model.
                         model.look(projection, shade, pixels, depth_range, max(1, supersample // 2))
@@ -1140,7 +1088,8 @@ def main(argv=None):
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the file name)")
     parser.add_argument("--output", choices=("both", "sprite", "tileset", "building"), default="both",
-                        help="a sprite and block stamps (default), one of them, or a building of a tilemap")
+                        help="a sprite and, but for the isometric view, tiles (default), one of them, or a "
+                             "building of a tilemap")
     parser.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["isometric"],
                         help="the genie views to render for (default: isometric)")
     parser.add_argument("--directions", type=int, choices=(1, 4, 8, 16),

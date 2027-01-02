@@ -214,19 +214,20 @@ written as colour, normal map and depth (16 bit, not used by genie yet).
 |---|---|
 | `textures/<name>/`, `.meta`, `.info` | Atlas of upright sprite frames, all with one canvas and the model's origin as pivot. |
 | `prefabs/<name>.prefab`, `.meta`, `.info` | An object, animated if the model is. Its images are named `<clip>-<direction>` (`walk-down-left`); it plays the set `<clip>`, so the engine shows the side each view sees ([directional sprites](perspective.md#directional-sprites)). Turn it with its pose's `facing`. |
-| `textures/<name>-tiles/`, `.meta`, `.info` | The same frames cut into tiles. |
+| `textures/<name>-tiles/`, `.meta`, `.info` | The same frames cut into tiles; not for the isometric view. |
 | `tilesets/<name>.meta`, `.info` | A tileset with a [stamp](tilemaps.md#painting-a-map) per clip and direction, to paint in the Tiles panel. |
 
 Use the prefab for what moves, the stamps for scenery: the tiles of a map share
-one animation clock.
+one animation clock. Isometric scenery is a [building](#as-a-building).
 
 | Option | Meaning |
 |---|---|
-| `--output both\|sprite\|tileset` | What to write (default both). |
+| `--output both\|sprite\|tileset\|building` | What to write (default both): a prefab, tiles, or a [building](#as-a-building). |
 | `--view isometric\|top\|side\|overhead` | The genie view to render for, one or more (default `isometric`); several get a set each, `<name>-<view>`. `top` looks down at 45 degrees, `overhead` straight down. |
 | `--directions 1\|4\|8\|16` | Ways the model faces (default 4 if animated, else 1). In the isometric view 1 and 4 are the diagonals its cells run along. |
 | `--height`, `--cells-per-meter` | The model's height in cells, or a scale (default 1 cell per metre). |
 | `--tile-size`, `--cell-size` | Pixels per cell (32, 64, ...) and world units per cell (the scene's Cell Size). 64 on a 32 unit cell doubles the detail. |
+| `--isometric-width` | Of a building: pixels across one cell's diamond (default twice the tile size). |
 | `--fps`, `--animations` | Frames per second (default 12); only these clips. |
 | `--bake albedo\|ao\|lit` | Light in the colours, below (default `ao`). |
 | `--shadow` | Also render the shadow on the ground, as a child of the prefab. |
@@ -264,17 +265,27 @@ a map of their own.
 
 | View | Stamp |
 |---|---|
-| `isometric` | A [block stamp](tilemaps.md#block-stamps): three sides of a box of cells around the object. Paint it with any surface chosen. |
 | `top`, `side` | A wall: choose the **Wall** surface; its rows go up a level each. |
 | `overhead` | A floor stamp. |
 
 They need a map that takes walls ([Cell Divisions](tilemaps.md#the-scene-grid) 1),
-except `overhead`. Isometric stamps are drawn right only from the direction they
-were rendered for, the default one; turning the camera takes them apart. An
-object covers its whole box, so nothing passes under an overhang.
+except `overhead`.
 
 Tiles of 64 pixels on a 32 unit cell log a warning that they do not divide the
 cell; they are drawn at the cell's size, as wanted.
+
+### As a building
+
+```sh
+python tools/import/glb_import.py art/mill.glb --assets my_game/assets --output building --view isometric top --height 3
+```
+
+writes one tileset with one [building](tilemaps.md#buildings): its box holds the model,
+and every `--view` gets a picture per direction (4, or 1 with `--directions 1`), with
+its pivot. Heights are stretched to the grid, as by `--match-grid`. It can have one
+animation (`--animations`). Importing again keeps what you added to the tileset's
+`.meta`, such as `solid`. To have several models in one tileset, move their images to one
+atlas and their entries to one `"buildings"` list.
 
 Transparent materials get a hard edge at half opacity, and glowing materials
 glow only in `lit` images.

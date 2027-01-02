@@ -495,8 +495,6 @@ json get_asset(tool_context& tc, const json& a) {
         group["variants"] = g.variants.size();
         group["pictures"] = building_pictures_json(tc, *tileset, g);
       }
-      if (g.block_depth)
-        group["block_depth"] = g.block_depth;
       groups.push_back(std::move(group));
     }
     out["groups"] = std::move(groups);
