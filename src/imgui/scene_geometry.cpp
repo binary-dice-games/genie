@@ -239,6 +239,8 @@ std::optional<resolved_surface_image> scene_walk::image_of(const sprite_item& it
   const item_surface& surface = item.surface;
   if (surface.has_video && gs_.video_manager)
     return resolve_video_image(&f_.gpu, *gs_.video_manager, item.at.obj->id());
+  if (surface.plain)
+    return resolved_surface_image{white_, {}, {{0.0f, 0.0f}, {1.0f, 1.0f}}};
   const atlas_image_entry* entry = surface.shown.entry;
   if (!entry)
     return std::nullopt;

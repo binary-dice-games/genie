@@ -155,6 +155,11 @@ class TileToolTest : public test::GenieSessionTest {
     return *dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
   }
 
+  /// Only the map's quads are drawn then.
+  void hide_a() {
+    (*genie::resolve_object(*ctx_, genie::object_ref{"TileScene"_key, a_id_}))["visible"_key] = false;
+  }
+
   void frame(ImVec2 mouse, bool left = false, bool alt = false, bool shift = false) {
     ImGuiIO& io = ImGui::GetIO();
     io.MousePos = mouse;
@@ -1343,6 +1348,7 @@ TEST_F(TileToolTest, EveryViewShowsTheGhostOfTheHoveredOne) {
 TEST_F(TileToolTest, TileEdgesAreDrawnWithTheirTiles) {
   write_tileset();
   build_scene();
+  hide_a();
   auto& em = *ctx_->editor_manager;
   const ImVec2 away(-1.0f, -1.0f);
   // The quads of the frame, and which of them are lines (unlit).
@@ -1604,6 +1610,7 @@ TEST_F(TileToolTest, RecolorPickFillAndRectangleOfBlocks) {
 TEST_F(TileToolTest, BlocksModeDrawsSolidColorsWithoutATileset) {
   write_tileset();
   build_scene();
+  hide_a();
   auto& em = *ctx_->editor_manager;
   map().set_tiles({{0, 0}}, {1});
   map().set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});

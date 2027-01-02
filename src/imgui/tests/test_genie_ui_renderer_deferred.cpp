@@ -2995,6 +2995,68 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   sa.stop();
 }
 
+// A sprite that names no image is an area in its color (spec/42_sprite_surface
+// 3.1); one whose image is not there, or that waits for a video, is not drawn.
+TEST_F(RenderViewportDeferredTest, SpriteWithoutAnImageIsAnAreaInItsColor) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/test.atlas", "chair");
+  gs->asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/test.atlas");
+
+  auto render = [&] {
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<mock_deferred_renderer::draw_record> out;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        out.push_back(draw);
+    return out;
+  };
+
+  ASSERT_TRUE(load_one_quad(*gs, "plain.bin", [](genie::object&, genie::sprite_component& mesh) {
+    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 0.5f};
+    mesh["emissive"_key] = 1.0f;
+  }));
+  const auto plain = render();
+  ASSERT_EQ(plain.size(), 1u);
+  ASSERT_GE(plain[0].vertex_bytes.size(), 4 * sizeof(captured_geometry_vertex));
+  captured_geometry_vertex v[4];
+  std::memcpy(v, plain[0].vertex_bytes.data(), sizeof(v));
+  EXPECT_NEAR(v[0].r, 0.5f, kPackedStep);
+  EXPECT_NEAR(v[0].g, 0.25f, kPackedStep);
+  EXPECT_NEAR(v[0].b, 0.75f, kPackedStep);
+  EXPECT_NEAR(v[0].a, 0.5f, kPackedStep);
+  EXPECT_NEAR(v[0].emissive, 1.0f, kPackedStep);
+  EXPECT_LT(v[0].x, v[2].x); // as large as "width" and "height" say
+
+  // The kept sprite follows its image, both ways.
+  const auto mesh = [&] {
+    genie::sprite_component* found = nullptr;
+    auto sc = gs->scene_manager->find("DeferredTestScene"_key);
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+      lyr.for_each_component<genie::sprite_component>(
+          "SpriteComponent"_key, [&](genie::object&, genie::sprite_component& s) { found = &s; });
+    });
+    return found;
+  }();
+  ASSERT_NE(mesh, nullptr);
+  mesh->set_image("textures/test.atlas#missing");
+  EXPECT_TRUE(render().empty());
+  mesh->set_image("textures/test.atlas#chair");
+  EXPECT_EQ(render().size(), 1u);
+  mesh->set_image("");
+  EXPECT_EQ(render().size(), 1u);
+
+  ASSERT_TRUE(load_one_quad(*gs, "video.bin", [](genie::object& obj, genie::sprite_component&) {
+    obj.set_component("VideoComponent"_key, dynamic::instantiate("genie"_key, "VideoComponent"_key));
+  }));
+  EXPECT_TRUE(render().empty()); // no frame yet
+  sa.stop();
+}
+
 // spec/52_visibility 3.6: the lighting pass writes a third target only when
 // something reads the sight buffer.
 TEST_F(RenderViewportDeferredTest, WithoutSightUsersTheLightingPassWritesNoSightTarget) {

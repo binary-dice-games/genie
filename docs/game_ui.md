@@ -40,7 +40,8 @@ Language selector switches it).
 | `UiTouchControlsComponent`, `UiTouchButtonComponent`, `UiTouchStickComponent` | On-screen buttons and analog sticks for touch screens ([below](#touch-controls)). |
 
 Text is a `TextComponent`; images and nine-sliced frames are a
-`SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
+`SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`. Without an
+image it is an area in its color: a bar, a backdrop, a curtain.
 
 ### Pictures from one sheet
 

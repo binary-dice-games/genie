@@ -609,7 +609,8 @@ void register_sprite_component() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<image name>\" reference to the atlas image this mesh shows "
                             "(its albedo, and its normal map when the atlas has one). An animated sprite "
-                            "shows its current frame instead while it plays."),
+                            "shows its current frame instead while it plays. Without an image, an animation or a "
+                            "video the sprite is an area in its \"color\"."),
           attr<Category>("Surface"),
           attr<Order>(0),
           // Assigned through the Inspector's drop slot, not a free-text row.

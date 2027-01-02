@@ -57,6 +57,7 @@ item_surface read_surface(object& obj, asset_manager& assets, const view_2d& vie
   if (!out.has_video) {
     out.shown = shown_image(obj, sprite, &assets, &view);
     out.custom_shader = !sprite.shader_name().empty();
+    out.plain = !out.shown && !obj.find_component("AnimatedSpriteComponent"_key) && sprite.current_image().empty();
   }
   out.width = out.shown.set ? out.shown.size.x : sprite.width();
   if (out.cells == 1)
@@ -89,6 +90,8 @@ std::string difference(const item_surface& kept, const item_surface& now) {
   const shown_sprite_image &a = kept.shown, &b = now.shown;
   if (a.entry != b.entry || a.atlas != b.atlas || a.set != b.set || a.mirrored != b.mirrored)
     return "its image";
+  if (kept.plain != now.plain)
+    return "whether it has an image";
   if (!(kept.tint == now.tint))
     return "\"color\"";
   if (kept.emissive != now.emissive)

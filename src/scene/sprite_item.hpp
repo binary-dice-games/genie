@@ -57,6 +57,9 @@ struct item_surface {
   bool receives = true;
   bool custom_shader = false; ///< Names a shader: ask `resolved_shader()`.
   bool has_video = false;     ///< The image comes from its video.
+  /// Names no image, and no animation or video gives it one: an area in its
+  /// tint (spec/42_sprite_surface section 3.1).
+  bool plain = false;
   bool has_occluder = false;
 };
 
