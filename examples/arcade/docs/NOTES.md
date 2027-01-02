@@ -520,6 +520,8 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     by the height alone, and the places are anchored to the middle now.
   - **A test found a decision we had forgotten.** The hero walked while throwing since step 4, though the GDD says he stands. Nobody had noticed.
     Go through the decisions after each step, not at the end.
+  - **A button for fingers must not take the focus.** Once the controls stayed beside a gamepad (gap 31), the friend's South
+    pressed *Back* instead of joining. *Button > Navigation* `None` on it.
   - **Who waits for the next throw stands, too.** So the test player throws in short bursts, as a person would.
 - **Try:** *Time Between Throws* of the hero, while the game runs: since gap 30 it counts at once.
 

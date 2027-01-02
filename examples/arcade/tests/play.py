@@ -1243,6 +1243,10 @@ def touch(game):
     game.look('touch_heroes', 0, 0, 28, 16)
     tap(831, 336)                                           # the small Throw: joins
     game.send(finger(0, 43, 336), finger(0, 70, 336, 'touch_move'), {'type': 'wait', 'ms': 200}, lift(0))
+    for _ in range(2):                                      # a friend with a gamepad joins, and is ready
+        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 120}, {'type': 'release_all'},
+                  {'type': 'wait', 'ms': 120})
+    check(controls(), 'a gamepad leaves the controls to the finger')
     tap(831, 336)                                           # ready
     game.until(lambda: game.find('Start'), 'the level', 20)
     game.until(lambda: not shown(game, 'Title'), 'the title to go')
@@ -1253,6 +1257,9 @@ def touch(game):
               keep=True)
     there = game.place(1)[0]
     check(there > x + 1.5, 'the stick walks to the right')
+    game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 200}, keep=True)
+    check(game.velocity(1)[0] > 0 and game.find('Shot2'), 'and goes on while the friend throws')
+    game.send(pad(1, 'button_south', value=0, hold=True), keep=True)
     game.send(finger(1, *throw), {'type': 'wait', 'ms': 400}, keep=True)
     check(game.velocity(1)[0] == 0 and game.find('Shot1'), 'another finger throws, and the hero stands')
     game.look('touch_level', 0, 0, 28, 16)
