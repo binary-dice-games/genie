@@ -302,6 +302,7 @@ struct script_runtime::impl
     std::string kind;
     /// A parameter's default carries its Inspector attributes.
     field default_value;
+    key_t key{0U}; ///< of the name, in a slot's params
   };
 
   /// Base class of a Behaviour: genie.Behaviour, ServerBehaviour or
@@ -348,6 +349,8 @@ struct script_runtime::impl
     std::string class_name;
     std::int32_t revision = -1;
     std::shared_ptr<class_rec> cls;
+    /// The value last applied of each of cls->params, in their order.
+    std::vector<field> applied_params;
     std::int64_t handle = 0; ///< retained Python instance
     inst_state state = inst_state::ok;
     bool enabled = true;
@@ -1374,6 +1377,7 @@ struct script_runtime::impl
         d.name = py_tostr(py_tuple_getitem(t, 0));
         // The Inspector and the scene file go from the key back to the name.
         register_key_name(hash(d.name.c_str()), d.name);
+        d.key = key_t{d.name};
         d.kind = py_tostr(py_tuple_getitem(t, 1));
         script_bridge::from_python(py_tuple_getitem(t, 2), d.default_value);
         d.default_value.addAttribute(
@@ -1676,6 +1680,8 @@ struct script_runtime::impl
         bool script_changed =
             inst->script != script || inst->class_name != class_name;
         bool revised = mod && mod->ok && mod->revision != inst->revision;
+        if (enabled && !script_changed)
+          apply_changed_params(d, *inst); // before a hot reload carries the values over
         if ((script_changed || revised) && !pending) {
           std::shared_ptr<instance_rec> old = inst;
           instances.erase(it);
@@ -1736,6 +1742,65 @@ struct script_runtime::impl
       if (has_pointer_callback(*inst))
         ++pointer_listeners;
     }
+  }
+
+  /// @brief The value the slot has for parameter @p p, a whole number for a
+  ///        float included; its default if the slot has none.
+  /// @param[out] wrong_type The slot has one of another type: the default.
+  static field param_value(const desired_slot& d, const param_desc& p, bool* wrong_type = nullptr) {
+    const auto* saved = d.slot_data->findField<dynamic_ptr>("params"_key);
+    const field* value = (saved && *saved) ? (*saved)->findField(p.key) : nullptr;
+    if (value == nullptr)
+      return p.default_value;
+    if (value->is<int32_t>() && p.default_value.is<float>())
+      return field{static_cast<float>(value->as<int32_t>())};
+    if (value->index() == p.default_value.index())
+      return *value;
+    if (wrong_type)
+      *wrong_type = true;
+    return p.default_value;
+  }
+
+  /// @brief Set the parameters whose value in the slot changed since they
+  ///        were last applied, then tell a started script with
+  ///        on_param_changed(name). What the script itself assigned stays
+  ///        until the slot's value changes.
+  void apply_changed_params(const desired_slot& d, instance_rec& inst) {
+    if (!inst.cls || inst.state != inst_state::ok || inst.handle == 0 ||
+        inst.applied_params.size() != inst.cls->params.size())
+      return;
+    std::vector<std::string> changed;
+    for (size_t i = 0; i < inst.applied_params.size(); ++i) {
+      const param_desc& p = inst.cls->params[i];
+      bool wrong_type = false;
+      field value = param_value(d, p, &wrong_type);
+      if (same_value(inst.applied_params[i], value))
+        continue;
+      if (wrong_type)
+        log_warning(
+            kLogComponent,
+            "script '" + inst.script + "': param '" + p.name + "' has the wrong type; using the default");
+      script_vm::entry e(*vm);
+      stack_mark mark;
+      py_Ref self = py_pushtmp();
+      if (!fetch(inst.handle, self))
+        return;
+      py_Ref v = py_pushtmp();
+      script_bridge::to_python(value, v);
+      inst.applied_params[i] = std::move(value);
+      if (!py_setattr(self, py_name(p.name.c_str()), v)) {
+        fault(inst, e.take_error());
+        return;
+      }
+      changed.push_back(p.name);
+    }
+    if (!inst.started || !inst.cls->callbacks.count("on_param_changed"))
+      return;
+    for (const std::string& name : changed)
+      invoke(inst, "on_param_changed", [&] {
+        py_newstr(py_pushtmp(), name.c_str());
+        return 1;
+      });
   }
 
   void create_instance(
@@ -1848,6 +1913,8 @@ struct script_runtime::impl
       py_setdict(obj, py_name("__genie_key__"), key);
       inst->handle = retain(obj);
     }
+    for (const param_desc& p : inst->cls->params)
+      inst->applied_params.push_back(param_value(d, p));
     invoke0(*inst, "on_create");
     // Hot reload (DESIGN 8.5): after the new on_create, copy the old
     // instance's attributes whose names and types still match, and do not

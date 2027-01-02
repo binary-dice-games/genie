@@ -113,6 +113,12 @@ class Mover(Behaviour):
 - A wrong use (such as `range` on a `str`) is a script error shown in the
   slot, and the script does not run.
 - Parameters are listed in declaration order, base classes first.
+- A value changed while the game runs (Inspector, MCP `set_fields`,
+  `set_param()` of the ScriptComponent) is set on the running script before
+  its next `on_tick`; a disabled slot gets it when it is enabled. A value the
+  script assigned itself stays until the slot's value changes. Reset to
+  default sets the default. A script that computed something from the
+  parameter does it again in `on_param_changed(name)`.
 
 ## Callbacks
 
@@ -123,6 +129,7 @@ All callbacks are optional; define only the ones you need.
 | `on_create()` | Instance created. `self.object`, `self.scene` and parameters are already set. |
 | `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. When the scene goes away, `self.object` can still be used here and in `on_destroy()`. |
 | `on_start()` | Once, before the first `on_tick`. An object a script makes starts at the end of the same frame, so it is never drawn before, and gets its `genie.send` messages before its first `on_tick`. What happens to it before, such as `on_enter` because somebody stood where it appeared, is told right after `on_start` and those messages. The scene's assets are all loaded by then ([loading.md](loading.md#when-a-scene-starts)). |
+| `on_param_changed(name)` | A parameter of the slot was changed while the game runs; `self.<name>` has the new value. Not before `on_start`. |
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |

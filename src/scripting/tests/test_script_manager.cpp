@@ -625,6 +625,116 @@ class Mover(Behaviour):
   EXPECT_EQ(kinds->get_as<std::string>("speed"_key), "float");
 }
 
+TEST_F(ScriptManagerTest, AParamChangedWhileRunningReachesTheScript) {
+  write("scripts/live.py", R"(
+from genie import Behaviour, Param, vec2, SoundRef
+class Live(Behaviour):
+    speed: float = Param(5.0)
+    label: str = 'default'
+    way: vec2 = vec2(1, 2)
+    jump: SoundRef = SoundRef('sfx/jump.wav')
+    def on_create(self):
+        self.told = ''
+        self.ticks = 0
+    def on_param_changed(self, name):
+        self.told += name + '=' + str(getattr(self, name)) + ' ' + self.label + ';'
+    def on_tick(self, dt):
+        self.ticks += 1
+        self.x = self.way.x
+        self.sound = str(self.jump)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/live.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  sc->set_param(0, "speed"_key, field{7.5f});
+  frames(2);
+  EXPECT_EQ(var<std::string>(*obj, "told"), "");
+
+  // All are set before the first is told, and the script goes on as it was.
+  sc->set_param(0, "speed"_key, field{int32_t{9}});
+  sc->set_param(0, "label"_key, field{std::string{"new"}});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 9.0f);
+  EXPECT_EQ(var<std::string>(*obj, "told"), "speed=9.0 new;label=new new;");
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 3);
+
+  sc->set_param(0, "way"_key, field{std::vector<float>{3.0f, 4.0f}});
+  sc->set_param(0, "jump"_key, field{std::string{"sfx/high.wav"}});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "x"), 3.0f);
+  EXPECT_EQ(var<std::string>(*obj, "sound"), "sfx/high.wav");
+
+  // Without a value in the slot, and with one of a wrong type: the default.
+  auto params = sc->slot(0)->get_as<dynamic_ptr>("params"_key);
+  (*params)["speed"_key] = field{std::string{"fast"}};
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 5.0f);
+  EXPECT_EQ(slot_state(*obj), "ok");
+  sc->set_param(0, "speed"_key, field{6.0f});
+  frames(1);
+  (*sc->slot(0))["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 5.0f);
+  EXPECT_EQ(var<std::string>(*obj, "label"), "default");
+}
+
+TEST_F(ScriptManagerTest, AnUnchangedParamDoesNotOverwriteTheScript) {
+  write("scripts/own.py", R"(
+from genie import Behaviour
+class Own(Behaviour):
+    speed: float = 5.0
+    limit: float = 1.0
+    def on_tick(self, dt):
+        self.speed += 1.0
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/own.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  frames(2);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 7.0f);
+  sc->set_param(0, "limit"_key, field{2.0f});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 8.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "limit"), 2.0f);
+
+  // Also when the code is reloaded in the same frame.
+  sc->set_param(0, "limit"_key, field{3.0f});
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/own.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(R"(
+from genie import Behaviour
+class Own(Behaviour):
+    speed: float = 5.0
+    limit: float = 1.0
+    def on_tick(self, dt):
+        self.speed += 10.0
+)"));
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 18.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "limit"), 3.0f);
+}
+
+TEST_F(ScriptManagerTest, ADisabledSlotGetsAChangedParamWhenItIsEnabled) {
+  write("scripts/off.py", R"(
+from genie import Behaviour
+class Off(Behaviour):
+    speed: float = 5.0
+    def on_create(self):
+        self.seen = 0.0
+    def on_enable(self):
+        self.seen = self.speed
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/off.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  frames(1);
+  sc->set_enabled(0, false);
+  frames(1);
+  sc->set_param(0, "speed"_key, field{8.0f});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen"), 5.0f);
+  sc->set_enabled(0, true);
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen"), 8.0f);
+}
+
 TEST_F(ScriptManagerTest, ParamAttributesReachTheSchema) {
   write("scripts/decorated.py", R"(
 from genie import Behaviour, Param, SoundRef, vec3

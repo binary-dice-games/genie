@@ -670,6 +670,16 @@ delivered after its `on_start` and its messages. Without this, a pickup that
 appears under a hero would never learn of it: a trigger tells an overlap once.
 The same holds while an object's script asset is still loading.
 
+**Parameters changed while the game runs.** Each instance keeps the value last
+applied of every parameter. `reconcile()` compares them with the slot and sets
+only those that differ, then calls `on_param_changed(name)` for each once all
+are set, if the instance has started. So whoever writes the slot (the
+Inspector, MCP, `set_param()`) tunes the running game, and a value the script
+assigned itself is not overwritten by an unchanged slot. It happens before a
+hot reload in the same tick, which carries the values over. A new instance
+would have been simpler, but it loses the script's state. Disabled slots are
+skipped: they get the change before `on_enable()`.
+
 When a slot is disabled: `on_disable()`. When it is re-enabled:
 `on_enable()`. When the object, slot or scene goes away: `on_disable()`
 (if enabled), then `on_destroy()`. The manager then stops the instance's
