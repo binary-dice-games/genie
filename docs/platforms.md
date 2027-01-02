@@ -68,7 +68,7 @@ touch screen is simulated the mouse acts as one finger.
 | `render.ambient_occlusion` | true | [Tilemap ambient occlusion](tilemaps.md#ambient-occlusion). |
 | `render.texture_filter` | `"Auto"` | [Texture filtering](texture_filtering.md): `"Nearest"`, `"Linear"`, `"PixelArt"`; `"Auto"` leaves it to each atlas. |
 | `render.post_processing` | true | `false`: cameras draw no [post effects](post_processing.md). HDR, tone mapping and the internal resolution stay. |
-| `render.max_resolution` | 0 | The most pixels a game view's shorter side is rendered with; the picture is scaled up to the screen. 720 more than halves the work of the graphics card on a 1080 pixel phone. 0: no limit. A camera with an internal resolution keeps its own. |
+| `render.max_resolution` | 0 | The most pixels a game view's shorter side is rendered with; the picture is scaled up to the screen. 720 about halves the work of the graphics card on a 1080 pixel screen. In a browser a view is measured in CSS pixels, so a phone is mostly below the limit already. 0: no limit. A camera with an internal resolution keeps its own. |
 | `controls.*` | off | [Touch controls](#touch-controls). |
 
 `render.post_processing` turns off every effect, also those that are part of
