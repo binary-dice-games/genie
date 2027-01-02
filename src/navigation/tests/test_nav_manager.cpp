@@ -10,6 +10,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/block_shape.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -950,6 +951,74 @@ TEST_F(NavManagerTest, PathsClimbStairsOntoBlocksAndGoAroundTheRest) {
   EXPECT_EQ(up->back().level, 1);
 }
 
+TEST_F(NavManagerTest, PathsClimbARampOfTwoHalfWedges) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["cell_size"_key] = 20.0f;
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  const uint8_t east = genie::ramp_turns_of(genie::tile_face::ramp_east);
+  const auto put = [&](const std::vector<genie::tile_coord>& cells, const char* shape, uint8_t turns = 0) {
+    map->set_blocks(cells, 0, {*genie::parse_block_shape(shape), turns, false, {}, 1});
+  };
+  std::vector<genie::tile_coord> hill;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 6; x <= 9; ++x)
+      hill.push_back({x, y});
+  put(hill, "cube");
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.agent_radius = 0.0f;
+  const auto climbs = [&] {
+    nav->bake(*sc, params);
+    return nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value();
+  };
+
+  put({{5, 2}}, "wedge_high", east);
+  EXPECT_FALSE(climbs()) << "nothing leads up to the high half";
+  put({{4, 2}}, "wedge_low", genie::ramp_turns_of(genie::tile_face::ramp_west));
+  EXPECT_FALSE(climbs()) << "the low half rises the other way";
+  put({{4, 2}}, "wedge_low", east);
+  EXPECT_TRUE(climbs());
+  const auto down = nav->find_path_3d(*sc, {{170.0f, 50.0f}, 1}, {{10.0f, 50.0f}, 0});
+  ASSERT_TRUE(down.has_value());
+  EXPECT_EQ(down->back().level, 0);
+  put({{5, 2}}, "wedge_low", east);
+  EXPECT_FALSE(climbs()) << "half a level below the edge";
+}
+
+TEST_F(NavManagerTest, TheAgentRadiusKeepsARampOpenButNarrowsIt) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["cell_size"_key] = 20.0f;
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  const auto put = [&](const std::vector<genie::tile_coord>& cells, const char* shape, uint8_t turns = 0) {
+    map->set_blocks(cells, 0, {*genie::parse_block_shape(shape), turns, false, {}, 1});
+  };
+  std::vector<genie::tile_coord> hill;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 6; x <= 9; ++x)
+      hill.push_back({x, y});
+  put(hill, "cube");
+  put({{5, 2}}, "wedge", genie::ramp_turns_of(genie::tile_face::ramp_east));
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  params.agent_radius = 5.0f;
+  const auto climbs = [&] {
+    nav->bake(*sc, params);
+    return nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value();
+  };
+  EXPECT_TRUE(climbs()) << "the wall it leads onto does not close the ramp";
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {117.0f, 33.0f})) << "beside the ramp the wall keeps its margin";
+
+  // Walls along both sides take their margin from the ramp.
+  put({{5, 1}, {5, 3}}, "cube");
+  EXPECT_TRUE(climbs());
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {102.0f, 42.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {102.0f, 48.0f}));
+  params.agent_radius = 10.0f;
+  EXPECT_FALSE(climbs()) << "too wide an agent for the passage";
+}
+
 TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
   auto [sc, lyr] = make_scene();
   (*sc)["cell_size"_key] = 20.0f;
@@ -1024,6 +1093,14 @@ class NavAsyncTest : public NavManagerTest {
   }
   const nav_point from{{-150.0f, 60.0f}, 0}, to{{150.0f, 63.0f}, 0};
 };
+
+TEST_F(NavAsyncTest, BakingDoesNotCountForAScriptsTimeLimits) {
+  for (const bison::key_t name : {"bake"_key, "bake_async"_key}) {
+    const auto* m = nav->findMethod(name);
+    ASSERT_NE(m, nullptr);
+    EXPECT_NE(m->findAttribute<genie::ScriptUntimed>(), nullptr);
+  }
+}
 
 TEST_F(NavAsyncTest, AnAsyncAnswerEqualsTheSynchronousPath) {
   auto [sc, lyr] = baked_field();

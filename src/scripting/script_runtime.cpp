@@ -84,6 +84,11 @@ std::size_t estimate_bytes(const dynamic& d) {
   return bytes;
 }
 constexpr const char* kLogComponent = "script";
+/// A class that got stuck in so many objects has an endless loop: all its
+/// instances stop.
+constexpr int kStuckObjects = 2;
+/// Warnings about slow scripts are at least this far apart.
+constexpr double kSlowTellSeconds = 10.0;
 
 /// Engine event channel -> script callback (DESIGN 8.6).
 struct event_route {
@@ -297,6 +302,7 @@ struct script_runtime::impl
     std::string kind;
     /// A parameter's default carries its Inspector attributes.
     field default_value;
+    key_t key{0U}; ///< of the name, in a slot's params
   };
 
   /// Base class of a Behaviour: genie.Behaviour, ServerBehaviour or
@@ -307,6 +313,7 @@ struct script_runtime::impl
     std::int64_t handle = 0; ///< retained class object
     std::string name;
     std::set<std::string> callbacks;
+    int stuck = 0; ///< So many of its instances were stopped in an endless loop.
     /// Membership of the two callbacks looked up every tick.
     bool ticks = false;
     bool late_ticks = false;
@@ -342,6 +349,8 @@ struct script_runtime::impl
     std::string class_name;
     std::int32_t revision = -1;
     std::shared_ptr<class_rec> cls;
+    /// The value last applied of each of cls->params, in their order.
+    std::vector<field> applied_params;
     std::int64_t handle = 0; ///< retained Python instance
     inst_state state = inst_state::ok;
     bool enabled = true;
@@ -368,6 +377,12 @@ struct script_runtime::impl
     int32_t slot = -1; ///< -1: every slot (send); otherwise one slot (call)
     bool rpc = false; ///< a remote call: only `@genie.rpc` methods run
     int32_t sender = 0; ///< remote call: the calling peer
+  };
+
+  /// An engine event for an object whose scripts have not started yet.
+  struct early_event {
+    const event_route* route;
+    event what;
   };
 
   /// One NetVar of an object (spec/39_networking section 12.3).
@@ -398,9 +413,10 @@ struct script_runtime::impl
   std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
       by_object;
   /// Objects whose scripts are still to be created: made by a script since
-  /// the last reconcile, or a script asset is loading. Messages to them wait
-  /// for on_start() instead of getting lost.
+  /// the last reconcile, or a script asset is loading. Messages and engine
+  /// events to them wait for on_start() instead of getting lost.
   std::unordered_set<std::uint32_t> awaiting_scripts;
+  bool spawned = false; ///< a script made objects whose scripts have not started
   std::unordered_map<std::uint32_t, object_entry> objects;
   std::vector<std::uint32_t> object_order;
   /// The objects of the walked scenes that have a ScriptComponent, so a tick
@@ -418,11 +434,17 @@ struct script_runtime::impl
   std::int64_t next_handle = 1;
 
   std::vector<pending_message> messages;
+  std::vector<early_event> early_events; ///< In the order they came.
   std::set<std::uint32_t> pending_destroy;
   /// Objects a save restore attached: on_restore after their on_start
   /// (spec/43_persistence section 6.3).
   std::set<std::uint32_t> pending_restore;
-  std::vector<std::pair<std::string, key_t>> pending_loads;
+  struct scene_load {
+    std::string path;
+    key_t name;
+    key_t asked_by; ///< Scene of the script that called genie.scene.load().
+  };
+  std::vector<scene_load> pending_loads;
   std::vector<key_t> pending_unloads;
   std::set<std::string> pending_reload;
   bool reload_all = false;
@@ -434,7 +456,7 @@ struct script_runtime::impl
   float unscaled_dt = -1.0f; ///< < 0: same as dt (set_unscaled_dt())
   double time = 0.0;
   std::int64_t frame = 0;
-  bool budget_warned = false;
+  double slow_told = -kSlowTellSeconds; ///< time of the last warning about slow scripts
   py_GlobalRef internal = nullptr; ///< the `_genie` module
   py_GlobalRef api = nullptr; ///< the `genie` module
   key_t current_scene{0U}; ///< scene of the running script
@@ -1355,6 +1377,7 @@ struct script_runtime::impl
         d.name = py_tostr(py_tuple_getitem(t, 0));
         // The Inspector and the scene file go from the key back to the name.
         register_key_name(hash(d.name.c_str()), d.name);
+        d.key = key_t{d.name};
         d.kind = py_tostr(py_tuple_getitem(t, 1));
         script_bridge::from_python(py_tuple_getitem(t, 2), d.default_value);
         d.default_value.addAttribute(
@@ -1425,17 +1448,40 @@ struct script_runtime::impl
 #endif
   }
 
-  bool budget_ok() {
-    if (!vm->frame_budget_exhausted())
-      return true;
-    if (!budget_warned) {
-      budget_warned = true;
-      log_warning(
-          kLogComponent,
-          "frame script budget (" + std::to_string(limits.frame_ms * limits.overrun) +
-              " ms) exhausted; remaining scripts skip this frame");
+  /// As above, for the exception that ended a VM entry. A class that gets
+  /// stuck in several objects has an endless loop: then none of its instances
+  /// runs on, or each would hold up the game as long again.
+  void fault(instance_rec& inst, const script_result& r) {
+    if (!r.timed_out || vm->heap_cap_hit()) {
+      fault(inst, r.error);
+      return;
     }
-    return false;
+    fault(inst, r.error + "\nIt ran for " + std::to_string(limits.stop_ms()) +
+        " ms without coming back (scripting.stuck_ms)");
+    if (!inst.cls || ++inst.cls->stuck < kStuckObjects)
+      return;
+    for (auto& [k, other] : instances)
+      if (other->cls == inst.cls)
+        refuse_stuck(*other);
+  }
+
+  /// @brief Stops @p inst if its class got stuck too often.
+  void refuse_stuck(instance_rec& inst) {
+    if (inst.cls && inst.cls->stuck >= kStuckObjects)
+      fault(inst, std::string{"stopped with the other objects of this script: it got stuck in "} +
+          std::to_string(kStuckObjects));
+  }
+
+  /// @brief Warns now and then when the scripts of the frame that ends ran over
+  ///        its budget. All of them have run.
+  void tell_slow_scripts() {
+    if (vm->frame_budget_remaining_ms() >= 0.0 || time - slow_told < kSlowTellSeconds)
+      return;
+    slow_told = time;
+    log_warning(kLogComponent,
+        "scripts took " + std::to_string(static_cast<int>(vm->frame_used_ms())) +
+            " ms in one frame, more than their budget of " + std::to_string(limits.frame_ms) +
+            " ms (scripting.frame_ms); the Performance panel shows which");
   }
 
   /// Records which instance is running, for natives that default to the
@@ -1465,8 +1511,6 @@ struct script_runtime::impl
   bool invoke(instance_rec& inst, const char* name, F&& push_args) {
     if (inst.state != inst_state::ok || inst.handle == 0)
       return false;
-    if (!budget_ok())
-      return false;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
     stack_mark mark;
@@ -1487,7 +1531,7 @@ struct script_runtime::impl
     bool ok = py_vectorcall(static_cast<uint16_t>(argc), 0);
     if (!ok) {
       script_result r = e.take_error();
-      fault(inst, r.error);
+      fault(inst, r);
       return false;
     }
     check_heap();
@@ -1604,6 +1648,7 @@ struct script_runtime::impl
 
   void reconcile() {
     awaiting_scripts.clear();
+    spawned = false;
     std::vector<desired_slot> desired = desired_slots();
     if (desired.empty() && instances.empty())
       return;
@@ -1635,6 +1680,8 @@ struct script_runtime::impl
         bool script_changed =
             inst->script != script || inst->class_name != class_name;
         bool revised = mod && mod->ok && mod->revision != inst->revision;
+        if (enabled && !script_changed)
+          apply_changed_params(d, *inst); // before a hot reload carries the values over
         if ((script_changed || revised) && !pending) {
           std::shared_ptr<instance_rec> old = inst;
           instances.erase(it);
@@ -1697,6 +1744,65 @@ struct script_runtime::impl
     }
   }
 
+  /// @brief The value the slot has for parameter @p p, a whole number for a
+  ///        float included; its default if the slot has none.
+  /// @param[out] wrong_type The slot has one of another type: the default.
+  static field param_value(const desired_slot& d, const param_desc& p, bool* wrong_type = nullptr) {
+    const auto* saved = d.slot_data->findField<dynamic_ptr>("params"_key);
+    const field* value = (saved && *saved) ? (*saved)->findField(p.key) : nullptr;
+    if (value == nullptr)
+      return p.default_value;
+    if (value->is<int32_t>() && p.default_value.is<float>())
+      return field{static_cast<float>(value->as<int32_t>())};
+    if (value->index() == p.default_value.index())
+      return *value;
+    if (wrong_type)
+      *wrong_type = true;
+    return p.default_value;
+  }
+
+  /// @brief Set the parameters whose value in the slot changed since they
+  ///        were last applied, then tell a started script with
+  ///        on_param_changed(name). What the script itself assigned stays
+  ///        until the slot's value changes.
+  void apply_changed_params(const desired_slot& d, instance_rec& inst) {
+    if (!inst.cls || inst.state != inst_state::ok || inst.handle == 0 ||
+        inst.applied_params.size() != inst.cls->params.size())
+      return;
+    std::vector<std::string> changed;
+    for (size_t i = 0; i < inst.applied_params.size(); ++i) {
+      const param_desc& p = inst.cls->params[i];
+      bool wrong_type = false;
+      field value = param_value(d, p, &wrong_type);
+      if (same_value(inst.applied_params[i], value))
+        continue;
+      if (wrong_type)
+        log_warning(
+            kLogComponent,
+            "script '" + inst.script + "': param '" + p.name + "' has the wrong type; using the default");
+      script_vm::entry e(*vm);
+      stack_mark mark;
+      py_Ref self = py_pushtmp();
+      if (!fetch(inst.handle, self))
+        return;
+      py_Ref v = py_pushtmp();
+      script_bridge::to_python(value, v);
+      inst.applied_params[i] = std::move(value);
+      if (!py_setattr(self, py_name(p.name.c_str()), v)) {
+        fault(inst, e.take_error());
+        return;
+      }
+      changed.push_back(p.name);
+    }
+    if (!inst.started || !inst.cls->callbacks.count("on_param_changed"))
+      return;
+    for (const std::string& name : changed)
+      invoke(inst, "on_param_changed", [&] {
+        py_newstr(py_pushtmp(), name.c_str());
+        return 1;
+      });
+  }
+
   void create_instance(
       const desired_slot& d,
       const std::string& script,
@@ -1749,6 +1855,9 @@ struct script_runtime::impl
       log_error(kLogComponent, "script '" + script + "': " + inst->error);
       return;
     }
+    refuse_stuck(*inst);
+    if (inst->state != inst_state::ok)
+      return;
 
     {
       script_vm::entry e(*vm);
@@ -1794,7 +1903,7 @@ struct script_runtime::impl
       if (!py_call(make, 6, argv)) {
         script_result r = e.take_error();
         instances[d.key] = inst;
-        fault(*inst, r.error);
+        fault(*inst, r);
         return;
       }
       py_Ref obj = py_pushtmp();
@@ -1804,6 +1913,8 @@ struct script_runtime::impl
       py_setdict(obj, py_name("__genie_key__"), key);
       inst->handle = retain(obj);
     }
+    for (const param_desc& p : inst->cls->params)
+      inst->applied_params.push_back(param_value(d, p));
     invoke0(*inst, "on_create");
     // Hot reload (DESIGN 8.5): after the new on_create, copy the old
     // instance's attributes whose names and types still match, and do not
@@ -1901,7 +2012,7 @@ struct script_runtime::impl
         if (!fetch(inst->handle, arg))
           continue;
         if (!py_call(fn, 1, arg)) {
-          fault(*inst, e.take_error().error);
+          fault(*inst, e.take_error());
           continue;
         }
         py_Ref dict = py_pushtmp();
@@ -1960,6 +2071,8 @@ struct script_runtime::impl
   void destroy_scene_instances(bool global_only) {
     walk_stale = true;
     const key_t global = scene_manager::global_key();
+    // A load the old scene still asked for does not replace the next one.
+    std::erase_if(pending_loads, [&](const scene_load& l) { return (l.asked_by == global) == global_only; });
     std::vector<inst_key> gone;
     for (auto& [k, inst] : instances)
       if ((inst->scene == global) == global_only)
@@ -1979,18 +2092,47 @@ struct script_runtime::impl
       destroy_instance(*inst, call_callbacks, nullptr);
     by_object.clear();
     awaiting_scripts.clear();
+    early_events.clear();
+    for (auto& [path, mod] : modules)
+      for (auto& [name, cls] : mod->classes)
+        cls->stuck = 0; // a new play session tries again
   }
 
   // ── frame ────────────────────────────────────────────────────────────────
+
+  void start_instances() {
+    std::vector<std::shared_ptr<instance_rec>> fresh; // an on_start may remove instances
+    for (auto& [k, inst] : instances)
+      if (inst->state == inst_state::ok && inst->enabled && !inst->started)
+        fresh.push_back(inst);
+    for (auto& inst : fresh) {
+      if (inst->state != inst_state::ok || inst->started)
+        continue;
+      inst->started = true;
+      invoke0(*inst, "on_start");
+    }
+  }
+
+  /// @brief Start the scripts of the objects that scripts made this frame, so
+  ///        none is drawn before its on_start. What an on_start makes starts
+  ///        too, a few levels deep; the rest starts in the next tick.
+  void start_spawned() {
+    for (int round = 0; round < 4 && spawned; ++round) {
+      reconcile();
+      start_instances();
+    }
+  }
 
   void tick(float step) {
     dt = step;
     time += step;
     ++frame;
-    budget_warned = false;
-    if (vm)
+    if (vm) {
+      tell_slow_scripts();
       vm->begin_frame();
+    }
     hook_net();
+    const bool made = spawned; // by handlers of events since the last late_tick()
     reconcile();
     // What the Viewport and the services queued since the last tick (DESIGN 8.6).
     static const channel_set kQueuedInput{
@@ -2022,12 +2164,9 @@ struct script_runtime::impl
       if (inst->state == inst_state::ok && inst->enabled)
         live.push_back(inst);
     }
-    for (auto& inst : live) {
-      if (!inst->started) {
-        inst->started = true;
-        invoke0(*inst, "on_start");
-      }
-    }
+    start_instances();
+    if (made)
+      deliver_messages(); // a new object gets its messages before its first on_tick
     if (!pending_restore.empty()) {
       for (auto& inst : live)
         if (pending_restore.count(inst->object_id))
@@ -2062,6 +2201,8 @@ struct script_runtime::impl
       svc.events->dispatch(channels);
     }
     poll_requests();
+    if (spawned)
+      deliver_messages();
     apply_destroys();
     apply_loads();
     update_snapshots();
@@ -2073,6 +2214,7 @@ struct script_runtime::impl
 
   void deliver_messages() {
     std::vector<pending_message> later;
+    start_spawned();
     for (int round = 0; round < 4 && !messages.empty(); ++round) {
       auto batch = std::move(messages);
       messages.clear();
@@ -2109,8 +2251,27 @@ struct script_runtime::impl
           }
         }
       }
+      start_spawned();
     }
     messages.insert(messages.begin(), std::make_move_iterator(later.begin()), std::make_move_iterator(later.end()));
+    deliver_early_events();
+  }
+
+  /// @brief What happened to objects before their scripts started, such as the
+  ///        touch of a body that stood where they appeared. Comes after the
+  ///        messages: whoever made an object sent them before it was simulated.
+  void deliver_early_events() {
+    auto held = std::move(early_events);
+    early_events.clear();
+    for (const early_event& e : held)
+      on_engine_event(*e.route, e.what); // keeps it again while a script asset loads
+  }
+
+  /// @brief Whether events to object @p id wait for its scripts, or for its
+  ///        earlier events.
+  bool holds_events(std::uint32_t id) const {
+    return awaiting_scripts.count(id) ||
+        std::any_of(early_events.begin(), early_events.end(), [&](const early_event& e) { return e.what.source_id.id == id; });
   }
 
   bool call_has_method(instance_rec& inst, const std::string& name) {
@@ -2155,7 +2316,7 @@ struct script_runtime::impl
     std::vector<const field*> positional;
     std::vector<std::pair<std::string, const field*>> kwargs;
     split_args(params, positional, kwargs);
-    if (inst.state != inst_state::ok || !budget_ok())
+    if (inst.state != inst_state::ok)
       return;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
@@ -2181,7 +2342,7 @@ struct script_runtime::impl
             static_cast<uint16_t>(positional.size()),
             static_cast<uint16_t>(kwargs.size()))) {
       script_result r = e.take_error();
-      fault(inst, r.error);
+      fault(inst, r);
     }
   }
 
@@ -2215,6 +2376,11 @@ struct script_runtime::impl
     std::lock_guard lock(mutex);
     if (!vm)
       return;
+    if (holds_events(e.source_id.id)) {
+      if (early_events.size() < 4096)
+        early_events.push_back({&route, e});
+      return;
+    }
     auto it = by_object.find(e.source_id.id);
     if (it == by_object.end())
       return;
@@ -2368,6 +2534,28 @@ struct script_runtime::impl
     }
   }
 
+  /// @brief Whether a load of @p name shows the project's loading screen
+  ///        (config "loading.scene"), loading that on its first use. Only over
+  ///        the active scene, and not in a network session: the joined players
+  ///        would be sent to the loading screen's scene.
+  bool shows_loading_screen(key_t name) {
+    const std::string screen = config::get_as<std::string>("loading.scene", "");
+    const key_t screen_name{kLoadingScreenName};
+    if (screen.empty() || !svc.loader || name != svc.scenes->active() || name == screen_name ||
+        !lookup_registered_key_name(name.id)) // the loader names scenes by their text
+      return false;
+    if (const auto net = svc.network ? svc.network() : nullptr; net && net->active())
+      return false;
+    try {
+      if (!svc.scenes->find(screen_name))
+        svc.scenes->load(screen, screen_name);
+      return true;
+    } catch (const std::exception& e) { // change the scene without it
+      log_error(kLogComponent, "cannot load the loading screen " + screen + ": " + e.what());
+      return false;
+    }
+  }
+
   void apply_loads() {
     if (!svc.scenes)
       return;
@@ -2377,9 +2565,17 @@ struct script_runtime::impl
       return;
     auto loads = std::move(pending_loads);
     pending_loads.clear();
-    for (auto& [path, name] : loads) {
+    for (const auto& [path, name, asked_by] : loads) {
       try {
-        svc.scenes->load(path, name);
+        if (shows_loading_screen(name)) {
+          scene_load_request request;
+          request.path = path;
+          request.name = key_name(name);
+          request.loading_scene = kLoadingScreenName;
+          svc.loader->load_async(request);
+        } else {
+          svc.scenes->load(path, name);
+        }
       } catch (const std::exception& e) {
         log_error(
             kLogComponent,
@@ -2443,7 +2639,7 @@ struct script_runtime::impl
       }
       wish::net::http_response resp = it->result.get();
       auto inst = by_key.count(it->inst) ? by_key[it->inst].lock() : nullptr;
-      if (inst && inst->state == inst_state::ok && budget_ok()) {
+      if (inst && inst->state == inst_state::ok) {
         perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
         script_vm::entry e(*vm);
         stack_mark mark;
@@ -2455,7 +2651,7 @@ struct script_runtime::impl
               py_pushtmp(), resp.ok ? resp.body.c_str() : resp.error.c_str());
           if (!py_call(cb, 2, argv)) {
             script_result r = e.take_error();
-            fault(*inst, r.error);
+            fault(*inst, r);
           } else {
           }
         }
@@ -2478,13 +2674,8 @@ struct script_runtime::impl
     std::lock_guard lock(mutex);
     step_result out;
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
-    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok()) {
-      if (inst && inst->state == inst_state::ok) {
-        out.k = step_result::kind::frames; // budget: retry next frame
-        return out;
-      }
+    if (!inst || inst->state != inst_state::ok || !vm)
       return out;
-    }
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, *inst);
@@ -2497,7 +2688,7 @@ struct script_runtime::impl
     int res = py_next(g);
     if (res == -1) {
       script_result r = e.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       release(gen);
       inst->generators.erase(gen);
       return out;
@@ -2556,8 +2747,6 @@ struct script_runtime::impl
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
     if (!inst || inst->state != inst_state::ok || !vm)
       return true; // resume so the coroutine notices and ends
-    if (!budget_ok())
-      return false;
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
     script_vm::entry e(*vm);
     stack_mark mark;
@@ -2567,7 +2756,7 @@ struct script_runtime::impl
       return true;
     if (!py_call(f, 0, nullptr)) {
       script_result r = e.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       return true;
     }
     bool value = py_bool(py_retval()) == 1;
@@ -2956,7 +3145,7 @@ struct script_runtime::impl
       if (name.id == 0)
         return ValueError(
             "load(): no scene name given and no calling script scene");
-      rt->pending_loads.emplace_back(py_tostr(py_arg(0)), name);
+      rt->pending_loads.push_back({py_tostr(py_arg(0)), name, rt->current_scene});
       py_newnone(py_retval());
       return true;
     });
@@ -3687,6 +3876,7 @@ struct script_runtime::impl
     const size_t walked = object_order.size();
     walk_object(as_dyn, scene_name); // appends the subtree's ids
     awaiting_scripts.insert(object_order.begin() + static_cast<std::ptrdiff_t>(walked), object_order.end());
+    spawned = true;
     if (svc.scenes)
       if (auto sc = svc.scenes->find(scene_name))
         sc->index_subtree(*obj);
@@ -3925,7 +4115,7 @@ struct script_runtime::impl
       const event& e) {
     std::lock_guard lock(mutex);
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
-    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok())
+    if (!inst || inst->state != inst_state::ok || !vm)
       return;
     script_vm::entry en(*vm);
     perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
@@ -3951,7 +4141,7 @@ struct script_runtime::impl
     caller_scope caller(*this, *inst);
     if (!py_call(f, 1, ev)) {
       script_result r = en.take_error();
-      fault(*inst, r.error);
+      fault(*inst, r);
       return;
     }
     py_shrink(2);

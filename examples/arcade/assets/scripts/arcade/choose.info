@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Lets devices join with their Throw button and gives each a hero, also those who come from the level above.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

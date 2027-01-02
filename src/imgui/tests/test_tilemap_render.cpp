@@ -1036,6 +1036,40 @@ TEST_F(TilemapRenderTest, AmbientOcclusionAddsBandsToTheSameDraw) {
   EXPECT_GT(on.size(), off.size());
 }
 
+TEST_F(TilemapRenderTest, AmbientOcclusionFollowsARoundBlock) {
+  write_assets();
+  auto column = [](genie::tilemap_component& m, const char* shape) {
+    for (int32_t y = 0; y < 3; ++y)
+      for (int32_t x = 0; x < 3; ++x)
+        m.set_tiles({{x, y}}, {1});
+    genie::block_ref block;
+    block.shape = *genie::parse_block_shape(shape);
+    block.color = 1;
+    m.set_blocks({{1, 1}}, 0, block);
+    enable_ao(m);
+  };
+  auto bands = [&](const char* shape) {
+    build_scene([&](genie::tilemap_component& m) { column(m, shape); });
+    const auto quads = render({24, 24});
+    // On the block: after the first quad without a tile's image.
+    size_t floor = 0, block = 0;
+    bool on_block = false;
+    for (const auto& q : quads) {
+      if (is_band(q))
+        ++(on_block ? block : floor);
+      else
+        on_block = q.uv1.x == q.uv3.x;
+    }
+    return std::pair{floor, block};
+  };
+  const auto [cube_floor, cube_side] = bands("cube");
+  EXPECT_EQ(cube_floor, 8u); // four edges, four corners
+  EXPECT_EQ(cube_side, 1u);
+  const auto [round_floor, round_sides] = bands("cylinder");
+  EXPECT_GT(round_floor, 16u);
+  EXPECT_GT(round_sides, 2u); // each piece of the side that is seen, at its foot
+}
+
 TEST_F(TilemapRenderTest, AmbientOcclusionCarriesTheMapsAlphaAndSkipsGlowingMaps) {
   write_assets();
   auto bands = [&](float alpha, float emissive) {

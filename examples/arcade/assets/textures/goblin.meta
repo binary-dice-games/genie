@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Enemy2.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "goblin/idle-down",
+        "goblin/idle-up",
+        "goblin/idle-side",
+        "goblin/hurt-down",
+        "goblin/hurt-up",
+        "goblin/hurt-side",
+        "goblin/walk-down",
+        "goblin/walk-up",
+        "goblin/walk-side",
+        "goblin/death-down",
+        "goblin/death-up",
+        "goblin/death-side",
+        "goblin/attack-down",
+        "goblin/attack-up",
+        "goblin/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "goblin"
+    }
+  ],
+  "output_name": "goblin",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "goblin",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "goblin_idle",
+      "mirror": true
+    },
+    {
+      "image": "goblin_hurt",
+      "mirror": true
+    },
+    {
+      "image": "goblin_walk",
+      "mirror": true
+    },
+    {
+      "image": "goblin_death",
+      "mirror": true
+    },
+    {
+      "image": "goblin_attack",
+      "mirror": true
+    }
+  ]
+}

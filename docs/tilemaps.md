@@ -70,6 +70,9 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
     "slices": [{"image": "house", "tile_size": [32, 32]}]}
    ```
 
+   `"offset": [x, y]` skips a margin and `"spacing": [x, y]` the gaps between pieces. For
+   pictures of other sizes on the same sheet, see [game_ui.md](game_ui.md#pictures-from-one-sheet).
+
 2. **Declare the tileset** in, say, `assets/tilesets/terrain.meta`:
 
    ```json
@@ -299,7 +302,8 @@ side they rise toward.
 navigation volume: level 0 is open within the bounds as before, other levels
 only where a floor or ramp is. A ramp is entered and left only along its
 slope, from its low end on its own level or from the level above at its top
-end, so its sides are closed and no path cuts across it. `find_path` takes
+end, so its sides are closed and no path cuts across it. The scene's **Nav Agent
+Radius** narrows a ramp beside walls, but the wall it leads onto does not close it. `find_path` takes
 `start_level` and `end_level` and returns each point's `level`; the nav
 overlay shows the active Level, with a tick on ramp cells. A floor directly
 above a ramp is ignored. Static bodies, terrain zones,
@@ -336,9 +340,9 @@ nothing moves bodies between rows yet.
 [ground perspective](perspective.md) also those seen from the side. A wall tile whose
 `collision` is not `None` is a thin solid strip `"wall_thickness"` world units
 wide (default 4) that physics and navigation respect, so a doorway is just an
-empty edge. Walls cast shadows, and those with an `occluder` block light. Only
-level-0 walls collide, block paths and occlude light. Side walls do not receive
-shadows.
+empty edge. Walls cast shadows, and those with an `occluder` block light. They
+collide, block paths and [block light and sight](occlusion.md#levels) on their own level.
+Side walls do not receive shadows.
 
 Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
 `south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and
@@ -410,7 +414,9 @@ them: [overview](../spec/71_block_shapes/reference_tiles/overview.png).
 **Collision** setting changes that: *From its tiles* (solid if one of its tiles
 is), *None* for decoration. A [floor agent](#walls-ramps-and-levels) steps on tops up
 to 1/4 of a level above it, so it climbs stairs and low slabs, and walks ramps and
-wedges between levels; navigation does the same. A cone's or a column's shadow,
+wedges between levels; navigation does the same. A ramp may also be a row of blocks,
+such as a Low wedge and then a High wedge. It must reach the next level, or paths
+treat it as a wall. A cone's or a column's shadow,
 its [blocked light](#blocking-light) and its lit side follow its form. Blocks cast
 shadows only if the map's `cast_shadows` is on.
 
@@ -623,6 +629,9 @@ depth buffer and does no work for a map that has it off. The
   one when its `occluder` is `Full`. The tile property `ambient_occluder`
   overrides this: `Full` makes any floor tile a block, `None` makes a tile
   darken nothing (a fence, a banner).
+- Blocks darken along their shape: a round shadow around a column, a fainter one
+  around a low slab, none at the low end of a wedge. Upright sides darken at
+  their foot.
 - Ramps are darkened along their sides, and darken nothing.
 - Not drawn: on tile sprites, on tiles whose image is smaller
   than the cell, and on emissive maps (in proportion to Emissive). Sprites and

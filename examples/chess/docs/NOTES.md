@@ -262,7 +262,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
   - PocketPy is not CPython: named tuples, `str.swapcase` and some generator
     expressions had to go. `tests/test_computer.py` plays random games to prove
     that the port and our rules still agree on every legal move.
-  - A script may run 20 ms at a time, and one that runs longer stops for good.
+  - A script should take 20 ms at a time; the game is jerky if it takes longer.
+    (It was stopped for good then. The engine now stops only endless loops.)
     The search goes on while `genie.time.left` is more than 10 ms, not for a
     number of steps: the same code then suits a fast and a slow computer.
   - Look at the license of code you borrow. Sunfish is under the GPLv3, and so is
@@ -353,6 +354,15 @@ A log of how the game was built, in order: the raw material of its tutorial.
 reads the texts on the screen: checkmate, stalemate, the computer, network,
 settings that survive a restart. It runs with `ctest -R example_chess`.
 
+## A loading screen
+
+So that no scene shows itself half loaded, the engine now waits until all of it is there, and shows the scene named by
+the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and the violet of the menu as its *Background
+Color*, and a Text `Loading` with *Font* `fonts/GenieSpritePx.ttf` and *Font Size* 10. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while building this game. The rule not
@@ -380,7 +390,7 @@ Bugs fixed before the rule; the user can still decide otherwise.
 | Music that goes on: `play_music()` and `crossfade_to()` played a track once, so the menu was silent after 20 seconds and the game after 26 | Changed: music repeats, and `loop=False` plays a track once |
 | MCP could change a scene's layers, not add one | Added: `create_layer`, `delete_layer`. The menu's kings have a layer of their own |
 | No music and no button sounds: scripts and widgets could only play a sound that something else had loaded, and nothing said so | Fixed: they load it, and the log names one that cannot be played |
-| A script's 20 ms count the time other programs take too. With every core busy, the computer player was once stopped in the middle of a step of under 1 ms | Stays: the limit is there to keep the frame rate, so real time is what counts. `computer.py` ends its part of a frame with 10 ms to spare |
+| A script's 20 ms count the time other programs take too. With every core busy, the computer player was once stopped in the middle of a step of under 1 ms | Changed later: the 20 ms are for the pace, and only a script that runs for 2 s is stopped. `computer.py` ends its part of a frame with 10 ms to spare |
 | A script that was attached to an object and imported by another one existed twice, each with its own variables. The buttons and pieces told one copy of `pointer.py` where the mouse is, the object read the other, and the hand never showed | Changed: a script file is loaded once, however it is used |
 | Under a CRT effect with curved glass, the mouse cursor pointed beside what a click hit | Added: `genie.cursor.mode`. With `Sprite` the engine draws the cursor into the picture, and the effect bends it too |
 | `set_play_state` `play` over MCP started nothing while an editor without a display was idle | Fixed |

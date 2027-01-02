@@ -1,0 +1,4 @@
+{
+  "description": "A door two cells wide, in a wall that runs from left to right. The first frame is closed.",
+  "notes": "BigDoor_D.png of the CraftPix kit, whole; the importer cuts it (docs/ART_GUIDE.md)."
+}

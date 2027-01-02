@@ -509,6 +509,56 @@ TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
   EXPECT_LT(brighter, darker / 50 + 50) << brighter << " pixels got brighter";
 }
 
+// spec/54_tilemap_levels DESIGN 3.6: a lamp on a platform of blocks lights its
+// top, and a wall standing on the platform throws a shadow over it.
+TEST_P(DemoScreenshotTest, ALampOnAPlatformLightsItsTop) {
+  namespace fs = std::filesystem;
+  const fs::path project = demo_screenshot::edited_project("platform_" + std::string(GetParam()), "genie.project", {});
+  // Levels, cells and blocks as the editor saves them: a chunk's page, level,
+  // kind of channel and place, then its 256 cells.
+  std::ofstream(project / "assets/scenes/platform.scene", std::ios::binary)
+      << R"({"genie_scene": 1, "fields": {"cell_size": 16.0}, "layers": [{"class": "Layer", "key": "World",
+  "fields": {"name": "World"}, "objects": [
+  {"children": [], "class": "Object", "key": "#cad41bde", "id": "#3bae6dde", "fields": {"name": "Map"}, "components": [
+    {"class": "PoseComponent", "fields": {}},
+    {"class": "TilemapComponent", "fields": {"chunks": {"$list": [
+      {"$ints": "-1*2 9 0*154 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7"},
+      {"$ints": "-1 0 9 0*10 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*9 106512*7 0*128"},
+      {"$ints": "0 -1 9 0*145 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8"},
+      {"$ints": "0*2 9 0 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*8 106512*8 0*136"},
+      {"$ints": "0 -1 9 1 0*226 106512 0*15 106512 0*13"},
+      {"$ints": "0*2 9 1 0*2 106512 0*15 106512 0*15 106512 0*221"}]}}}
+  ]},
+  {"children": [], "class": "Object", "key": "#fca9c936", "id": "#ab94880a", "fields": {"name": "Camera"}, "components": [
+    {"class": "CameraComponent", "fields": {"background_color": [0.0, 0.0, 0.0, 1.0], "orthographic_size": 100.0}},
+    {"class": "PoseComponent", "fields": {"position": [8.0, 0.0, 0.0]}}
+  ]},
+  {"children": [], "class": "Object", "key": "#fb37a536", "id": "#3d6d4d37", "fields": {"name": "Lamp"}, "components": [
+    {"class": "LightComponent", "fields": {"inner_range": 20, "intensity": 1.5, "occlusion": true, "range": 150, "floor_pivot": [0, 8]}},
+    {"class": "PoseComponent", "fields": {"position": [-16.0, 8.0, 16.0]}}
+  ]}
+]}]})";
+  std::ofstream(project / "assets/scenes/platform.meta", std::ios::binary)
+      << R"({"toolchain": "scene", "sources": [{"role": "scene", "path": "platform.scene"}]})";
+  auto r = render(GetParam(), "platform", "", "", project.string(), true);
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  // The platform's top is drawn a cell higher than the ground below it.
+  const float scale = static_cast<float>(r.img.h) / 200.0f;
+  const auto top_at = [&](float x, float y) {
+    const int px = static_cast<int>(static_cast<float>(r.img.w) * 0.5f + (x - 8.0f) * scale);
+    const int py = static_cast<int>(static_cast<float>(r.img.h) * 0.5f + (y - 16.0f) * scale);
+    return r.img.mean(px - 4, py - 4, px + 4, py + 4);
+  };
+  EXPECT_GT(top_at(-16, 16), 60.0) << "the top under the lamp";
+  EXPECT_GT(top_at(20, 16), 25.0) << "before the wall";
+  EXPECT_LT(top_at(64, 16), 3.0) << "behind the wall";
+  EXPECT_GT(top_at(20, 84), 10.0) << "past the wall's end";
+  // No seam where the ground ends and the lamp's side of it begins.
+  EXPECT_NEAR(top_at(-16, 26), top_at(-16, 6), 6.0);
+  fs::remove_all(project);
+}
+
 // The door opens (every 3 s in the demo) without stopping the script, which
 // render() reports.
 TEST_P(DemoScreenshotTest, OcclusionDoorOpensAndCloses) {

@@ -664,12 +664,12 @@ int run(int argc, char** argv) {
 #endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 
   // --exit_after_frames counts frames the backend finished once the project
-  // is ready (frames shown while it loads vary with the machine's load), so
-  // the count starts at the client loop's first should_quit(); an idle editor
-  // only draws on demand, so keep asking for frames while counting. The
+  // is ready (frames shown while it loads vary with the machine's load); an
+  // idle editor only draws on demand, so keep asking for frames meanwhile. The
   // --screenshot is taken right there, while the session is still alive
   // (after the client disconnects there is nothing left to draw).
   const uint64_t frames_wanted = static_cast<uint64_t>(o.exit_after_frames);
+  std::atomic<bool> project_ready{false};
   std::optional<uint64_t> target;
   int rc = app::kExitOk;
   bool screenshot_taken = o.screenshot.empty();
@@ -702,7 +702,7 @@ int run(int argc, char** argv) {
   auto should_quit = [&] {
     if (server.should_quit())
       return true;
-    if (frames_wanted == 0)
+    if (frames_wanted == 0 || !project_ready)
       return false;
     if (!target)
       target = gpu->frames_presented() + frames_wanted;
@@ -717,7 +717,9 @@ int run(int argc, char** argv) {
 
   // ── Client half: opens the scene and the shell over RMI ──
   try {
-    app::app_client client{transport.connect(), client_options(p), should_quit, rpc_serializer()};
+    app::app_client_options options = client_options(p);
+    options.on_ready = [&project_ready] { project_ready = true; };
+    app::app_client client{transport.connect(), std::move(options), should_quit, rpc_serializer()};
     client.run();
   } catch (const app::app_error& e) {
     std::cerr << "[genie] " << e.what() << "\n";

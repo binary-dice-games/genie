@@ -113,6 +113,15 @@ void register_input_binding() {
               "(a whole analog axis feeding one Axis2D component)."),
           attr<Category>("Binding")});
   proto->addField(
+      "scheme"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Scheme"),
+          attr<Description>(
+              "Keyboard and mouse: the part of the keyboard this binding belongs to, e.g. \"left\", so that two "
+              "players can share one keyboard."),
+          attr<Category>("Binding")});
+  proto->addField(
       "scale"_rkey,
       field{
           1.0f,

@@ -456,7 +456,7 @@ sprite_item layer::surfaced_item(std::uint32_t index, asset_manager& assets, con
     surface = read_surface(obj, assets, view);
     kept.turn = turn;
     // An image that is not there yet is looked for again.
-    const bool found = surface.shown.entry || surface.has_video || !surface.sprite;
+    const bool found = surface.shown.entry || surface.has_video || surface.plain || !surface.sprite;
     kept.epoch = found ? surface_epoch_ : 0;
   }
   if (checks_sprite_items()) {

@@ -1,0 +1,62 @@
+{
+  "fields": {},
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Screen"
+      },
+      "key": "Screen",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.07, 0.05, 0.1, 1.0],
+                "orthographic_size": 120.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Main Camera"
+          },
+          "id": "#892f6d59",
+          "key": "#82959c46"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "align": "Center",
+                "color": [1.0, 0.95, 0.82, 1.0],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 10.0,
+                "height": 20.0,
+                "text": "Loading",
+                "vertical_align": "Middle",
+                "width": 160.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Text",
+            "sibling_order": 1
+          },
+          "id": "#eae16971",
+          "key": "#f0e5d77f"
+        }
+      ]
+    }
+  ]
+}

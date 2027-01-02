@@ -1,0 +1,4 @@
+{
+  "description": "Stick and buttons for touch screens: a base, a knob, and a round button as it is and pressed.",
+  "notes": "Made by tools/make_art.py. The pictures on the buttons are those of ui.atlas and things.atlas."
+}

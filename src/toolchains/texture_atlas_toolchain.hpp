@@ -158,7 +158,8 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *
  * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
  * `"slices"` array of `{"image": <name>, "tile_size": [w, h]}` (`<name>`
- * matched like `"pivots"`) cuts each matched image -- every channel, so
+ * matched like `"pivots"`; optional `"offset": [x, y]` of the first piece and
+ * `"spacing": [x, y]` between pieces) cuts each matched image -- every channel, so
  * normals line up -- into `w x h` pieces, row-major from the top-left,
  * each packed (and padded) as its own logical image named
  * `<base>@<col>,<row>` (an animation frame keeps its `_<anim>_<frame>`
@@ -167,7 +168,15 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * column, row and the source's column/row counts. `process()`
  * fails on an image whose size is not a multiple of its `tile_size`, an
  * entry matching no image, a duplicate entry, a malformed `tile_size`, or
- * any source file name containing `@` or `,` (reserved for pieces).
+ * any source file name containing `@` or `,` (reserved for pieces). With an
+ * offset or spacing, pixels left over are ignored.
+ *
+ * **Named pieces** (spec/13_asset_toolchains/DESIGN.md "Slices"). An entry may
+ * have `"pieces": [{"name": <name>, "rect": [x, y, w, h]}]` instead of
+ * `"tile_size"`, or beside it: each rectangle becomes an image called `<name>`
+ * that other lists (`"borders"`, `"pivots"`, `"colliders"`) can name. It carries no
+ * slice. The source is not packed. `process()` fails on a rectangle outside the image
+ * and on a name that is taken or contains `@ , _ # / \`.
  */
 class texture_atlas_toolchain : public toolchain {
  public:

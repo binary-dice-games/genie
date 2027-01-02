@@ -6,6 +6,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/math/texture_filter.hpp"
 #include "src/toolchains/atlas_naming.hpp"
+#include "src/toolchains/slice_grid.hpp"
 
 #include <stb_image.h>
 #include <stb_image_resize2.h>
@@ -134,6 +135,7 @@ struct logical_image {
   /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
   /// `(crop_x, crop_y)` sub-rect of the source at `source_w x source_h`.
+  /// A named piece has no grid: its `slice_cols` is 0.
   bool sliced = false;
   std::string slice_source;
   int slice_col = 0;
@@ -775,32 +777,26 @@ bool mark_diamonds(const dynamic_ptr& meta, std::vector<logical_image>& images, 
   return true;
 }
 
-/// @brief Replaces every image a `.meta` `"slices"` entry matches (by
-///        logical image, `<base>_<anim>` or base name, like `"pivots"`)
-///        with its `tile_size` pieces, row-major from the top-left, named
-///        `<base>@<col>,<row>` (anim/frame kept), skipping pieces whose
-///        albedo is fully transparent, in every frame if animated
-///        (spec/30_tilemaps/DESIGN.md section 3.5).
-/// @return false (with @p error set) for a malformed entry, a duplicate
-///         entry, an entry matching no image, or an image whose size is
-///         not a multiple of its `tile_size`.
-bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_image>& images, std::string& error) {
-  if (!meta)
-    return true;
-  const field* arr_field = meta->findField("slices"_key);
+/// @brief How specifically @p name names @p img: 3 for its logical name, 2 for
+///        its animation, 1 for its base name, 0 if it does not.
+int match_rank(const std::string& name, const logical_image& img) {
+  if (name == atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame}))
+    return 3;
+  if (!img.anim_name.empty() && name == img.base_name + "_" + img.anim_name)
+    return 2;
+  return name == img.base_name ? 1 : 0;
+}
+
+/// @brief The `.meta`'s `"slices"` objects.
+/// @return false (with @p error set) if the field or an entry is malformed.
+bool read_slice_entries(const dynamic_ptr& meta, std::vector<dynamic_ptr>& entries, std::string& error) {
+  const field* arr_field = meta ? meta->findField("slices"_key) : nullptr;
   if (!arr_field)
     return true;
   if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
-    error = "texture_atlas toolchain: \"slices\" must be an array of {image, tile_size} objects";
+    error = "texture_atlas toolchain: \"slices\" must be an array of {image, tile_size | pieces} objects";
     return false;
   }
-  struct slice_rule {
-    std::string image;
-    int w = 0;
-    int h = 0;
-    bool used = false;
-  };
-  std::vector<slice_rule> rules;
   const dynamic_ptr& arr = arr_field->as<dynamic_ptr>();
   for (size_t i = 0; i < arr->size(); ++i) {
     const field& f = (*arr)[i];
@@ -808,44 +804,171 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
       error = "texture_atlas toolchain: \"slices\" entries must be objects";
       return false;
     }
-    const dynamic& entry = *f.as<dynamic_ptr>();
-    slice_rule rule;
-    rule.image = entry.get_as<std::string>("image"_key, std::string{});
-    if (rule.image.empty()) {
+    const dynamic_ptr& entry = f.as<dynamic_ptr>();
+    const std::string image = entry->get_as<std::string>("image"_key, std::string{});
+    if (image.empty()) {
       error = "texture_atlas toolchain: a \"slices\" entry has no \"image\"";
       return false;
     }
-    auto size = read_pair(entry, "tile_size"_key, "tile_size of slice \"" + rule.image + "\"", error);
-    if (!size) {
-      if (error.empty())
-        error = "texture_atlas toolchain: slice \"" + rule.image + "\" has no \"tile_size\"";
+    if (!entry->findField("tile_size"_key) && !entry->findField("pieces"_key)) {
+      error = "texture_atlas toolchain: slice \"" + image + "\" has no \"tile_size\" or \"pieces\"";
       return false;
     }
-    rule.w = static_cast<int>(size->first);
-    rule.h = static_cast<int>(size->second);
-    if (rule.w <= 0 || rule.h <= 0 || rule.w != size->first || rule.h != size->second) {
-      error = "texture_atlas toolchain: tile_size of slice \"" + rule.image + "\" must be two positive integers";
-      return false;
-    }
-    for (const auto& other : rules) {
-      if (other.image == rule.image) {
-        error = "texture_atlas toolchain: duplicate \"slices\" entry for \"" + rule.image + "\"";
+    for (const auto& other : entries) {
+      if (other->get_as<std::string>("image"_key, std::string{}) == image) {
+        error = "texture_atlas toolchain: duplicate \"slices\" entry for \"" + image + "\"";
         return false;
       }
     }
+    entries.push_back(entry);
+  }
+  return true;
+}
+
+/// @brief Cuts the named rectangles (`"pieces"`) of the `.meta`'s `"slices"`
+///        out of the images they match. Each becomes an image like any other,
+///        called by its own name (with the source's animation and frame), so
+///        pivots, borders and shapes can name it. The source goes, unless a
+///        `"tile_size"` cuts it as well.
+/// @return false (with @p error set) for a malformed piece, one outside its
+///         image, a name already taken, or an entry matching no image.
+bool cut_named_pieces(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+  std::vector<dynamic_ptr> entries;
+  if (!read_slice_entries(meta, entries, error))
+    return false;
+  std::set<std::string> taken;
+  for (const auto& img : images)
+    taken.insert(img.base_name);
+  std::vector<logical_image> pieces;
+  std::set<std::string> used_up; // logical names of sources that only had pieces
+  for (const auto& entry : entries) {
+    const field* list = entry->findField("pieces"_key);
+    if (!list)
+      continue;
+    const std::string source = entry->get_as<std::string>("image"_key, std::string{});
+    if (!list->is<dynamic_ptr>() || !list->as<dynamic_ptr>() || list->as<dynamic_ptr>()->size() == 0) {
+      error = "texture_atlas toolchain: \"pieces\" of slice \"" + source + "\" must be an array of {name, rect} objects";
+      return false;
+    }
+    bool matched = false;
+    for (const auto& img : images) {
+      if (match_rank(source, img) == 0)
+        continue;
+      matched = true;
+      if (!entry->findField("tile_size"_key))
+        used_up.insert(logical_image_key(img.base_name, img.anim_name, img.frame));
+    }
+    if (!matched) {
+      error = "texture_atlas toolchain: \"slices\" entry \"" + source + "\" matches no image";
+      return false;
+    }
+    const dynamic_ptr& arr = list->as<dynamic_ptr>();
+    for (size_t i = 0; i < arr->size(); ++i) {
+      const field& f = (*arr)[i];
+      const dynamic_ptr piece = f.is<dynamic_ptr>() ? f.as<dynamic_ptr>() : nullptr;
+      const std::string name = piece ? piece->get_as<std::string>("name"_key, std::string{}) : std::string{};
+      const std::string what = "texture_atlas toolchain: piece \"" + name + "\" of slice \"" + source + "\"";
+      if (name.empty() || name.find_first_of("@,_#/\\") != std::string::npos) {
+        error = what + " needs a \"name\" without any of @ , _ # / \\";
+        return false;
+      }
+      const field* rect_field = piece->findField("rect"_key);
+      const std::vector<int32_t> r = rect_field && rect_field->is<std::vector<int32_t>>()
+          ? rect_field->as<std::vector<int32_t>>()
+          : std::vector<int32_t>{};
+      if (r.size() != 4 || r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0) {
+        error = what + " needs a \"rect\" [x, y, width, height] in whole pixels";
+        return false;
+      }
+      if (!taken.insert(name).second) {
+        error = what + ": an image of this name exists already";
+        return false;
+      }
+      for (const auto& img : images) {
+        if (match_rank(source, img) == 0)
+          continue;
+        if (r[0] > img.width - r[2] || r[1] > img.height - r[3]) {
+          error = what + " reaches outside the image (" + std::to_string(img.width) + "x" +
+              std::to_string(img.height) + ")";
+          return false;
+        }
+        logical_image cut = img;
+        cut.base_name = name;
+        cut.sliced = true;
+        cut.crop_x = r[0];
+        cut.crop_y = r[1];
+        cut.source_w = img.width;
+        cut.source_h = img.height;
+        cut.width = r[2];
+        cut.height = r[3];
+        pieces.push_back(std::move(cut));
+      }
+    }
+  }
+  std::erase_if(images, [&](const logical_image& img) {
+    return used_up.count(logical_image_key(img.base_name, img.anim_name, img.frame)) != 0;
+  });
+  std::move(pieces.begin(), pieces.end(), std::back_inserter(images));
+  return true;
+}
+
+/// @brief Replaces every image a `.meta` `"slices"` entry with a `"tile_size"` matches (by
+///        logical image, `<base>_<anim>` or base name, like `"pivots"`)
+///        with its `tile_size` pieces, row-major from the top-left, named
+///        `<base>@<col>,<row>` (anim/frame kept), skipping pieces whose
+///        albedo is fully transparent, in every frame if animated
+///        (spec/30_tilemaps/DESIGN.md section 3.5).
+/// @return false (with @p error set) for a malformed entry, a duplicate
+///         entry, an entry matching no image, or an image whose size is
+///         not a multiple of its `tile_size` (or, with an `"offset"` or
+///         `"spacing"`, in which no piece fits).
+bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_image>& images, std::string& error) {
+  std::vector<dynamic_ptr> entries;
+  if (!read_slice_entries(meta, entries, error))
+    return false;
+  struct slice_rule {
+    std::string image;
+    slice_grid grid;
+    bool used = false;
+  };
+  std::vector<slice_rule> rules;
+  for (const auto& entry : entries) {
+    if (!entry->findField("tile_size"_key))
+      continue;
+    slice_rule rule;
+    rule.image = entry->get_as<std::string>("image"_key, std::string{});
+    // Two whole numbers, none below `least`; absent: 0, 0.
+    const auto whole = [&](const bdg::bison::key_t& key, const char* label, int least, int& x, int& y) {
+      const std::string what = std::string{label} + " of slice \"" + rule.image + "\"";
+      const auto pair = read_pair(*entry, key, what, error);
+      if (!pair)
+        return error.empty();
+      x = static_cast<int>(pair->first);
+      y = static_cast<int>(pair->second);
+      if (static_cast<float>(x) != pair->first || static_cast<float>(y) != pair->second || x < least || y < least) {
+        error = "texture_atlas toolchain: " + what + " must be two " + (least ? "positive" : "non-negative") + " integers";
+        return false;
+      }
+      return true;
+    };
+    if (!whole("tile_size"_key, "tile_size", 1, rule.grid.w, rule.grid.h) ||
+        !whole("offset"_key, "offset", 0, rule.grid.offset_x, rule.grid.offset_y) ||
+        !whole("spacing"_key, "spacing", 0, rule.grid.gap_x, rule.grid.gap_y))
+      return false;
     rules.push_back(std::move(rule));
   }
+  if (rules.empty())
+    return true;
 
   std::vector<logical_image> result;
   std::set<std::string> opaque; // pieces to keep, by name and animation
   for (auto& img : images) {
     const std::string logical =
         atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
-    const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
     slice_rule* best = nullptr;
     int best_rank = 0;
     for (auto& rule : rules) {
-      int rank = rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+      const int rank = img.sliced ? 0 : match_rank(rule.image, img); // a named piece is not cut again
       if (rank > best_rank) {
         best_rank = rank;
         best = &rule;
@@ -857,14 +980,15 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
       result.push_back(std::move(img));
       continue;
     }
-    if (img.width % best->w != 0 || img.height % best->h != 0) {
+    const slice_grid& grid = best->grid;
+    if (!grid.fits(img.width, img.height)) {
       error = "texture_atlas toolchain: image \"" + logical + "\" (" + std::to_string(img.width) + "x" +
-          std::to_string(img.height) + ") is not a multiple of its slice tile_size " + std::to_string(best->w) +
-          "x" + std::to_string(best->h);
+          std::to_string(img.height) + ") is not a multiple of its slice tile_size " + std::to_string(grid.w) +
+          "x" + std::to_string(grid.h) + ", or no piece fits beside its offset";
       return false;
     }
-    const int cols = img.width / best->w;
-    const int rows = img.height / best->h;
+    const int cols = grid.cols(img.width);
+    const int rows = grid.rows(img.height);
     std::vector<uint8_t> albedo;
     if (!load_channel_pixels(img, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
       return false;
@@ -877,12 +1001,12 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
         piece.slice_row = row;
         piece.slice_cols = cols;
         piece.slice_rows = rows;
-        piece.crop_x = col * best->w;
-        piece.crop_y = row * best->h;
+        piece.crop_x = grid.x_of(col);
+        piece.crop_y = grid.y_of(row);
         piece.source_w = img.width;
         piece.source_h = img.height;
-        piece.width = best->w;
-        piece.height = best->h;
+        piece.width = grid.w;
+        piece.height = grid.h;
         piece.base_name = img.base_name + "@" + std::to_string(col) + "," + std::to_string(row);
         piece.pivot_x = 0.5f;
         piece.pivot_y = 0.5f;
@@ -899,7 +1023,7 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
   // An animation keeps a piece in every frame if any of them shows it, so its
   // pieces stay in step (spec/62_glb_import/DESIGN.md section 6).
   std::erase_if(result, [&](const logical_image& piece) {
-    return piece.sliced && !opaque.count(logical_image_key(piece.base_name, piece.anim_name, -1));
+    return piece.slice_cols > 0 && !opaque.count(logical_image_key(piece.base_name, piece.anim_name, -1));
   });
   for (const auto& rule : rules) {
     if (!rule.used) {
@@ -936,7 +1060,7 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
     r.points = img.points;
     r.collider = img.collider;
     r.occluder = img.occluder;
-    if (img.sliced)
+    if (img.slice_cols > 0)
       r.slice = baked::atlas_slice_record{img.slice_source, img.slice_col, img.slice_row, img.slice_cols, img.slice_rows};
     out.push_back(std::move(r));
   }
@@ -1191,6 +1315,8 @@ bool texture_atlas_toolchain::process(
       use_normal = true;
   }
 
+  if (!cut_named_pieces(input.meta, images, error))
+    return false;
   if (!resolve_pivots(input.meta, images, error))
     return false;
   if (!resolve_borders(input.meta, images, error))

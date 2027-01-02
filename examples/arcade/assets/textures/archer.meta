@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Character1.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "archer/idle-down",
+        "archer/idle-up",
+        "archer/idle-side",
+        "archer/hurt-down",
+        "archer/hurt-up",
+        "archer/hurt-side",
+        "archer/walk-down",
+        "archer/walk-up",
+        "archer/walk-side",
+        "archer/death-down",
+        "archer/death-up",
+        "archer/death-side",
+        "archer/attack-down",
+        "archer/attack-up",
+        "archer/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "archer"
+    }
+  ],
+  "output_name": "archer",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "archer",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "archer_idle",
+      "mirror": true
+    },
+    {
+      "image": "archer_hurt",
+      "mirror": true
+    },
+    {
+      "image": "archer_walk",
+      "mirror": true
+    },
+    {
+      "image": "archer_death",
+      "mirror": true
+    },
+    {
+      "image": "archer_attack",
+      "mirror": true
+    }
+  ]
+}

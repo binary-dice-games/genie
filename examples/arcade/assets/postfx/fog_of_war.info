@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Black where nobody has been, gray and blurred where nobody looks now.",
+  "notes": "A copy of projects/demo/assets/postfx/fog_of_war, as the engine's effects are used. Memory Light is 0.35 instead of 0: in the dark, remembered rooms would be black.",
+  "tags": [
+    "visibility"
+  ],
+  "authored_by": "ai"
+}

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A hero: walks, throws and uses potions as its player wants, takes what it has a use for, and can be hurt. Its light and view shrink as the torch dies. Fallen it is a gravestone.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

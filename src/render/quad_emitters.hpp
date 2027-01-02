@@ -46,7 +46,7 @@ namespace wish = bdg::wish;
 ///        subdivision. Quads sharing a corner share its projected vertex, so
 ///        tiles never crack (DESIGN 3.4, 3.5). @p tmpl supplies emissive,
 ///        tint and normal signs; @p mark_upright records the height above
-///        @p base for the lighting pass.
+///        @p base for the lighting pass, with @p tmpl's `upright` code or 1.
 /// @brief The world x an upright sprite is judged at by light occlusion and
 ///        sight: the centre of its object's own occluder when that is narrower
 ///        than the sprite (a tree's trunk under its canopy). Judged column by
@@ -60,6 +60,10 @@ std::optional<float> own_occluder_center(object& obj, float width, const view_2d
 inline constexpr float kFacesRight = 253.0f / 255.0f;
 
 inline constexpr float kFacesLeft = 252.0f / 255.0f;
+
+/// @brief `geometry_vertex::upright` of a standing sprite: unlike a wall, a
+///        light behind it still reaches it a little (`render.backlight_strength`).
+inline constexpr float kStandingSprite = 251.0f / 255.0f;
 
 /// @brief `geometry_vertex::upright` of a column @p dx world units right of
 ///        the x it is judged at: 2 + (128 + dx / 2) / 255, which the geometry

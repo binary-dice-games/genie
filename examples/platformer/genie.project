@@ -11,6 +11,9 @@
     "input/platformer.inputmap"
   ],
   "settings": {
+    "loading": {
+      "scene": "scenes/loading.scene"
+    },
     "physics": {
       "step_rate": 240,
       "units_per_meter": 16,

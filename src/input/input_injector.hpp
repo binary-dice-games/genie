@@ -18,7 +18,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -49,8 +51,9 @@ struct injected_step {
     wheel,         ///< @ref x and @ref y notches.
     key,           ///< @ref name (`is_injectable_key()`), @ref down.
     text,          ///< Types @ref name, UTF-8.
-    control,       ///< A gamepad control of the input maps: @ref name, @ref x (0 releases).
-    action,        ///< Holds @ref name (`"<map>/<action>"`) at @ref action.
+    control,       ///< A gamepad control, plugging it in: @ref name (`injected_control_name()`), @ref x (0 releases).
+    gamepad,       ///< Plugs gamepad number @ref ms in (@ref down) or out.
+    action,        ///< Holds @ref name (`injected_action_name()`) at @ref action.
     action_clear,  ///< Gives action @ref name back to its bindings.
     gesture,       ///< Reports @ref gesture_value for action @ref name, once.
     touch,         ///< Finger @ref ms (0..9) at (@ref x, @ref y), fractions of the window; @ref down false lifts it.
@@ -61,7 +64,7 @@ struct injected_step {
   bool down = false;
   float x = 0.0f;
   float y = 0.0f;
-  int ms = 0;                     ///< Milliseconds, or the number of a finger.
+  int ms = 0;                     ///< Milliseconds, or the number of a finger or a gamepad.
   injected_action action;
   injected_gesture gesture_value;
 };
@@ -70,8 +73,9 @@ struct injected_step {
 struct injected_state {
   std::optional<std::array<float, 2>> mouse;      ///< Fractions of the window.
   std::map<int, std::array<float, 2>> fingers;    ///< On the touch screen, by number: fractions of the window.
+  std::set<int> gamepads;                         ///< Plugged in, by number; `release_all` leaves them.
   std::map<std::string, float> controls;          ///< Input-map control name -> value (1 for keys and buttons).
-  std::map<std::string, injected_action> actions; ///< `"<map>/<action>"` -> value.
+  std::map<std::string, injected_action> actions; ///< `injected_action_name()` -> value.
   std::map<std::string, injected_gesture> gestures; ///< This frame's, by action.
 };
 
@@ -127,5 +131,17 @@ class input_injector {
 ///        editing and punctuation keys (`"delete"`, `"home"`, `"minus"`...).
 const std::vector<std::string>& injectable_keys();
 bool is_injectable_key(const std::string& name);
+
+/// @brief @p control on gamepad number @p gamepad, the first being 1:
+///        `"button_south"`, `"gamepad2/button_south"`.
+std::string injected_control_name(int gamepad, const std::string& control);
+
+/// @brief The number of the gamepad and the control of an
+///        `injected_control_name()`.
+std::pair<int, std::string> parse_injected_control(const std::string& name);
+
+/// @brief Action @p path (`"<map>/<action>"`) of player @p player, 0 for the
+///        devices of no player: `"Player/Jump"`, `"Player/Jump#2"`.
+std::string injected_action_name(const std::string& path, int player);
 
 } // namespace bdg::genie

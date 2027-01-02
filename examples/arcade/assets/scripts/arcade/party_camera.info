@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The camera: follows the middle of all heroes, inside the level. Its hold() keeps them in one picture.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

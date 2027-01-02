@@ -1,0 +1,6 @@
+{
+  "description": "Every tile of the dungeon, in two stamps: kit has the floors, own the faces of walls, columns, platforms and ramps.",
+  "tags": [
+    "tileset"
+  ]
+}

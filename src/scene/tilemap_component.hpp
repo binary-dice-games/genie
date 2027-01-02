@@ -627,12 +627,12 @@ class tilemap_component : public component {
   }
 
   /// @brief Per-chunk occluder outlines (`tilemap_chunk_occluders()`),
-  ///        cached by `gather_occluder_edges()`. `stamp` identifies the
-  ///        tileset state the entries were built for.
+  ///        cached by `gather_occluder_edges()`, by level, chunk x and y.
+  ///        `stamp` identifies the tileset state the entries were built for.
   struct occluder_cache {
     uint64_t instance = 0; ///< Set on first use; tells one map's cache from another's.
     uint64_t stamp = 0;
-    std::map<std::pair<int32_t, int32_t>, std::pair<uint64_t, tile_occluder_outline>> chunks;
+    std::map<std::array<int32_t, 3>, std::pair<uint64_t, tile_occluder_outline>> chunks;
   };
   occluder_cache& occluders() const { return occluder_cache_; }
 

@@ -3,6 +3,7 @@
 #include "src/scene/occluder_index.hpp"
 #include "src/core/revision.hpp"
 #include "src/math/scene_grid.hpp"
+#include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
@@ -81,10 +82,15 @@ void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
   }
   if (!cache.instance)
     cache.instance = next_revision();
-  std::vector<std::pair<std::pair<int32_t, int32_t>, uint64_t>> chunks;
-  for (tile_coord chunk : tilemap_collision_chunks(map))
-    chunks.push_back({{chunk.x, chunk.y}, tilemap_collision_revision(map, chunk)});
-  if (entry.instance == cache.instance && entry.tileset == stamp && entry.mask == mask &&
+  const int32_t base = map.grid_level(ts);
+  std::vector<std::pair<std::array<int32_t, 3>, uint64_t>> chunks;
+  std::set<int32_t> levels{0};
+  for (const face_ref& at : map.filled())
+    levels.insert(at.level);
+  for (const int32_t level : levels)
+    for (const auto& [chunk, rev] : tilemap_occluder_chunks(map, level))
+      chunks.push_back({{level, chunk.x, chunk.y}, rev});
+  if (entry.instance == cache.instance && entry.tileset == stamp && entry.mask == mask && entry.base == base &&
       same_transform(entry.world, world) && entry.chunks == chunks)
     return;
 
@@ -93,22 +99,25 @@ void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
   entry.tileset = stamp;
   entry.mask = mask;
   entry.world = world;
+  entry.base = base;
   entry.chunks = std::move(chunks);
   entry.shapes.clear();
-  const auto keep = [&](std::vector<occlusion::edge>&& edges) {
+  const auto keep = [&](std::vector<occlusion::edge>&& edges, int32_t level) {
     if (edges.empty())
       return;
     const rect around = edges_bounds(edges, 0);
-    entry.shapes.push_back({around, std::move(edges)});
+    entry.shapes.push_back({around, std::move(edges), base + level});
     ++shapes_built_;
   };
-  std::set<std::pair<int32_t, int32_t>> present;
+  std::set<std::array<int32_t, 3>> present;
   for (const auto& [key, rev] : entry.chunks) {
     present.insert(key);
+    const int32_t level = key[0];
     auto it = cache.chunks.find(key);
     if (it == cache.chunks.end() || it->second.first != rev) {
-      const tile_coord chunk{key.first, key.second};
-      it = cache.chunks.insert_or_assign(key, std::make_pair(rev, tilemap_chunk_occluders(map, *ts, chunk))).first;
+      const tile_coord chunk{key[1], key[2]};
+      it = cache.chunks.insert_or_assign(key, std::make_pair(rev, tilemap_chunk_occluders(map, *ts, chunk, level)))
+               .first;
     }
     const tile_occluder_outline& outline = it->second.second;
 
@@ -117,9 +126,9 @@ void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
       for (size_t i = 0; i < loop.size(); ++i)
         loops.push_back({world.apply(loop[i]), world.apply(loop[(i + 1) % loop.size()]), 0, true,
             occlusion::cull_mode::disabled, mask});
-    keep(std::move(loops));
+    keep(std::move(loops), level);
     for (const std::array<vec2, 2>& wall : outline.walls)
-      keep({{world.apply(wall[0]), world.apply(wall[1]), 0, false, occlusion::cull_mode::disabled, mask}});
+      keep({{world.apply(wall[0]), world.apply(wall[1]), 0, false, occlusion::cull_mode::disabled, mask}}, level);
     for (const collision_polygon& shape : outline.shapes) {
       std::vector<vec2> pts;
       pts.reserve(shape.size());
@@ -127,11 +136,42 @@ void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
         pts.push_back(world.apply(p));
       std::vector<occlusion::edge> closed;
       occlusion::append_closed(closed, std::move(pts), 0, mask);
-      keep(std::move(closed));
+      keep(std::move(closed), level);
     }
   }
   for (auto it = cache.chunks.begin(); it != cache.chunks.end();)
     it = present.count(it->first) ? std::next(it) : cache.chunks.erase(it);
+}
+
+storey storey_under(layer& lyr, vec2 at, float z) {
+  storey out;
+  if (z <= 0.0f)
+    return out;
+  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+    if (map.tile_sprite())
+      return;
+    const float unit = map.level_unit();
+    const tileset_asset* ts = map.cached_tileset();
+    const vec2 cell = map.grid(ts).cell_size();
+    const int32_t base = map.grid_level(ts);
+    if (unit <= 0.0f || cell.x <= 0.0f || cell.y <= 0.0f || (base <= 0 && !map.has_structure()))
+      return;
+    const vec2 local = map.world_transform(ts).inverse().apply(at);
+    const vec2 cell_point{local.x / cell.x, local.y / cell.y};
+    const float over = z / unit - static_cast<float>(base);
+    if (over < -1e-4f)
+      return;
+    const float surface = surface_below(map, cell_point, over);
+    // Under it all is ground, which a raised map has only where it has tiles.
+    if (surface <= 0.0f &&
+        (base <= 0 || !(map.get_tile({static_cast<int32_t>(std::floor(cell_point.x)),
+                           static_cast<int32_t>(std::floor(cell_point.y))}) & kTileIdMask)))
+      return;
+    const float height = (surface + static_cast<float>(base)) * unit;
+    if (height > out.height)
+      out = {grid_index(height + 1e-3f * unit, unit), height};
+  });
+  return out;
 }
 
 void occluder_index::sync_components(layer& lyr) {
@@ -144,6 +184,11 @@ void occluder_index::sync_components(layer& lyr) {
     const transform2d world = obj.world_transform();
     const uint32_t mask = comp.light_mask();
     entry.height = height_of(obj);
+    const int32_t level = storey_under(lyr, {world.tx, world.ty}, entry.height).level;
+    if (entry.edges.level != level) {
+      entry.edges.level = level;
+      revision_ = next_revision();
+    }
     if (entry.component == &comp && entry.outline == outline && entry.mask == mask && same_transform(entry.world, world))
       return;
     revision_ = next_revision();
@@ -180,13 +225,16 @@ void occluder_index::sync_maps(layer& lyr) {
   maps_.resize(maps);
 }
 
-int occluder_index::gather(const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) const {
+int occluder_index::gather(
+    const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id, int32_t level) const {
   int next = first_polygon_id;
   for (const component_entry& entry : components_)
-    append_if_in_reach(entry.edges.edges, entry.edges.bounds, bounds, out, next);
+    if (entry.edges.level == level)
+      append_if_in_reach(entry.edges.edges, entry.edges.bounds, bounds, out, next);
   for (const map_entry& entry : maps_)
     for (const shape& s : entry.shapes)
-      append_if_in_reach(s.edges, s.bounds, bounds, out, next);
+      if (s.level == level)
+        append_if_in_reach(s.edges, s.bounds, bounds, out, next);
   return next;
 }
 
@@ -230,14 +278,16 @@ uint64_t frame_occluders::revision(layer& lyr) {
   return index.revision();
 }
 
-int frame_occluders::gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {
+int frame_occluders::gather(
+    layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id, int32_t level) {
   occluder_index& index = synced(lyr);
   index.sync_maps(lyr);
-  return index.gather(bounds, out, first_polygon_id);
+  return index.gather(bounds, out, first_polygon_id, level);
 }
 
-int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {
-  return frame_occluders{}.gather(lyr, bounds, out, first_polygon_id);
+int gather_occluder_edges(
+    layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id, int32_t level) {
+  return frame_occluders{}.gather(lyr, bounds, out, first_polygon_id, level);
 }
 
 int gather_slice_occluder_edges(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,

@@ -1,0 +1,53 @@
+{
+  "name": "Arcade",
+  "version": "0.1.0",
+  "format": 1,
+  "startup_scene": "scenes/menu.scene",
+  "startup_package": "main",
+  "folders": [
+    "../shared"
+  ],
+  "input_maps": [
+    "input/arcade.inputmap"
+  ],
+  "settings": {
+    "loading": {
+      "scene": "scenes/loading.scene"
+    },
+    "physics": {
+      "units_per_meter": 16,
+      "layers": [
+        "Hero",
+        "Monster",
+        "Building",
+        "HeroShot",
+        "MonsterShot"
+      ]
+    },
+    "video": {
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "platforms": {
+    "mobile": {
+      "video": {
+        "fit": "expand"
+      }
+    },
+    "touch": {
+      "cursor": {
+        "mode": "None"
+      }
+    }
+  },
+  "info": {
+    "description": "A dungeon for one to four players at one screen, in the style of Gauntlet: throw weapons, destroy the buildings the monsters come from, find keys, take the stairs down. An example for users of the engine: tilemaps with raised floors, light, sight and fog of war, local multiplayer, with the editor and Python scripts only.",
+    "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
+    "tags": [
+      "genre:action",
+      "view:top",
+      "example"
+    ]
+  }
+}

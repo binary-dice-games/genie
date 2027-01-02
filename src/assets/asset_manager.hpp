@@ -209,9 +209,15 @@ class asset_manager : public bison::dynamic {
 
   /// @brief Ask the Assets panel to run the stale imports when it first opens
   ///        (spec/65_import_pipeline section 8): the bake before it skipped them.
-  void set_import_on_open(bool on) { import_on_open_ = on; }
+  ///        Until `end_import_on_open()`, a file that is not there is no error.
+  void set_import_on_open(bool on) {
+    import_on_open_ = on;
+    *importing_ = on;
+  }
   /// @brief Whether to run them now; false from the second call on.
   bool take_import_on_open() { return std::exchange(import_on_open_, false); }
+  /// @brief Those imports have run, or cannot: a missing file is an error again.
+  void end_import_on_open() { *importing_ = false; }
 
   /**
    * @brief Re-run `load_contents()` on every loaded asset that has a file,
@@ -247,6 +253,8 @@ class asset_manager : public bison::dynamic {
   source_tree sources_;
   std::filesystem::path processor_path_;
   bool import_on_open_ = false;
+  /// Shared with the background loads, like `in_flight_`.
+  std::shared_ptr<std::atomic<bool>> importing_ = std::make_shared<std::atomic<bool>>(false);
   /// Weak: the session's context owns this manager, so a strong reference
   /// here would keep the session (and every manager) alive forever.
   std::weak_ptr<wish::sync_context> session_;

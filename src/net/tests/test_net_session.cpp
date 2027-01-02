@@ -15,7 +15,9 @@
 
 #include <imgui/imgui_renderer.hpp>
 
+#include <chrono>
 #include <fstream>
+#include <thread>
 
 using namespace bdg::bison;
 using namespace bdg::genie;
@@ -318,7 +320,10 @@ TEST(NetSession, ScriptsOfTheSceneAJoinerLeavesGetTheirLastCalls) {
   menu->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   gs->scene_manager->add(bison::key_t{"Arena"}, menu);
   bdg::wish::imgui_renderer renderer;
-  update_session(renderer, *gs);
+  for (int i = 0; i < 2000 && calls.empty(); ++i) { // the menu starts once its script is loaded
+    update_session(renderer, *gs);
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
   update_session(renderer, *gs);
   ASSERT_EQ(calls, (std::vector<std::string>{"create"}));
 

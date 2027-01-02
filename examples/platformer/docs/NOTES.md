@@ -239,6 +239,24 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 - **By hand:** select the saw, turn *Playing* on and drag the end of its line.
 - **Check:** `tests/play.py` with every part; both effects and the saw's path looked at in the Scene view.
 
+## A jump that got lost
+
+- **Found:** the touch test failed about once in four runs: the hero ran, but did not jump.
+- **Why:** `hero.py` counted the time since the press *before* it compared it with *Early Jump* (0.1 s). One frame
+  longer than that, and a fresh press was already too old.
+- **Did:** count after comparing, so every press gets its chance once.
+- **Check:** 50 runs, five at a time so that frames are slow: no jump lost. They showed gap 28 instead.
+- **Learned:** ask first, then add `dt`, in every timer that a button starts.
+
+## A loading screen
+
+So that no scene shows itself half loaded, the engine now waits until all of it is there, and shows the scene named by
+the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and a dark blue as its *Background
+Color*, and a Text `Loading` with *Font* `fonts/GenieSpritePx.ttf` and *Font Size* 10. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Ideas for the tutorial
 
 - Change the *Camera Distance* of the layer *Far* while the camera moves: the best first picture.

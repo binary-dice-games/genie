@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "One level: prepares the paths of its monsters, burns the torch of the party, keeps keys and points, and knows when it is won or lost.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

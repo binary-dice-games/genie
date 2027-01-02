@@ -65,7 +65,7 @@ struct decoded_image {
 bool is_manifest_class(key_t klass) {
   return klass == "AtlasAsset"_key ||
       klass == "TilesetAsset"_key || klass == "PostEffectAsset"_key ||
-      klass == "PrefabAsset"_key || klass == "ShaderAsset"_key;
+      klass == "PrefabAsset"_key || klass == "ShaderAsset"_key || klass == "ScriptAsset"_key;
 }
 
 } // namespace
@@ -169,6 +169,8 @@ void run_job(
       const asset_dependency dep = pending[i];
       if (!seen.emplace(static_cast<uint32_t>(dep.klass.id), dep.path).second)
         continue;
+      if (!dependency_exists(dep, resource_dir))
+        continue;
       if (dep.klass.id != 0U && is_manifest_class(dep.klass)) {
         if (asset_ptr a = load_asset(dep))
           collect_asset_dependencies(*a, dep.path, pending);
@@ -179,9 +181,7 @@ void run_job(
         pending.push_back({key_t{0U}, dep.path});
       item it;
       it.dep = dep;
-      it.file = wish::file_service::resolve_path(
-                    dep.path, resource_dir, /*allow_absolute=*/false)
-                    .string();
+      it.file = dependency_file(dep, resource_dir);
       const auto size = vfs::file_size(it.file);
       it.bytes = size ? std::max<uint64_t>(*size, 1) : 1;
       items.push_back(std::move(it));

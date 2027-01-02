@@ -308,6 +308,16 @@ void register_scene_manager() {
           attr<DisplayName>("active"),
           attr<Description>("Returns \"name\" (key_t) of the active scene, zero if none.")});
   proto->addMethod(
+      "started"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["started"_key] = static_cast<scene_manager&>(self).started();
+            return result;
+          },
+          attr<DisplayName>("started"),
+          attr<Description>("Returns \"started\" (bool): false while the active scene still waits for its assets.")});
+  proto->addMethod(
       "previous"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {

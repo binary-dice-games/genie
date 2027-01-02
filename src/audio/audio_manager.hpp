@@ -10,6 +10,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/vec3.hpp"
 #include "src/perf/memory_report.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -168,8 +169,27 @@ class audio_manager : public bison::dynamic {
    *        overlap; finished ones are released by tick(). The sound is loaded
    *        if nothing did yet; one that cannot be played is reported in the
    *        log.
+   * @param sound_name  Lookup name, same convention as `play_music()`.
+   * @param volume      Gain, 1 for the file's own.
+   * @param pitch       Speed and pitch, 1 for the file's own; above 0.
    */
-  void play_ui_sound(const std::string& sound_name, float volume);
+  void play_ui_sound(const std::string& sound_name, float volume, float pitch = 1.0f);
+
+  /**
+   * @brief Like play_ui_sound(), but heard from @p at, like a source that
+   *        needs no object: full up to @p min_distance from the listener,
+   *        then fading evenly to silence at @p max_distance. Ends with the
+   *        scene.
+   * @param at  World position; a vertical-plane scene hears (x, z), as for
+   *            its objects.
+   */
+  void play_sound_at(
+      const std::string& sound_name,
+      const vec3& at,
+      float volume = 1.0f,
+      float pitch = 1.0f,
+      float min_distance = 1.0f,
+      float max_distance = 1000.0f);
 
   // ── Asset preview (the editor's Inspector) ────────────────────────────────
 
@@ -259,6 +279,10 @@ class audio_manager : public bison::dynamic {
   ///        hook proving `tick()` actually pushes `pose_component` position
   ///        changes into the underlying engine.
   vec2 debug_source_position(bison::key_t id) const;
+
+  /// @brief Where the engine hears each play_sound_at() that still sounds
+  ///        (tests).
+  std::vector<vec2> debug_placed_sounds() const;
 
   // ── Video playback support (spec/16_video/DESIGN.md) ──────────────────────
   //

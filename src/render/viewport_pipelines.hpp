@@ -44,7 +44,8 @@ struct gpu_light_uniform {
   /// then the strength, the source radius and the reach the row's distances
   /// are normalised by.
   float occ_row, occ_strength, occ_softness, occ_reach;
-  /// Directional rows: the frame's origin and the unit travel direction.
+  /// Directional rows: the frame's origin and the unit travel direction. A
+  /// Point light: the height of the floor it stands on in `occ_origin_x`.
   float occ_origin_x, occ_origin_y, occ_travel_x, occ_travel_y;
   /// Directional rows: the lateral extent covered.
   float occ_s_min, occ_s_max, _occ_pad0, _occ_pad1;
@@ -60,7 +61,9 @@ struct gpu_lighting_uniforms {
   int32_t occlusion_taps;    ///< Soft-edge filter taps (1, 5 or 13).
   int32_t _count_pad;
   float ground_squash; ///< `view_2d::ground_squash()` (spec/61_isometric_view).
-  float _ground_pad[3];
+  float ground_lift;   ///< `view_2d::lift`: minus the camera's height; 0 from the side.
+  float ground_lean;   ///< `view_2d::lean`.
+  float backlight;     ///< `render.backlight_strength`.
   gpu_light_uniform lights[kMaxLights];
   gpu_sight_uniforms sight; ///< Spec 52: the third output.
 };

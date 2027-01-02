@@ -1,0 +1,78 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Character3.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "mage/idle-down",
+        "mage/idle-up",
+        "mage/idle-side",
+        "mage/hurt-down",
+        "mage/hurt-up",
+        "mage/hurt-side",
+        "mage/walk-down",
+        "mage/walk-up",
+        "mage/walk-side",
+        "mage/death-down",
+        "mage/death-up",
+        "mage/death-side",
+        "mage/attack-down",
+        "mage/attack-up",
+        "mage/attack-side"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "mage"
+    }
+  ],
+  "output_name": "mage",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "mage",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ],
+  "directions": [
+    {
+      "image": "mage_idle",
+      "mirror": true
+    },
+    {
+      "image": "mage_hurt",
+      "mirror": true
+    },
+    {
+      "image": "mage_walk",
+      "mirror": true
+    },
+    {
+      "image": "mage_death",
+      "mirror": true
+    },
+    {
+      "image": "mage_attack",
+      "mirror": true
+    }
+  ]
+}

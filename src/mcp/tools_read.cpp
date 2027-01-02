@@ -102,6 +102,8 @@ json object_node(tool_context& tc, scene_handle& sc, object& obj, int depth, hie
   json n = {{"id", ref.object_id.id},
             {"name", obj.get_as<std::string>("name"_key, std::string{})},
             {"class", key_name(class_of(obj))}};
+  if (!obj.visible())
+    n["visible"] = false;
   if (lim.info) {
     json info = object_info_summary(obj, false);
     if (!info.is_null())
@@ -189,6 +191,9 @@ json get_object(tool_context& tc, const json& a) {
     if (loc->parent_object)
       out["parent"] = loc->parent_object->object_id.id;
   }
+  // Hidden fields of the Inspector's header row, but what one asks first.
+  out["visible"] = obj.visible();
+  out["visible_in_tree"] = visible_in_tree(obj);
   out["fields"] = fields_to_json(obj, class_of(obj), a.value("include_hidden", false));
   json comps = json::object();
   for_each_component_of(obj, [&](key_t k, component& c) {

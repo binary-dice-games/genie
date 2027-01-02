@@ -1,0 +1,919 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "things"
+    }
+  ],
+  "output_name": "things",
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "objects",
+      "pieces": [
+        {
+          "name": "bucket",
+          "rect": [
+            2,
+            66,
+            10,
+            11
+          ]
+        },
+        {
+          "name": "pot",
+          "rect": [
+            2,
+            81,
+            13,
+            13
+          ]
+        },
+        {
+          "name": "crate",
+          "rect": [
+            1,
+            109,
+            13,
+            15
+          ]
+        },
+        {
+          "name": "wreck-1",
+          "rect": [
+            96,
+            108,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "wreck-2",
+          "rect": [
+            112,
+            108,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "wreck-3",
+          "rect": [
+            128,
+            108,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "wreck-4",
+          "rect": [
+            144,
+            108,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "rubble-1",
+          "rect": [
+            64,
+            64,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "rubble-2",
+          "rect": [
+            80,
+            64,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "rubble-3",
+          "rect": [
+            96,
+            64,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "rubble-4",
+          "rect": [
+            112,
+            64,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "table",
+          "rect": [
+            1,
+            137,
+            29,
+            18
+          ]
+        },
+        {
+          "name": "table-red",
+          "rect": [
+            129,
+            137,
+            29,
+            18
+          ]
+        },
+        {
+          "name": "sack",
+          "rect": [
+            80,
+            85,
+            16,
+            9
+          ]
+        },
+        {
+          "name": "sacks",
+          "rect": [
+            119,
+            82,
+            17,
+            13
+          ]
+        },
+        {
+          "name": "shelf",
+          "rect": [
+            0,
+            359,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "bookcase",
+          "rect": [
+            48,
+            391,
+            16,
+            22
+          ]
+        },
+        {
+          "name": "rack",
+          "rect": [
+            134,
+            459,
+            17,
+            12
+          ]
+        },
+        {
+          "name": "stool",
+          "rect": [
+            11,
+            217,
+            10,
+            11
+          ]
+        },
+        {
+          "name": "chair",
+          "rect": [
+            5,
+            290,
+            10,
+            19
+          ]
+        },
+        {
+          "name": "shards",
+          "rect": [
+            65,
+            80,
+            15,
+            15
+          ]
+        }
+      ]
+    },
+    {
+      "image": "details",
+      "pieces": [
+        {
+          "name": "torch",
+          "rect": [
+            566,
+            140,
+            4,
+            8
+          ]
+        },
+        {
+          "name": "candle",
+          "rect": [
+            211,
+            6,
+            8,
+            9
+          ]
+        },
+        {
+          "name": "web",
+          "rect": [
+            560,
+            39,
+            16,
+            9
+          ]
+        },
+        {
+          "name": "book",
+          "rect": [
+            275,
+            123,
+            11,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "image": "shots",
+      "pieces": [
+        {
+          "name": "arrow",
+          "rect": [
+            34,
+            10,
+            11,
+            3
+          ]
+        },
+        {
+          "name": "shadow",
+          "rect": [
+            9,
+            17,
+            13,
+            6
+          ]
+        },
+        {
+          "name": "fireball",
+          "rect": [
+            38,
+            27,
+            4,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "image": "own",
+      "pieces": [
+        {
+          "name": "food",
+          "rect": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "potion-red",
+          "rect": [
+            16,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "potion-blue",
+          "rect": [
+            32,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "whetstone",
+          "rect": [
+            48,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "shield",
+          "rect": [
+            64,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "quiver",
+          "rect": [
+            80,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "boots",
+          "rect": [
+            96,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "lantern",
+          "rect": [
+            112,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "star",
+          "rect": [
+            0,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "map",
+          "rect": [
+            16,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "key",
+          "rect": [
+            32,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "coins",
+          "rect": [
+            48,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "treasure",
+          "rect": [
+            64,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "gravestone",
+          "rect": [
+            80,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "crown",
+          "rect": [
+            96,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "axe-1",
+          "rect": [
+            112,
+            16,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "axe-2",
+          "rect": [
+            0,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "axe-3",
+          "rect": [
+            16,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "axe-4",
+          "rect": [
+            32,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "sword-1",
+          "rect": [
+            48,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "sword-2",
+          "rect": [
+            64,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "sword-3",
+          "rect": [
+            80,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "sword-4",
+          "rect": [
+            96,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "ring",
+          "rect": [
+            112,
+            32,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "spare-torch",
+          "rect": [
+            0,
+            48,
+            16,
+            16
+          ]
+        }
+      ]
+    },
+    {
+      "image": "gate",
+      "pieces": [
+        {
+          "name": "gate-1",
+          "rect": [
+            0,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-2",
+          "rect": [
+            32,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-3",
+          "rect": [
+            64,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-4",
+          "rect": [
+            96,
+            0,
+            32,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-1",
+          "rect": [
+            0,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-2",
+          "rect": [
+            32,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-3",
+          "rect": [
+            64,
+            24,
+            4,
+            24
+          ]
+        },
+        {
+          "name": "gate-bar-4",
+          "rect": [
+            96,
+            24,
+            4,
+            24
+          ]
+        }
+      ]
+    }
+  ],
+  "pivots": [
+    {
+      "image": "bucket",
+      "pivot_px": [
+        5.0,
+        10.0
+      ]
+    },
+    {
+      "image": "pot",
+      "pivot_px": [
+        6.5,
+        12.0
+      ]
+    },
+    {
+      "image": "crate",
+      "pivot_px": [
+        6.5,
+        14.0
+      ]
+    },
+    {
+      "image": "wreck-1",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "wreck-2",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "wreck-3",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "wreck-4",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "rubble-1",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "rubble-2",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "rubble-3",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "rubble-4",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "table",
+      "pivot_px": [
+        14.5,
+        17.0
+      ]
+    },
+    {
+      "image": "table-red",
+      "pivot_px": [
+        14.5,
+        17.0
+      ]
+    },
+    {
+      "image": "sack",
+      "pivot_px": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "image": "sacks",
+      "pivot_px": [
+        8.5,
+        12.0
+      ]
+    },
+    {
+      "image": "shelf",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "bookcase",
+      "pivot_px": [
+        8.0,
+        21.0
+      ]
+    },
+    {
+      "image": "rack",
+      "pivot_px": [
+        8.5,
+        11.0
+      ]
+    },
+    {
+      "image": "stool",
+      "pivot_px": [
+        5.0,
+        10.0
+      ]
+    },
+    {
+      "image": "chair",
+      "pivot_px": [
+        5.0,
+        18.0
+      ]
+    },
+    {
+      "image": "torch",
+      "pivot_px": [
+        2.0,
+        7.0
+      ]
+    },
+    {
+      "image": "candle",
+      "pivot_px": [
+        4.0,
+        8.0
+      ]
+    },
+    {
+      "image": "book",
+      "pivot_px": [
+        5.5,
+        6.0
+      ]
+    },
+    {
+      "image": "food",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "potion-red",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "potion-blue",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "whetstone",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "shield",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "quiver",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "boots",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "lantern",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "star",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "map",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "key",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "coins",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "treasure",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "gravestone",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "crown",
+      "pivot_px": [
+        8.0,
+        15.0
+      ]
+    },
+    {
+      "image": "gate-1",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-2",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-3",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "gate-4",
+      "pivot_px": [
+        16.0,
+        20.0
+      ]
+    },
+    {
+      "image": "shards",
+      "pivot_px": [
+        7.5,
+        14.0
+      ]
+    },
+    {
+      "image": "gate-bar-1",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-2",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-3",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    },
+    {
+      "image": "gate-bar-4",
+      "pivot_px": [
+        2.0,
+        23.0
+      ]
+    }
+  ]
+}

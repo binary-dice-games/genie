@@ -25,9 +25,19 @@ class scene_manager;
 struct asset_dependency {
   bison::key_t klass{0U};
   std::string path;
+  /// A guess: text in a script that reads like an asset's path. Skipped when
+  /// there is no such file.
+  bool optional = false;
 };
 
+/// @brief The file of @p dep, or an empty string for a path outside @p resource_dir.
+std::string dependency_file(const asset_dependency& dep, const std::filesystem::path& resource_dir);
+
+/// @brief Whether @p dep is worth loading: false for an optional one without a file.
+bool dependency_exists(const asset_dependency& dep, const std::filesystem::path& resource_dir);
+
 /// @brief Append the assets @p obj and its descendants reference directly.
+///        Paths in its scripts' parameters are optional.
 void collect_object_dependencies(
     object& obj,
     std::vector<asset_dependency>& out);
@@ -35,7 +45,13 @@ void collect_object_dependencies(
 /// @brief The direct dependencies of every object in @p sc, without duplicates.
 std::vector<asset_dependency> collect_scene_dependencies(scene& sc);
 
-/// @brief Append what a loaded @p a (registered at @p path) references itself.
+/**
+ * @brief Append what a loaded @p a (registered at @p path) references itself.
+ *
+ * A prefab references what its objects do, and a script, as optional
+ * dependencies, the modules it imports and every quoted asset path in it
+ * (`'prefabs/orc.prefab'`). A path put together while it runs is not found.
+ */
 void collect_asset_dependencies(
     asset& a,
     const std::string& path,

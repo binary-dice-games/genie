@@ -256,7 +256,7 @@ import adopts it silently; otherwise `--overwrite_edits` decides once.
 | Flag | Meaning |
 |---|---|
 | `--imports=run` | Default: run stale imports. |
-| `--imports=skip` | Run none; name the stale ones and bake what is there. |
+| `--imports=skip` | Run none; name the stale ones and bake what is there. An asset whose source such an import has yet to make is counted as waiting, not as failed. |
 | `--imports=check` | As `skip`, but a stale import is an error. For CI. |
 | `--force_imports` | Run the selected imports even if up to date. |
 | `--overwrite_edits` | Let the imports that run discard hand edits. An `"import"` section always stays. |
@@ -282,7 +282,9 @@ An import error does not stop the bake, but makes the exit code non-zero, so
 
 - **Opening a project in the editor** bakes before the window appears, so it
   uses `--imports=skip`, then starts the stale imports as a normal background
-  rebuild with its progress bar, unless `--rebake=false`. Everything else that bakes (`--mode=game
+  rebuild with its progress bar, unless `--rebake=false`. Until that ends, a baked
+  file that is not there is a note in the log, not an error
+  (`asset_manager::end_import_on_open()`). Everything else that bakes (`--mode=game
   --rebake`, `--build`, File > Build, CMake) uses `run`.
 - **Refresh button:** runs the stale imports and bakes what is stale.
 - **Rebuild menu:** each scope also runs its stale imports. New: *Reimport

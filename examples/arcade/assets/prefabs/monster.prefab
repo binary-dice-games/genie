@@ -1,0 +1,98 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A monster, whatever its picture: the script monster.py has its kind and its mind."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 10.0,
+          "image": "textures/goblin.atlas#goblin"
+        }
+      },
+      {
+        "class": "FloorAgentComponent",
+        "fields": {}
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default,Hero,Monster,Building,HeroShot",
+          "collision_layer": "Monster",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "radius": 5.0,
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Monster",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/monster.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SightTargetComponent",
+        "fields": {
+          "hide_when_unseen": true,
+          "visible_threshold": 0.6
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "pivot_source": "Image",
+          "shader_name": "shaders/strain.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "flash": [0.0],
+                "hue": [0.0],
+                "saturation": [1.0]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Monster",
+      "sibling_order": 2,
+      "tags": "monster,target"
+    },
+    "node": "#d336bbe0"
+  }
+}

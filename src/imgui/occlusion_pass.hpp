@@ -80,13 +80,15 @@ struct occlusion_params {
 };
 
 /// @brief `occlusion_light::edge_source` for the edges a layer's index gives
-///        within @p bounds, mapped to view space by @p to_view (an affine
+///        within @p bounds on @p level, mapped to view space by @p to_view (an affine
 ///        map).
 template <class ToView>
-uint64_t occlusion_edge_source(uint64_t occluder_revision, const rect& bounds, const ToView& to_view) {
+uint64_t occlusion_edge_source(uint64_t occluder_revision, const rect& bounds, const ToView& to_view, int32_t level) {
   const vec2 o = to_view(vec2{0.0f, 0.0f}), x = to_view(vec2{1.0f, 0.0f}), y = to_view(vec2{0.0f, 1.0f});
   const float values[10] = {bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y, o.x, o.y, x.x, x.y, y.x, y.y};
-  return hash_bytes(values, sizeof values, hash_combine(kHashSeed, occluder_revision)) | 1u;
+  const uint64_t seed =
+      hash_combine(hash_combine(kHashSeed, occluder_revision), static_cast<uint64_t>(static_cast<uint32_t>(level)));
+  return hash_bytes(values, sizeof values, seed) | 1u;
 }
 
 /// @brief Whether `build_occlusion_rows()` will reuse the row that @p light

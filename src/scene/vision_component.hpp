@@ -96,6 +96,10 @@ class sight_target_component : public component {
   float grace_time() const {
     return std::max(cached_field_or<float>(*this, grace_field_, bison::key_t{"grace_time"}, 0.1f), 0.0f);
   }
+  /// @brief The fraction of the samples that must be seen; 0: any one of them.
+  float visible_threshold() const {
+    return std::clamp(cached_field_or<float>(*this, seen_field_, bison::key_t{"visible_threshold"}, 0.0f), 0.0f, 1.0f);
+  }
 
   sight_state& state() { return state_; }
   const sight_state& state() const { return state_; }
@@ -106,6 +110,7 @@ class sight_target_component : public component {
   mutable bison::field_cache hide_field_;
   mutable bison::field_cache fade_field_;
   mutable bison::field_cache grace_field_;
+  mutable bison::field_cache seen_field_;
 };
 
 class object;

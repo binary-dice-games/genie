@@ -1,0 +1,531 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "ui"
+    }
+  ],
+  "output_name": "ui",
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "windows",
+      "pieces": [
+        {
+          "name": "window",
+          "rect": [
+            17,
+            17,
+            46,
+            46
+          ]
+        },
+        {
+          "name": "window-light",
+          "rect": [
+            145,
+            17,
+            46,
+            46
+          ]
+        },
+        {
+          "name": "title-bar",
+          "rect": [
+            17,
+            81,
+            46,
+            15
+          ]
+        }
+      ]
+    },
+    {
+      "image": "buttons",
+      "pieces": [
+        {
+          "name": "button-gray",
+          "rect": [
+            0,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-red",
+          "rect": [
+            18,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-purple",
+          "rect": [
+            36,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-orange",
+          "rect": [
+            54,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-green",
+          "rect": [
+            72,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-blue",
+          "rect": [
+            90,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-brown",
+          "rect": [
+            108,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-dark",
+          "rect": [
+            126,
+            18,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-gray",
+          "rect": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-red",
+          "rect": [
+            18,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-purple",
+          "rect": [
+            36,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-orange",
+          "rect": [
+            54,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-green",
+          "rect": [
+            72,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-blue",
+          "rect": [
+            90,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-brown",
+          "rect": [
+            108,
+            0,
+            16,
+            16
+          ]
+        },
+        {
+          "name": "button-down-dark",
+          "rect": [
+            126,
+            0,
+            16,
+            16
+          ]
+        }
+      ]
+    },
+    {
+      "image": "icons",
+      "pieces": [
+        {
+          "name": "icon-skull",
+          "rect": [
+            0,
+            0,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-clock",
+          "rect": [
+            30,
+            0,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-star",
+          "rect": [
+            40,
+            0,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-sword",
+          "rect": [
+            60,
+            0,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-pause",
+          "rect": [
+            40,
+            10,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-cup",
+          "rect": [
+            10,
+            20,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-key",
+          "rect": [
+            50,
+            30,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-shield",
+          "rect": [
+            0,
+            40,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-heart",
+          "rect": [
+            10,
+            40,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-music",
+          "rect": [
+            30,
+            40,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-boot",
+          "rect": [
+            80,
+            30,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-crown",
+          "rect": [
+            0,
+            30,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-check",
+          "rect": [
+            20,
+            20,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-cross",
+          "rect": [
+            90,
+            0,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-left",
+          "rect": [
+            10,
+            10,
+            10,
+            10
+          ]
+        },
+        {
+          "name": "icon-right",
+          "rect": [
+            0,
+            10,
+            10,
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "image": "title",
+      "pieces": [
+        {
+          "name": "logo",
+          "rect": [
+            0,
+            0,
+            194,
+            64
+          ]
+        }
+      ]
+    }
+  ],
+  "borders": [
+    {
+      "image": "window",
+      "border": [
+        5,
+        16,
+        5,
+        5
+      ]
+    },
+    {
+      "image": "window-light",
+      "border": [
+        5,
+        16,
+        5,
+        5
+      ]
+    },
+    {
+      "image": "title-bar",
+      "border": [
+        5,
+        5,
+        5,
+        5
+      ]
+    },
+    {
+      "image": "button-gray",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-red",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-purple",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-orange",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-green",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-blue",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-brown",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-dark",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-gray",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-red",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-purple",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-orange",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-green",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-blue",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-brown",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    },
+    {
+      "image": "button-down-dark",
+      "border": [
+        4,
+        5,
+        4,
+        4
+      ]
+    }
+  ]
+}

@@ -130,6 +130,23 @@ TEST_F(McpTest, ProtocolErrors) {
 
 // ── Reflection ───────────────────────────────────────────────────────────────
 
+TEST_F(McpTest, InAGameToolsActOnTheSceneThatRuns) {
+  // A loading screen stays loaded, and its name sorts first.
+  bdg::bison::key_t running{0U};
+  with_context([&](genie::context& gs) {
+    using bdg::bison::dynamic;
+    using bdg::bison::key_t;
+    for (const char* name : {"__loading", "menu"})
+      gs.scene_manager->add(key_t{name}, dynamic::instantiate<genie::scene>(key_t{"genie"}, key_t{"Scene"}));
+    gs.scene_manager->set_active(key_t{"menu"});
+    gs.editor_manager->set_active_scene(key_t{0U}); // no editor chose one
+    gs.begin_scene_frame();
+    running = gs.scene_manager->active();
+  });
+  EXPECT_EQ(running, bdg::bison::key_t{"menu"});
+  EXPECT_EQ(call("get_editor_state")["active_scene"], genie::mcp::key_name(running));
+}
+
 TEST_F(McpTest, DescribeClassUsesRealFieldNames) {
   json d = ok("describe_class", {{"class", "PoseComponent"}});
   std::set<std::string> fields;
@@ -321,6 +338,23 @@ TEST_F(McpTest, SelectorOptionsAndValueBindingsCanBeSet) {
   for (const auto& f : described["fields"])
     if (f["name"] == "options")
       EXPECT_EQ(f["type"], "list");
+}
+
+TEST_F(McpTest, HiddenObjectsAreTold) {
+  ok("create_scene", {{"name", "S"}});
+  auto a = ok("create_object", {{"name", "A"}})["id"].get<uint32_t>();
+  auto b = ok("create_object", {{"name", "B"}, {"parent", a}})["id"].get<uint32_t>();
+  EXPECT_TRUE(ok("get_object", {{"object", b}})["visible_in_tree"].get<bool>());
+
+  ok("set_fields", {{"object", a}, {"fields", {{"visible", false}}}});
+  EXPECT_FALSE(ok("get_object", {{"object", a}})["visible"].get<bool>());
+  json child = ok("get_object", {{"object", b}});
+  EXPECT_TRUE(child["visible"].get<bool>());
+  EXPECT_FALSE(child["visible_in_tree"].get<bool>()) << "its parent is hidden";
+
+  json node = ok("get_scene_hierarchy", {{"root", a}})["root"];
+  EXPECT_EQ(node["visible"], false);
+  EXPECT_FALSE(node["children"][0].contains("visible")) << "said of hidden objects only";
 }
 
 TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {
@@ -1155,6 +1189,30 @@ TEST_F(McpInputTest, ActionsFireWhileTheGameRuns) {
   EXPECT_EQ(ok("send_action", {{"action", "UI/ui_submit"}, {"hold", true}})["held"], json::array({"UI/ui_submit"}));
   EXPECT_TRUE(ok("send_action", {{"action", "UI/ui_submit"}, {"release", true}})["held"].empty());
   EXPECT_EQ(fail("send_action", {{"action", "UI/Nope"}})["code"], "not_found");
+}
+
+TEST_F(McpInputTest, GamepadsAndActionsReachOnePlayer) {
+  ok("create_scene", {{"name", "S"}});
+  ok("set_play_state", {{"state", "play"}});
+  EXPECT_EQ(fail("send_action", {{"action", "UI/ui_submit"}, {"player", 1}})["code"], "not_found");
+  with_context([](genie::context& gs) { gs.input_manager->add_player("gamepad2"); });
+
+  const json press = {{"type", "gamepad"}, {"gamepad", 2}, {"control", "button_south"}, {"hold", true}};
+  EXPECT_EQ(ok("send_input", {{"events", {press}}, {"keep_held", true}})["held"],
+      json::array({"gamepad2/button_south"}));
+  with_context([](genie::context& gs) { gs.input_manager->tick(); });
+  const json actions = ok("list_input_actions");
+  EXPECT_EQ(actions["players"], json::parse(R"([{"player": 1, "device": "gamepad2"}])"));
+  EXPECT_EQ(actions["gamepads"], json::array({2}));
+  ok("send_action", {{"action", "UI/ui_submit"}, {"player", 1}, {"hold_ms", 0}});
+  EXPECT_EQ(played_.back().name, "UI/ui_submit#1");
+
+  const json unplug = {{"type", "gamepad"}, {"gamepad", 2}, {"connected", false}};
+  EXPECT_TRUE(ok("send_input", {{"events", {unplug}}})["held"].empty());
+  const json ninth = {{"type", "gamepad"}, {"gamepad", 9}, {"control", "button_south"}};
+  EXPECT_EQ(fail("send_input", {{"events", {ninth}}})["code"], "out_of_range");
+  ok("set_play_state", {{"state", "stop"}});
+  with_context([](genie::context& gs) { EXPECT_TRUE(gs.input_manager->players().empty()); });
 }
 
 TEST_F(McpTest, AgentInfoIsWrittenWithNewContentAndReadBack) {

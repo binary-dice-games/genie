@@ -44,13 +44,15 @@ void main() {
   v_normal_turn = float((in_data1 >> 7u) & 3u);
   v_material = (in_data0 >> 24u) | (((in_data1 >> 3u) & 3u) << 8u) | (((in_data1 >> 9u) & 63u) << 10u);
   // 0, 1, 2 + (128 + dx / 2) / 255 (a card judged at its own occluder), or an
-  // isometric wall's 253/255 or 252/255, or a block face's (64 + azimuth) / 255
-  // (+ 64 for a slope).
+  // isometric wall's 253/255 or 252/255, a standing sprite's 251/255, or a block face's (64 + azimuth) / 255
+  // (+ 64 for a slope), or 32/255 for a flat surface above the ground.
   uint kind = in_data1 & 7u;
   float upright = kind == 0u ? 0.0
       : kind == 1u           ? 1.0
       : kind == 2u           ? 2.0 + float(in_data1 >> 17u) / (128.0 * 255.0)
       : kind == 3u           ? 253.0 / 255.0
+      : kind == 6u           ? 32.0 / 255.0
+      : kind == 7u           ? 251.0 / 255.0
       : kind == 5u           ? (64.0 + float((in_data1 >> 17u) & 127u)) / 255.0
                              : 252.0 / 255.0;
   // Height stored in 1/16 units from -1024; written as (h + 64) / 512, so an

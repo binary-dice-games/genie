@@ -53,8 +53,9 @@ struct geometry_vertex {
   float u, v;
   float emissive; // 0 = lit, 1 = unlit albedo (geometry pass writes normal.a = 1 - emissive)
   float r, g, b, a;
-  // Upright sprites only (zero for tiles, particles and flat decals): height
-  // above the sprite's base in reference-plane units, and the upright flag.
+  // Upright sprites and raised surfaces (zero for tiles, particles and flat
+  // decals on the ground): height above the ground (level 0) under it in
+  // reference-plane units, and the upright flag.
   float height = 0.0f;
   float upright = 0.0f;
   // Multiplied into the normal map's x and y: -1 for a mirrored tile.
@@ -69,6 +70,11 @@ struct geometry_vertex {
 /// @brief `geometry_vertex::upright` of a block's face is this plus its
 ///        `facing_code()`.
 inline constexpr float kFacingBase = 8.0f;
+
+/// @brief `geometry_vertex::upright` of a surface lying flat at `height` above
+///        level 0: a raised floor, a ramp, a block's top. The lighting pass
+///        lights it over its own ground point (spec/54_tilemap_levels 3.6).
+inline constexpr float kRaisedFlat = 5.0f;
 
 /// @brief Which way a face of a block looks, for the lighting pass: its azimuth
 ///        in 64 steps (0 down the screen, turning to its right), plus 64 for a
@@ -248,6 +254,9 @@ class frame_builder {
   /// The map shown in solid colors, without tiles or lights: the editor's
   /// Blocks mode (spec/71_block_shapes 7). Null: none.
   const tilemap_component* solid_map = nullptr;
+  /// Height of the object being drawn, in world units: added to that of every
+  /// quad, so that the lighting pass finds the ground under it.
+  float raise = 0.0f;
 
   /// @brief Starts a frame: empties both lists (keeping their storage) and
   ///        resets the state.

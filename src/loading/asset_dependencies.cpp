@@ -6,14 +6,22 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/animation_asset.hpp"
+#include "src/assets/asset_ref.hpp"
+#include "src/assets/prefab_asset.hpp"
+#include "src/assets/script_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include <context/file_service.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
+#include <map>
 #include <set>
+#include <sstream>
 #include <utility>
 
 namespace bdg::genie {
@@ -54,7 +62,126 @@ void for_each_entry(const dynamic& owner, key_t list_name, Fn&& fn) {
   });
 }
 
+/// @brief Append @p text as an optional dependency if it reads like an asset's path.
+void add_named(std::vector<asset_dependency>& out, const std::string& text) {
+  const std::string path = text.substr(0, text.find('#')); // an image of an atlas
+  const auto dot = path.rfind('.');
+  if (dot == std::string::npos || path.find(':') != std::string::npos)
+    return;
+  const key_t klass = asset_class_for_path(path);
+  static const std::set<std::string> kImages{".png", ".jpg", ".jpeg"};
+  if (klass.id != 0U || kImages.count(path.substr(dot)) != 0)
+    out.push_back({klass, path, true});
+}
+
+/// @brief add_named() for every text in @p value, also inside lists and maps.
+void add_named_in(std::vector<asset_dependency>& out, const field& value) {
+  if (value.is<std::string>())
+    add_named(out, value.as<std::string>());
+  else if (value.is<dynamic_ptr>() && value.as<dynamic_ptr>())
+    value.as<dynamic_ptr>()->forEach([&](key_t, const field& f) { add_named_in(out, f); });
+}
+
+/// @brief Append the script modules the `import` statement @p line names.
+void add_imports(std::vector<asset_dependency>& out, std::string line) {
+  for (char& c : line)
+    if (c == ',' || c == '(' || c == ')')
+      c = ' ';
+  std::istringstream words{line};
+  std::string word, package;
+  words >> word;
+  if (word == "from") {
+    words >> package >> word;
+  }
+  if (word != "import")
+    return;
+  const auto add_module = [&](std::string dotted) {
+    std::replace(dotted.begin(), dotted.end(), '.', '/');
+    out.push_back({"ScriptAsset"_key, dotted + ".py", true});
+  };
+  if (!package.empty())
+    add_module(package);
+  while (words >> word && word[0] != '#') {
+    if (word == "as")
+      words >> word; // the name it gets here
+    else
+      add_module(package.empty() ? word : package + "." + word);
+  }
+}
+
+/// @brief Append what script @p source names: modules and quoted asset paths.
+///        Each quote is tried as the start of a text, so an apostrophe in a
+///        comment hides nothing.
+void add_script_names(std::vector<asset_dependency>& out, const std::string& source) {
+  std::istringstream lines{source};
+  for (std::string line; std::getline(lines, line);) {
+    if (const auto start = line.find_first_not_of(" \t"); start != std::string::npos &&
+        (line.compare(start, 7, "import ") == 0 || line.compare(start, 5, "from ") == 0))
+      add_imports(out, line.substr(start));
+    for (size_t open = line.find_first_of("'\""); open != std::string::npos;
+         open = line.find_first_of("'\"", open + 1)) {
+      const size_t close = line.find(line[open], open + 1);
+      if (close != std::string::npos)
+        add_named(out, line.substr(open + 1, close - open - 1));
+    }
+  }
+}
+
+struct reference_field {
+  key_t name;
+  std::string drag_class; ///< `AssetRef::drag_class()`
+};
+
+/// @brief The fields of @p comp's class and its parents that hold an asset's path.
+const std::vector<reference_field>& reference_fields(const dynamic& comp) {
+  static synchronized<std::map<std::pair<hash_t, hash_t>, std::vector<reference_field>>> cache;
+  const key_t ns = comp.get_as<key_t>(dynamic::NAMESPACE, key_t{0U});
+  const key_t klass = comp.get_as<key_t>(dynamic::CLASS, key_t{0U});
+  auto known = cache.wlock();
+  const auto [entry, fresh] = known->try_emplace({ns.id, klass.id});
+  std::vector<reference_field>& out = entry->second; // never changes once filled
+  if (!fresh)
+    return out;
+  const auto registry = dynamic::getRegistry().rlock();
+  const auto classes = registry->find(ns);
+  for (key_t cur = klass; cur.id != 0U && classes != registry->end();) {
+    const auto it = classes->second.find(cur);
+    if (it == classes->second.end())
+      break;
+    const dynamic_ptr& proto = it->second;
+    proto->forEach([&](key_t name, const field& f) {
+      const auto* ref = f.findAttribute<AssetRef>();
+      if (ref && f.is<std::string>())
+        out.push_back({name, ref->drag_class()});
+    });
+    cur = proto->get_as<key_t>(dynamic::PARENT, key_t{0U});
+  }
+  return out;
+}
+
+/// @brief Append the assets @p comp names in its own fields.
+void add_field_assets(std::vector<asset_dependency>& out, const dynamic& comp) {
+  for (const reference_field& f : reference_fields(comp)) {
+    const std::string value = text_of(comp, f.name);
+    if (f.drag_class == "AtlasImage")
+      add_atlas_of(out, value);
+    else
+      add(out, key_t{f.drag_class}, value);
+  }
+}
+
 } // namespace
+
+std::string dependency_file(const asset_dependency& dep, const std::filesystem::path& resource_dir) {
+  return bdg::wish::file_service::resolve_path(dep.path, resource_dir, /*allow_absolute=*/false).string();
+}
+
+bool dependency_exists(const asset_dependency& dep, const std::filesystem::path& resource_dir) {
+  if (!dep.optional)
+    return true;
+  const std::string file = dependency_file(dep, resource_dir);
+  return !file.empty() && vfs::exists(file);
+}
 
 void collect_object_dependencies(
     object& obj,
@@ -62,35 +189,20 @@ void collect_object_dependencies(
   auto component_of = [&](key_t klass) -> dynamic* {
     return obj.find_component(klass);
   };
-  if (auto* c = component_of("SpriteComponent"_key)) {
-    // The sprite surface (spec/42_sprite_surface/DESIGN.md section 4).
-    add_atlas_of(out, text_of(*c, "image"_key));
-    add(out, "ShaderAsset"_key, text_of(*c, "shader_name"_key));
+  for_each_entry(obj, "components"_key, [&](const dynamic& comp) { add_field_assets(out, comp); });
+  if (auto* c = component_of("SpriteComponent"_key))
     if (const auto* textures = c->findField<dynamic_ptr>("shader_textures"_key); textures && *textures)
       (*textures)->forEach([&](key_t, const field& f) {
         if (f.is<std::string>())
           add(out, "TextureAsset"_key, f.as<std::string>());
       });
-  }
-  if (auto* c = component_of("AnimationComponent"_key))
-    add(out, "AnimationAsset"_key, text_of(*c, "asset"_key));
-  if (auto* c = component_of("AnimatedSpriteComponent"_key))
-    add_atlas_of(out, text_of(*c, "image"_key));
-  if (auto* c = component_of("ParticleEmitterComponent"_key))
-    add_atlas_of(out, text_of(*c, "image"_key));
-  if (auto* c = component_of("TilemapComponent"_key))
-    add(out, "TilesetAsset"_key, text_of(*c, "tileset"_key));
-  if (auto* c = component_of("AudioSourceComponent"_key))
-    add(out, "SoundAsset"_key, text_of(*c, "sound_name"_key));
-  if (auto* c = component_of("TextComponent"_key))
-    add(out, "FontAsset"_key, text_of(*c, "font_name"_key));
-  if (auto* c = component_of("VideoComponent"_key))
-    add(out, "VideoAsset"_key, text_of(*c, "video_name"_key));
   if (auto* c = component_of("PrefabInstanceComponent"_key))
     add(out, "PrefabAsset"_key, text_of(*c, "prefab"_key));
   if (auto* c = component_of("ScriptComponent"_key))
     for_each_entry(*c, "slots"_key, [&](const dynamic& slot) {
       add(out, "ScriptAsset"_key, text_of(slot, "script"_key));
+      if (const auto* params = slot.findField<dynamic_ptr>("params"_key); params && *params)
+        (*params)->forEach([&](key_t, const field& f) { add_named_in(out, f); });
     });
   if (auto* c = component_of("CameraComponent"_key))
     for_each_entry(*c, "post_effects"_key, [&](const dynamic& slot) {
@@ -156,6 +268,11 @@ void collect_asset_dependencies(
     if (auto def = effect->definition())
       for (const auto& texture : def->textures)
         add(out, "TextureAsset"_key, texture.default_path);
+  } else if (auto* prefab = dynamic_cast<prefab_asset*>(&a)) {
+    if (const auto root = prefab->root_copy())
+      collect_object_dependencies(*root, out);
+  } else if (auto* script = dynamic_cast<script_asset*>(&a)) {
+    add_script_names(out, script->source());
   }
 }
 
@@ -213,9 +330,8 @@ std::unordered_set<std::string> collect_texture_files(
       if (dep.klass != bison::key_t{"TextureAsset"})
         continue;
     }
-    const auto file = bdg::wish::file_service::resolve_path(dep.path, resource_dir, /*allow_absolute=*/false);
-    if (!file.empty())
-      files.insert(file.string());
+    if (std::string file = dependency_file(dep, resource_dir); !file.empty())
+      files.insert(std::move(file));
   }
   return files;
 }

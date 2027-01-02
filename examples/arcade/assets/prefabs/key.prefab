@@ -1,0 +1,91 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "emissive": 0.25,
+              "image": "textures/things.atlas#key",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Picture"
+        },
+        "key": "#93f04dd4",
+        "node": "#041dc3ff"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Something on the floor for who touches it: a key."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Pickup",
+                      "enabled": true,
+                      "params": {
+                        "$obj": {
+                          "fields": {
+                            "kind": "key"
+                          }
+                        }
+                      },
+                      "script": "scripts/arcade/pickup.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SightTargetComponent",
+        "fields": {
+          "hide_when_unseen": true
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "radius": 7.0,
+          "shape": "Circle"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Key",
+      "sibling_order": 5
+    },
+    "node": "#d22b7a0c"
+  }
+}

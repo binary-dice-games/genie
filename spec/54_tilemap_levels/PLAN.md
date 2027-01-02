@@ -84,7 +84,11 @@ using the endpoints' levels, MCP and script signatures.
 **Tests:** navigation tests of DESIGN 8; existing single-level paths
 unchanged.
 
-## Step 6: lighting per level
+## Step 6: lighting per level [done but for shadows, deviated: the height goes
+in the facing target that was there; a light belongs to the storey under it and
+only that level's occluders block it, so there is no `"all_levels"`; light
+reaches lower levels; vision follows the same rule. Height-based shadows still
+fall on level 0]
 
 **Goal:** raised floors are lit correctly and light stays on its level
 (DESIGN 3.6).

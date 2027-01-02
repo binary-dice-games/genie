@@ -1,0 +1,36 @@
+{
+  "toolchain": "tileset",
+  "sources": [
+    {
+      "role": "images",
+      "path": "../textures/dungeon"
+    },
+    {
+      "role": "atlas",
+      "path": "../textures/dungeon.meta"
+    }
+  ],
+  "atlas": "textures/dungeon.atlas",
+  "grid": {
+    "tile_size": [
+      16,
+      16
+    ]
+  },
+  "stamps": [
+    {
+      "name": "kit"
+    },
+    {
+      "name": "own"
+    }
+  ],
+  "tiles": {
+    "own@2,0": {"properties": {"occluder": "Full"}},
+    "own@3,0": {"properties": {"occluder": "Full"}},
+    "own@4,0": {"properties": {"occluder": "Full"}},
+    "own@6,0": {"properties": {"occluder": "Full"}},
+    "own@2,1": {"properties": {"occluder": "Full"}},
+    "own@3,1": {"properties": {"occluder": "Full"}}
+  }
+}

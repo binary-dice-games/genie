@@ -1,0 +1,91 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 0.0, 8.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 0.15,
+              "image": "textures/things.atlas#sword-1"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Picture"
+        },
+        "key": "#4e799c3c",
+        "node": "#4fea0491"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A thrown sword, axe or arrow."
+        }
+      },
+      {
+        "class": "FloorAgentComponent",
+        "fields": {}
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default,Monster,Building",
+          "collision_layer": "HeroShot",
+          "density": 0.01,
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "radius": 2.0,
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Shot",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/shot.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Shot",
+      "sibling_order": 2
+    },
+    "node": "#06fe571d"
+  }
+}

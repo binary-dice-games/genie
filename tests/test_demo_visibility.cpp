@@ -99,4 +99,23 @@ TEST_P(DemoVisibilityTest, FogShowsThreeStatesAndTheStalkerOnlyWhileSeen) {
   EXPECT_GT(red_pixels(early.img), red_pixels(late.img) + 60);
 }
 
+TEST_P(DemoVisibilityTest, MemoryLightShowsRememberedGroundWithoutItsLight) {
+  const std::string meta = "assets/postfx/fog_of_war.meta";
+  const std::string args = "--max_fps=60 --exit_after_frames=100";
+  auto lit = render(GetParam(), "visibility", args, "memory_lit", GENIE_DEMO_PROJECT_DIR, true);
+  if (!lit.available)
+    GTEST_SKIP() << lit.why;
+  const std::string project = demo_screenshot::edited_project(std::string(GetParam()) + "_memory", meta,
+      {{"\"name\": \"memory_light\",\n      \"component_count\": 1,\n      \"default_value\": [\n        0.0",
+          "\"name\": \"memory_light\",\n      \"component_count\": 1,\n      \"default_value\": [\n        1.0"}});
+  auto unlit = render(GetParam(), "visibility", args, "memory_unlit", project, true);
+  ASSERT_TRUE(unlit.available) << unlit.why;
+  // Remembered ground is brighter and still gray; the rest stays.
+  const rgb before = box(lit.img, 540, 265), after = box(unlit.img, 540, 265);
+  EXPECT_GT(after.sum(), before.sum() * 1.2);
+  EXPECT_NEAR(after.r, after.b, 12.0);
+  EXPECT_LT(box(unlit.img, 60, 300).sum(), 6.0);
+  EXPECT_NEAR(box(unlit.img, 300, 260).sum(), box(lit.img, 300, 260).sum(), 12.0);
+}
+
 INSTANTIATE_TEST_SUITE_P(Backends, DemoVisibilityTest, ::testing::Values("sdl3_gpu", "sdl3_gl"));

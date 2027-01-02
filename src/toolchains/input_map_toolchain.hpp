@@ -26,7 +26,7 @@ class input_map_toolchain : public toolchain {
   }
 
   uint32_t output_version() const override {
-    return 1;
+    return 2;
   }
 
   bool supports_thumbnail() const override {

@@ -1,0 +1,4 @@
+{
+  "description": "Floors from the kit's Tileset.png, whole, and the faces of walls, columns, platforms and ramps from our own sheet, with relief.",
+  "notes": "A tile is named by its sheet, column and row: own@2,0 is a wall. docs/ART_GUIDE.md section 4 has the list. own_color.png and own_normal.png are made by tools/make_art.py."
+}

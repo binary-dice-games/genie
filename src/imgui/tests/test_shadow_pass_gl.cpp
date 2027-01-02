@@ -454,7 +454,8 @@ struct fullscreen_vertex {
 int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength, float light_y = 0.0f,
     bool upright = false, bool directional = false, float perspective = 0.0f, int row = 4, float light_x = 0.0f,
     float light_height = 40.0f, float light_range = 200.0f, const uint8_t* occlusion_texel = nullptr,
-    float occlusion_strength = 1.0f, bool directional_occ = false, uint8_t facing_height = 32) {
+    float occlusion_strength = 1.0f, bool directional_occ = false, uint8_t facing_height = 32,
+    uint8_t upright_code = 255, float backlight = 0.0f) {
   genie::gpu_pipeline_desc desc;
   desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingFragSrc);
@@ -468,6 +469,7 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
   test_lighting_uniforms u{};
   u.camera[2] = 1.0f;
   u.camera[3] = perspective; // ground perspective strength (spec/49)
+  u.ground[3] = backlight;
   u.viewport[0] = u.viewport[1] = 8.0f;
   u.light_count[0] = 1;
   u.lights[0].pos[0] = light_x;
@@ -512,7 +514,7 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
   renderer.draw_gpu(pipeline, kQuad, 4, kIdx, 6,
       {renderer.create_solid_texture(255, 255, 255, 255), renderer.create_solid_texture(128, 128, 0, 255),
           renderer.create_solid_texture(mask_r, 0, 0, 0),
-          renderer.create_solid_texture(facing_height, upright ? 255 : 0, 0, 255), // 32 -> height 0
+          renderer.create_solid_texture(facing_height, upright ? upright_code : 0, 0, 255), // 32 -> height 0
           occlusion_map},
       &u, sizeof(u));
   renderer.end_gpu_pass();
@@ -597,13 +599,30 @@ TEST_F(ShadowPassGlTest, LightingShaderBlocksADirectionalLightBehindAnOccluder) 
   EXPECT_EQ(red(wall_at_10), 0);
 }
 
-TEST_F(ShadowPassGlTest, ALightBehindAnUprightSpriteDoesNotLightIt) {
+TEST_F(ShadowPassGlTest, ALightBehindAWallDoesNotLightIt) {
   // The pixel stands at y ~ 0.5; y = -30 is up the screen (behind), +30 in front.
   for (bool directional : {false, true}) {
     EXPECT_EQ(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, true, directional), 0);
     EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, 30.0f, true, directional), 50);
     // Floor and flat decals are lit from every side.
     EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, false, directional), 50);
+  }
+}
+
+TEST_F(ShadowPassGlTest, ALightBehindAStandingSpriteLightsItFaintly) {
+  const auto red = [&](uint8_t code, float light_y, bool directional, float backlight) {
+    return lit_red_with_mask(*renderer_, 0, 1.0f, light_y, code != 0, directional, 0.0f, 4, 0.0f, 40.0f, 200.0f,
+        nullptr, 1.0f, false, 32, code, backlight);
+  };
+  for (bool directional : {false, true}) {
+    const int floor = red(0, -30.0f, directional, 0.2f);
+    for (const uint8_t code : {251, 254}) { // alone, and judged at its own occluder
+      EXPECT_NEAR(red(code, -30.0f, directional, 0.2f), 0.2f * static_cast<float>(floor), 3.0f);
+      EXPECT_EQ(red(code, -30.0f, directional, 0.0f), 0);
+      EXPECT_EQ(red(code, 30.0f, directional, 0.2f), red(255, 30.0f, directional, 0.0f));
+    }
+    for (const uint8_t code : {255, 64}) // a wall, a block's face
+      EXPECT_EQ(red(code, -30.0f, directional, 0.2f), 0);
   }
 }
 

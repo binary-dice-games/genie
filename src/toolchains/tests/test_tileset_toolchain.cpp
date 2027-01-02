@@ -129,6 +129,16 @@ TEST_F(TilesetToolchainTest, SlicedStampSkipsTransparentPieces) {
   EXPECT_EQ(tile("house@1,1")["properties"]["collision"], "Full");
 }
 
+TEST_F(TilesetToolchainTest, SlicedStampFollowsOffsetAndSpacing) {
+  write(root_ / "assets" / "textures" / "t.meta",
+      R"({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "t"}],
+          "slices": [{"image": "house", "tile_size": [2, 2], "offset": [1, 0], "spacing": [1, 1]}]})");
+  image("house_color", 7, 5); // pieces at x 1 and 4, y 0 and 3
+  ASSERT_TRUE(bake(R"("stamps": [{"name": "house"}])")) << error_;
+  EXPECT_EQ(out_["groups"][0]["size"], json({2, 2}));
+  EXPECT_FALSE(tile("house@1,1").is_null());
+}
+
 TEST_F(TilesetToolchainTest, AnimatedStampHoldsThePiecesOfEveryFrame) {
   image("house_color_burn_01", 4, 4, /*clear_left=*/true);
   image("house_color_burn_02", 4, 4);

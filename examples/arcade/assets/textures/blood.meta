@@ -1,0 +1,46 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/D_Blood.png",
+      "../../art/craftpix/U_Blood.png",
+      "../../art/craftpix/S_Blood.png"
+    ],
+    "options": {
+      "frame": [
+        32,
+        32
+      ],
+      "pivot": [
+        16,
+        21
+      ],
+      "animations": [
+        "blood/down",
+        "blood/up",
+        "blood/side"
+      ],
+      "frame_rate": 12,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "blood"
+    }
+  ],
+  "output_name": "blood",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "blood",
+      "pivot_px": [
+        16.0,
+        21.0
+      ]
+    }
+  ]
+}

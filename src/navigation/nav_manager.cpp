@@ -156,7 +156,8 @@ void for_each_static_and_terrain(
 }
 
 /// @brief Grows every cell of @p blocked outward by the agent's radius, on
-///        its own level.
+///        its own level. A ramp keeps the cells beside what lies uphill of it:
+///        that is the wall it climbs.
 void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const nav_bake_params& params) {
   if (params.agent_radius <= 0.0f)
     return;
@@ -164,7 +165,9 @@ void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const na
   for (const nav_cell_coord& c : blocked)
     for (std::int32_t dy = -radius; dy <= radius; ++dy)
       for (std::int32_t dx = -radius; dx <= radius; ++dx)
-        grid.mark_blocked({c.cx + dx, c.cy + dy, c.level});
+        if (const nav_cell* cell = grid.find_cell({c.cx + dx, c.cy + dy, c.level});
+            !cell || dx * cell->ramp_dx + dy * cell->ramp_dy >= 0)
+          grid.mark_blocked({c.cx + dx, c.cy + dy, c.level});
 }
 
 /// @brief A map's own level on the scene grid (spec/56_scene_grid 3.4).
@@ -414,25 +417,70 @@ void gather_levels(std::vector<level_item>& out, const tilemap_component& map, c
   }
 }
 
-/// @brief The way a block rises from its level to the next, as a Wedge or
-///        Stairs do; nothing for any other.
-std::optional<tile_coord> block_rise(const block_shape& shape) {
+/// @brief How a block rises toward one side, in levels above its own floor.
+struct block_slope {
+  tile_coord rise;
+  float low = 0.0f, high = 1.0f;
+};
+
+/// @brief The way a block rises from edge to edge: a whole level, as a Wedge or
+///        Stairs do, or a part of one, as a Wedge low; nothing for any other.
+std::optional<block_slope> block_rise(const block_shape& shape) {
   if (!shape.walkable || shape.bottom > 0.0f || (shape.covers & kCoversTop))
     return std::nullopt;
   const auto height = [&](float x, float y) { return shape.height_at({x, y}).value_or(-1.0f); };
   for (const tile_coord d : {tile_coord{0, -1}, tile_coord{1, 0}, tile_coord{0, 1}, tile_coord{-1, 0}}) {
     const vec2 up{0.5f + 0.49f * static_cast<float>(d.x), 0.5f + 0.49f * static_cast<float>(d.y)};
+    const vec2 down{1.0f - up.x, 1.0f - up.y};
     const vec2 side{0.49f * static_cast<float>(d.y), 0.49f * static_cast<float>(d.x)};
-    const float low = height(1.0f - up.x, 1.0f - up.y);
+    const float low = height(down.x, down.y);
+    const float high = std::min(height(up.x + side.x, up.y + side.y), height(up.x - side.x, up.y - side.y));
     // The whole far edge is high and the near one within a step.
-    if (low >= 0.0f && low <= kBlockStepLevels + 1e-3f && height(up.x + side.x, up.y + side.y) > 0.9f &&
-        height(up.x - side.x, up.y - side.y) > 0.9f)
-      return d;
+    if (low >= 0.0f && low <= kBlockStepLevels + 1e-3f && high > 0.9f)
+      return block_slope{d};
+    // Part of a longer ramp: both edges level, the far one a step or more higher.
+    constexpr float kLevel = 0.02f;
+    const auto is_level = [&](vec2 at) {
+      return std::abs(height(at.x + side.x, at.y + side.y) - height(at.x - side.x, at.y - side.y)) < kLevel;
+    };
+    if (low >= 0.0f && high - low >= kBlockStepLevels && is_level(up) && is_level(down))
+      return block_slope{d, low, high};
   }
   return std::nullopt;
 }
 
-/// @brief Appends the blocks of @p map: those that lead up a level as ramps and
+/// @brief The rising blocks of one level, by cell (x, y).
+using slope_map = std::map<std::pair<int32_t, int32_t>, block_slope>;
+
+/// @brief Whether the ramp of blocks through @p cell goes on, in steps a walker
+///        takes, from its level's floor to the next level's. @p slopes holds the
+///        blocks of its level.
+bool reaches_next_level(const slope_map& slopes, tile_coord cell) {
+  constexpr float kStep = kBlockStepLevels + 1e-3f;
+  const block_slope& own = slopes.at({cell.x, cell.y});
+  const auto next = [&](tile_coord from, int32_t way) -> const block_slope* {
+    const auto it = slopes.find({from.x + way * own.rise.x, from.y + way * own.rise.y});
+    return it != slopes.end() && it->second.rise == own.rise ? &it->second : nullptr;
+  };
+  tile_coord at = cell;
+  for (float high = own.high; high < 1.0f - kStep; at = {at.x + own.rise.x, at.y + own.rise.y}) {
+    const block_slope* above = next(at, 1);
+    if (!above || std::abs(above->low - high) > kStep || above->high <= high)
+      return false;
+    high = above->high;
+  }
+  at = cell;
+  for (float low = own.low; low > kStep; at = {at.x - own.rise.x, at.y - own.rise.y}) {
+    const block_slope* below = next(at, -1);
+    if (!below || std::abs(below->high - low) > kStep || below->low >= low)
+      return false;
+    low = below->low;
+  }
+  return true;
+}
+
+/// @brief Appends the blocks of @p map: those that lead up a level, alone or in
+///        a row, as ramps and
 ///        the tops of whole ones as floors to @p levels, and what cannot be
 ///        walked onto to @p blocking (spec/71_block_shapes DESIGN 6.2).
 void gather_blocks(std::vector<level_item>& levels, std::vector<poly_item>& blocking, const tilemap_component& map,
@@ -452,12 +500,14 @@ void gather_blocks(std::vector<level_item>& levels, std::vector<poly_item>& bloc
         blocking.push_back({world_poly(f.polygon), base + f.level});
   for (const std::int32_t at : map.block_levels()) {
     const std::int32_t level = base + at;
+    slope_map slopes;
+    std::vector<std::pair<tile_coord, std::vector<vec2>>> slope_polys;
     for (const tile_coord chunk : map.chunk_coords(std::nullopt, {tile_face::block, at}))
       for (const block_footprint& f : tilemap_chunk_block_collision(map, ts, chunk, at)) {
         const block_shape& shape = *f.shape;
         if (const auto rise = block_rise(shape)) {
-          levels.push_back(level_item{world_poly(tgrid.cell_polygon(f.cell)), level, true, rise->x, rise->y,
-              static_cast<float>(level)});
+          slopes.emplace(std::pair{f.cell.x, f.cell.y}, *rise);
+          slope_polys.emplace_back(f.cell, world_poly(f.polygon));
           continue;
         }
         if ((shape.covers & kCoversTop) && level + 1 != 0) {
@@ -471,6 +521,14 @@ void gather_blocks(std::vector<level_item>& levels, std::vector<poly_item>& bloc
           continue; // a step
         blocking.push_back({world_poly(f.polygon), level});
       }
+    for (auto& [cell, poly] : slope_polys) {
+      const block_slope& slope = slopes.at({cell.x, cell.y});
+      if (reaches_next_level(slopes, cell))
+        levels.push_back(level_item{world_poly(tgrid.cell_polygon(cell)), level, true, slope.rise.x, slope.rise.y,
+            static_cast<float>(level) + slope.low});
+      else
+        blocking.push_back({std::move(poly), level});
+    }
   }
 }
 
@@ -1399,6 +1457,7 @@ void register_nav_manager() {
           },
           attr<DisplayName>("bake"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(), // reading a large map outlasts a callback's budget
           attr<ScriptArgs>(std::vector<std::string>{"scene"}),
           attr<Description>(
               "Rebuilds a scene's navigation grid from scratch using its own nav_* "
@@ -1417,6 +1476,7 @@ void register_nav_manager() {
           },
           attr<DisplayName>("bake_async"),
           attr<Scriptable>(),
+          attr<ScriptUntimed>(), // reading a large map outlasts a callback's budget
           attr<ScriptArgs>(std::vector<std::string>{"scene"}),
           attr<Description>("As bake(), but the grid is built on the navigation worker thread, so a "
                             "large scene never stalls a frame. The scene keeps its previous grid (or "

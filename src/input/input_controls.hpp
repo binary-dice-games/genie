@@ -20,6 +20,10 @@ namespace bdg::genie::input_controls {
 ///        accelerometer, and gestures" section.
 inline constexpr int kMaxTouchSlots = 4;
 
+/// @brief Gamepads read at once, `"gamepad1"` to `"gamepad8"`; also the most
+///        players at one device each.
+inline constexpr int kMaxGamepads = 8;
+
 /// @brief Whether @p device is one of the recognized device families
 ///        (`"keyboard"`, `"mouse"`, `"gamepad"`, `"touch"`,
 ///        `"accelerometer"`, `"gesture"`).

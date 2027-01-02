@@ -103,7 +103,7 @@ struct captured_lighting_uniforms {
   float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
   int32_t occlusion_samples, occlusion_taps, _count_pad;
-  float ground_squash, _ground_pad[3];
+  float ground_squash, ground_lift, ground_lean, backlight;
   captured_light lights[16];
   genie::gpu_sight_uniforms sight;
 };
@@ -1204,6 +1204,47 @@ TEST_F(RenderViewportDeferredTest, PerspectiveSpritesStandUpOrLieInTheGround) {
   EXPECT_NEAR(clip_w[1], 1.0f - 0.4f * 125.0f / 360.0f, 0.01f); // top-left of "Back" at y = -25
 }
 
+TEST_F(RenderViewportDeferredTest, PerspectiveSlantsASpriteWithAGroundDepth) {
+  // A door 16 long and 16 high right of the camera: its near end, then its
+  // top, which runs toward the middle of the view (spec/49 DESIGN 3.10).
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/one.atlas", "chair");
+  gs->asset_manager->load("textures/one.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/one.atlas");
+  auto obj = genie::object::create("Door");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(100.0f, 0.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 48.0f;
+  (*mesh)["ground_depth"_key] = 16.0f;
+  (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  add_perspective_camera(*lyr, 0.4f);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("door.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("door.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  (*vp)["game_view"_key] = true;
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  const auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  const auto &top = quads[0], &face = quads[1];
+  EXPECT_LT(top.p2.x - top.p1.x, top.p3.x - top.p4.x) << "a trapezoid";
+  EXPECT_LT(top.p1.x, top.p4.x - 0.5f) << "its left side leans toward the middle";
+  EXPECT_NEAR(top.p4.x, face.p1.x, 0.01f) << "the two meet";
+  EXPECT_NEAR(top.p3.y, face.p2.y, 0.01f);
+  EXPECT_NEAR(top.v0.w, 1.0f - 0.4f * 142.0f / 360.0f, 0.01f) << "its far end stands at y = -8";
+}
+
 TEST_F(RenderViewportDeferredTest, PerspectiveScalesASpriteAboutItsFloorPivot) {
   // A "stick" stands at y = 20; a "flame" 50 units higher has a floor pivot
   // down to the same point, so it shares the stick's ground scale and keeps
@@ -1274,6 +1315,38 @@ TEST_F(RenderViewportDeferredTest, PerspectiveTextStandsUpOrLiesInTheGround) {
     sa.stop();
   }
   EXPECT_NEAR(aspect[1] / aspect[0], 0.83f, 0.04f);
+}
+
+TEST_F(RenderViewportDeferredTest, TextIsDrawnWhereItsPivotPutsTheBox) {
+  for (const float perspective : {0.0f, 0.4f}) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    build_text_test_scene(*gs, perspective, false);
+    genie::text_component* text = nullptr;
+    gs->scene_manager->find("TextScene"_key)->for_each_component<genie::text_component>(
+        "TextComponent"_key, [&](genie::layer&, genie::object&, genie::text_component& t) { text = &t; });
+    ASSERT_NE(text, nullptr);
+    auto vp = make_text_viewport();
+    (*vp)["game_view"_key] = true;
+    auto first_glyph = [&](genie::vec2 pivot) -> genie::vec2 {
+      text->set_pivot(pivot);
+      mock_deferred_renderer renderer;
+      in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+      const auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+      return quads.empty() ? genie::vec2{} : genie::vec2{quads.front().center.x, quads.front().center.y};
+    };
+    const genie::vec2 middle = first_glyph({0.5f, 0.5f});
+    const genie::vec2 left = first_glyph({0.0f, 0.5f});
+    const genie::vec2 right = first_glyph({1.0f, 0.5f});
+    const genie::vec2 top = first_glyph({0.5f, 0.0f});
+    EXPECT_GT(left.x, middle.x + 1.0f); // the box starts at the object
+    EXPECT_NEAR(left.x - middle.x, middle.x - right.x, 0.05f);
+    EXPECT_NEAR(left.y, middle.y, 0.05f);
+    // The box is 40 x 20: half its height is half of half its width.
+    EXPECT_NEAR((top.y - middle.y) / (left.x - middle.x), 0.5f, 0.02f);
+    sa.stop();
+  }
 }
 
 // ── Texture filtering (spec/26_genie_app_and_demos G1) ───────────────────────
@@ -1760,6 +1833,35 @@ TEST_F(RenderViewportDeferredTest, MeshWithCustomShaderAppendsCustomTextureAfter
   // A different (real, content-hashed) pipeline than the shared built-in one.
   EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);
 
+  sa.stop();
+}
+
+// A sprite never shows as the built-in shader draws it while its own one is
+// loading; one that failed to load does.
+TEST_F(RenderViewportDeferredTest, ASpriteIsDrawnOnceItsShaderIsLoaded) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_shader_test_scene(*gs);
+  const auto shader = gs->asset_manager->find("shaders/toon.shader", "ShaderAsset"_key);
+  ASSERT_NE(shader, nullptr);
+  auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
+  const auto sprites_drawn = [&](bison::key_t state) {
+    {
+      const auto lock = shader->write_lock();
+      (*shader)["state"_key] = state;
+    }
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    size_t vertices = 0;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        vertices += draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
+    return vertices / 4;
+  };
+  EXPECT_EQ(sprites_drawn("loading"_key), 1u); // the plain one
+  EXPECT_EQ(sprites_drawn("loaded"_key), 2u);
+  EXPECT_EQ(sprites_drawn("failed"_key), 2u);
   sa.stop();
 }
 
@@ -2726,7 +2828,7 @@ TEST_F(RenderViewportDeferredTest, UprightSpriteVerticesRecordTheirHeightAboveTh
   ASSERT_GE(verts.size(), 4u);
   // A 10 unit tall quad: its top vertices are 10 higher than its bottom ones,
   // and heights are measured from the pivot.
-  EXPECT_FLOAT_EQ(verts[0].upright, 1.0f);
+  EXPECT_FLOAT_EQ(verts[0].upright, 251.0f / 255.0f); // a sprite, not a wall
   EXPECT_NEAR(verts[0].height - verts[3].height, 10.0f, 1e-3f);
   EXPECT_NEAR(verts[0].height, verts[1].height, 1e-3f);
   sa.stop();
@@ -2915,6 +3017,68 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   EXPECT_NEAR(v.emissive, 0.6f, kPackedStep);
   // The first frame's uv rect (left half of the 64 px page).
   EXPECT_LT(v.u, 0.51f);
+  sa.stop();
+}
+
+// A sprite that names no image is an area in its color (spec/42_sprite_surface
+// 3.1); one whose image is not there, or that waits for a video, is not drawn.
+TEST_F(RenderViewportDeferredTest, SpriteWithoutAnImageIsAnAreaInItsColor) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/test.atlas", "chair");
+  gs->asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/test.atlas");
+
+  auto render = [&] {
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<mock_deferred_renderer::draw_record> out;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        out.push_back(draw);
+    return out;
+  };
+
+  ASSERT_TRUE(load_one_quad(*gs, "plain.bin", [](genie::object&, genie::sprite_component& mesh) {
+    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 0.5f};
+    mesh["emissive"_key] = 1.0f;
+  }));
+  const auto plain = render();
+  ASSERT_EQ(plain.size(), 1u);
+  ASSERT_GE(plain[0].vertex_bytes.size(), 4 * sizeof(captured_geometry_vertex));
+  captured_geometry_vertex v[4];
+  std::memcpy(v, plain[0].vertex_bytes.data(), sizeof(v));
+  EXPECT_NEAR(v[0].r, 0.5f, kPackedStep);
+  EXPECT_NEAR(v[0].g, 0.25f, kPackedStep);
+  EXPECT_NEAR(v[0].b, 0.75f, kPackedStep);
+  EXPECT_NEAR(v[0].a, 0.5f, kPackedStep);
+  EXPECT_NEAR(v[0].emissive, 1.0f, kPackedStep);
+  EXPECT_LT(v[0].x, v[2].x); // as large as "width" and "height" say
+
+  // The kept sprite follows its image, both ways.
+  const auto mesh = [&] {
+    genie::sprite_component* found = nullptr;
+    auto sc = gs->scene_manager->find("DeferredTestScene"_key);
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+      lyr.for_each_component<genie::sprite_component>(
+          "SpriteComponent"_key, [&](genie::object&, genie::sprite_component& s) { found = &s; });
+    });
+    return found;
+  }();
+  ASSERT_NE(mesh, nullptr);
+  mesh->set_image("textures/test.atlas#missing");
+  EXPECT_TRUE(render().empty());
+  mesh->set_image("textures/test.atlas#chair");
+  EXPECT_EQ(render().size(), 1u);
+  mesh->set_image("");
+  EXPECT_EQ(render().size(), 1u);
+
+  ASSERT_TRUE(load_one_quad(*gs, "video.bin", [](genie::object& obj, genie::sprite_component&) {
+    obj.set_component("VideoComponent"_key, dynamic::instantiate("genie"_key, "VideoComponent"_key));
+  }));
+  EXPECT_TRUE(render().empty()); // no frame yet
   sa.stop();
 }
 

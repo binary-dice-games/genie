@@ -393,6 +393,15 @@ pieces never bleed; fully transparent pieces are not packed. Its manifest
 entry carries `"slice": {"source", "col", "row", "cols", "rows"}`, read
 into `atlas_image_entry::slice`. A size that is not a multiple of
 `tile_size`, or a source name containing `@` or `,`, fails the bake.
+`"offset"` and `"spacing"` (`slice_grid`, shared with the tileset toolchain)
+skip a margin and gaps; leftover pixels are then ignored.
+
+`"pieces"` (`[{"name", "rect": [x, y, w, h]}]`, instead of `tile_size` or
+beside it) cuts rectangles anywhere, for packs that put window frames, bars
+and icons of many sizes on one sheet. A named piece is an ordinary image under its own
+name, without a slice record: it is cut before pivots, borders and shapes are
+matched, so those can name it. Names may not hold `_`, which separates an
+animation, nor the characters of references and grid pieces.
 All channels go through one `load_channel_pixels()` helper (resample to
 the albedo size, then crop the piece). Tilesets build multi-tile stamps
 from slices: [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md)

@@ -95,7 +95,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
     asset_ptr asset_to_update = obj;
     std::filesystem::path resolved_path{key};
 
-    pool_.submit([in_flight, decode_count, weak_session, klass, key, asset_to_update, resolved_path,
+    pool_.submit([in_flight, decode_count, importing = importing_, weak_session, klass, key, asset_to_update, resolved_path,
                      on_complete = std::move(on_complete)]() -> load_pool::finisher {
       perf::background_scope perf_scope(perf::background_id::asset_decode);
       decode_count->fetch_add(1, std::memory_order_relaxed);
@@ -122,6 +122,8 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
       }
       if (ok)
         log_debug(kLogAssets, "loaded " + resolved_path.string());
+      else if (*importing && !vfs::exists(resolved_path))
+        log_info(kLogAssets, resolved_path.string() + " is not baked yet: its import runs in the background");
       else
         log_error(kLogAssets, "failed to load " + resolved_path.string() + vfs::describe_missing(resolved_path));
 
@@ -181,6 +183,8 @@ asset_ptr asset_manager::load_sync(const std::string& path, key_t klass) {
   (*obj)["state"_key] = ok ? "loaded"_key : "failed"_key;
   if (ok)
     log_debug(kLogAssets, "loaded " + key);
+  else if (*importing_ && !vfs::exists(key))
+    log_info(kLogAssets, key + " is not baked yet: its import runs in the background");
   else
     log_error(kLogAssets, "failed to load " + key);
   return obj;

@@ -76,7 +76,7 @@ frame, and the call returns once the last was drawn:
 | `wheel` | `x`, `y`, `dy` (up is positive), `dx` |
 | `key` | `key` (names as in input maps), `modifiers` (`ctrl`, `shift`, `alt`), `hold_ms`, `action` (`press`, `down`, `up`) |
 | `text` | `text`, typed into the focused field |
-| `gamepad` | `control` (`button_south`, `left_stick_x`, ...), `value`, `hold_ms`, `hold` |
+| `gamepad` | `control` (`button_south`, `left_stick_x`, ...), `value`, `hold_ms`, `hold`, `gamepad` (1 to 8, default 1). The first event plugs that gamepad in; `connected: false` unplugs it |
 | `action` | as `send_action` |
 | `wait`, `release_all` | `ms` |
 
@@ -89,8 +89,9 @@ end are released unless `keep_held` is true.
 input maps (`.inputmap`) in the running game without knowing its controls:
 `pressed` for a button, `value` for an `axis1d`, `x` and `y` for an `axis2d`,
 `phase`, `direction` and the rest for a gesture. It lasts `hold_ms` (default
-100), or until a call with `release` if `hold` is true. `list_input_actions`
-lists the loaded actions with their kind, controls and current value.
+100), or until a call with `release` if `hold` is true. `player` gives it to one
+[local player](input.md#local-players). `list_input_actions` lists the loaded
+actions with their kind, controls and current value, the players and the gamepads.
 
 Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
 0 is the back) and sets `visible`, `sort_mode`, `sort_axis`,
@@ -118,7 +119,11 @@ if none), which `get_project_context` returns to later conversations.
 lists the `groups` (id, name, terrain or stamp, a stamp's size) and the `tiles` (id, name,
 group) that `paint_tiles` takes. A tile's name is the image it shows.
 
-`get_object` returns `panel_open` for an object with a `UiPanelComponent`:
+`get_object` returns `visible`, the object's own *Visible*, and `visible_in_tree`, which is
+false also when an object above it is hidden. `get_scene_hierarchy` marks a hidden object with
+`"visible": false`. Neither tells whether a camera or a hero sees it.
+
+`get_object` also returns `panel_open` for an object with a `UiPanelComponent`:
 whether the menu panel is open now, for example to wait for one after a click.
 
 Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,

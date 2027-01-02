@@ -119,10 +119,13 @@ hiding:
 | `"hide_when_unseen"` | bool | false | Draw the object and its children only while seen. |
 | `"fade_time"` | float | 0.15 | Seconds to fade in or out. |
 | `"grace_time"` | float | 0.1 | Stays "visible" this long after the last sample was lost; stops flicker at edges. |
+| `"visible_threshold"` | float | 0 | Fraction of the samples that must be seen; 0: any. |
 
 **Samples.** The floor point and four points of the footprint (the object's
 `OccluderComponent` footprint, else the sprite width by 8 units). The object
-is visible when any sample is; `visibility` is the fraction seen.
+is visible when any sample is, or `"visible_threshold"` of them; `visibility` is the
+fraction seen. Hiding is all or nothing, so with the default an enemy at the edge
+of sight is drawn whole, most of it over remembered ground.
 
 Runtime state, not serialized, read through methods: `is_visible()`,
 `visibility()`, `was_seen()`, `last_seen_time()`, `last_seen_position()`. The
@@ -232,7 +235,10 @@ New library effects:
 - `fog_of_war` (Scene stage): unexplored pixels become `"fog_color"`;
   remembered pixels are desaturated, blurred and dimmed (`"saturation"`,
   `"blur"`, `"dim"`), more so as `recency` falls (`"age_amount"`); visible
-  pixels pass through.
+  pixels pass through. `"memory_light"` blends the remembered picture from the
+  lit one (0, default) to the albedo (1): where the only light is carried or
+  out of reach, the lit one is black and there would be nothing to remember. The
+  albedo is G-buffer 0, so binding it costs nothing.
 - `desaturate`: plain grayscale by `"amount"`, for use with a region.
 
 Fog of war shows the *live* scene in remembered areas. Things the player must
@@ -272,7 +278,7 @@ channels are those of the two new buffers, assigned above. Choices:
 | `can_see(x, y, channel=1)` | bool, computed now. |
 | `why(x, y, channel=1)` | `"visible"`, `"out_of_range"`, `"out_of_view"`, `"blocked"` or `"dark"`: the closest any viewer came. |
 | `visibility_of(object, channel=1)` | Fraction of the samples seen, computed now. |
-| `line_of_sight(x0, y0, x1, y1, mask=1)` | True when no occluder edge crosses the segment. No viewer needed (AI vision, gunfire). Occluders containing either end are ignored. |
+| `line_of_sight(x0, y0, x1, y1, mask=1, level=0)` | True when no occluder edge on that level crosses the segment. No viewer needed (AI vision, gunfire). Occluders containing either end are ignored. |
 | `light_level(x, y)` | The illumination level (3.3), computed now. |
 | `reveal(map, cells)`, `clear(map=None)` | Write the memory (cells are flat `[x0, y0, ...]`). |
 
@@ -360,7 +366,9 @@ session's cells, so it has no undo entry).
 
 ## 9. Future work
 
-- Occluder height, so eyes look over low cover.
+- Occluder height, so eyes look over low cover. Whole levels are done: an eye
+  is blocked by the occluders of the level it stands on
+  ([../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md) section 3.6).
 - Per-sprite cover (canopy, tall grass) reducing visibility.
 - Remembered content drawn as it was last seen (ghost sprites, stale doors).
 - Server-side relevancy (spec 39): do not replicate what a player cannot see.

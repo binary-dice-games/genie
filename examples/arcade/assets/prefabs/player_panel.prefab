@@ -1,0 +1,723 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "text": "PLAYER 1",
+              "width": 136.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [140.0, 34.0],
+              "offset_min": [4.0, 18.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Number"
+        },
+        "key": "#7a0208f8",
+        "node": "#fbb407db"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AnimatedSpriteComponent",
+                "fields": {
+                  "animation": "walk",
+                  "frame_rate": 10.0,
+                  "image": "textures/knight.atlas#knight"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/knight.atlas#knight",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [120.0, 123.0],
+                  "offset_min": [24.0, 27.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Picture"
+            },
+            "key": "#2ab41f53",
+            "node": "#0d34af27"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#icon-left"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [28.0, 70.0],
+                  "offset_min": [18.0, 60.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Left",
+              "sibling_order": 1
+            },
+            "key": "#fcab2cd7",
+            "node": "#16a95727"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#icon-right"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [126.0, 70.0],
+                  "offset_min": [116.0, 60.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Right",
+              "sibling_order": 2
+            },
+            "key": "#e80e2a8f",
+            "node": "#5e928fb8"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [0.996, 0.906, 0.38, 1.0],
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "KNIGHT",
+                  "width": 136.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [140.0, 112.0],
+                  "offset_min": [4.0, 96.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Name",
+              "sibling_order": 3
+            },
+            "key": "#d1ba9d28",
+            "node": "#5cdba1f0"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "SPEED",
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [90.0, 134.0],
+                  "offset_min": [10.0, 118.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "speedLabel",
+              "sibling_order": 4
+            },
+            "key": "#4193138e",
+            "node": "#9745b157"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "color": [0.996, 0.906, 0.38, 1.0],
+                      "emissive": 1.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-1.0, -1.0],
+                      "offset_min": [1.0, 1.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill"
+                },
+                "id": "#769e192e",
+                "key": "#26d05166",
+                "node": "#c6cf6474"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.05, 0.05, 0.08, 1.0],
+                  "emissive": 1.0
+                }
+              },
+              {
+                "class": "UiProgressBarComponent",
+                "fields": {
+                  "fill": "#769e192e",
+                  "value": 1.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [134.0, 131.0],
+                  "offset_min": [92.0, 123.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "speed",
+              "sibling_order": 5
+            },
+            "key": "#dedd8225",
+            "node": "#5b70db7c"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "STRENGTH",
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [90.0, 151.0],
+                  "offset_min": [10.0, 135.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "strengthLabel",
+              "sibling_order": 6
+            },
+            "key": "#de0fae74",
+            "node": "#f6886efb"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "color": [0.996, 0.906, 0.38, 1.0],
+                      "emissive": 1.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-1.0, -1.0],
+                      "offset_min": [1.0, 1.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill"
+                },
+                "id": "#91704d80",
+                "key": "#372e4e03",
+                "node": "#041e44c4"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.05, 0.05, 0.08, 1.0],
+                  "emissive": 1.0
+                }
+              },
+              {
+                "class": "UiProgressBarComponent",
+                "fields": {
+                  "fill": "#91704d80",
+                  "value": 1.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [134.0, 148.0],
+                  "offset_min": [92.0, 140.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "strength",
+              "sibling_order": 7
+            },
+            "key": "#92140256",
+            "node": "#b69873a1"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "ARMOR",
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [90.0, 168.0],
+                  "offset_min": [10.0, 152.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "armorLabel",
+              "sibling_order": 8
+            },
+            "key": "#e8cdf17d",
+            "node": "#7adef6ab"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "color": [0.996, 0.906, 0.38, 1.0],
+                      "emissive": 1.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-1.0, -1.0],
+                      "offset_min": [1.0, 1.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill"
+                },
+                "id": "#b5671df8",
+                "key": "#b8a50e7d",
+                "node": "#68edcf4c"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.05, 0.05, 0.08, 1.0],
+                  "emissive": 1.0
+                }
+              },
+              {
+                "class": "UiProgressBarComponent",
+                "fields": {
+                  "fill": "#b5671df8",
+                  "value": 1.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [134.0, 165.0],
+                  "offset_min": [92.0, 157.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "armor",
+              "sibling_order": 9
+            },
+            "key": "#58ba52d9",
+            "node": "#127bdf45"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "font_name": "fonts/tiny.otf",
+                  "font_size": 16.0,
+                  "height": 16.0,
+                  "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                  "shadow_offset": [1.0, 1.0],
+                  "text": "MAGIC",
+                  "width": 80.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [90.0, 185.0],
+                  "offset_min": [10.0, 169.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "magicLabel",
+              "sibling_order": 10
+            },
+            "key": "#0c00001b",
+            "node": "#56ede944"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "color": [0.996, 0.906, 0.38, 1.0],
+                      "emissive": 1.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-1.0, -1.0],
+                      "offset_min": [1.0, 1.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Fill"
+                },
+                "id": "#2e34214f",
+                "key": "#2a48d947",
+                "node": "#a0ada805"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "color": [0.05, 0.05, 0.08, 1.0],
+                  "emissive": 1.0
+                }
+              },
+              {
+                "class": "UiProgressBarComponent",
+                "fields": {
+                  "fill": "#2e34214f",
+                  "value": 1.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [134.0, 182.0],
+                  "offset_min": [92.0, 174.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "magic",
+              "sibling_order": 11
+            },
+            "key": "#9184d96b",
+            "node": "#d55c37dd"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, 0.0],
+              "offset_min": [0.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Chosen",
+          "sibling_order": 1
+        },
+        "key": "#ff3793a8",
+        "node": "#fd1bae38"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "height": 40.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "text": "THROW TO\nJOIN",
+              "width": 136.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 0.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [140.0, 236.0],
+              "offset_min": [4.0, 196.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Hint",
+          "sibling_order": 2
+        },
+        "key": "#e471192b",
+        "node": "#b2ff5721"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "The place of one player in the hero selection; heroes.py fills it."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "color": [0.36, 0.38, 0.5, 1.0],
+          "draw_mode": "Sliced",
+          "emissive": 1.0,
+          "image": "textures/ui.atlas#window"
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "anchor_max": [0.0, 0.0],
+          "anchor_min": [0.0, 0.0],
+          "offset_max": [144.0, 250.0],
+          "offset_min": [0.0, 0.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "Place"
+    },
+    "node": "#3eb1acaf"
+  }
+}

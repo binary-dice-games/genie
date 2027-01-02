@@ -1,0 +1,81 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A gate of bars, two cells wide: one sees through it. Its name is what a lever opens. Its position is the middle of its cells."
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "max_distance": 340.0,
+          "min_distance": 120.0,
+          "sound_name": "audio/sfx/gate.wav"
+        }
+      },
+      {
+        "class": "NavBlockingComponent",
+        "fields": {
+          "height": 16.0,
+          "width": 32.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "collision_layer": "Default",
+          "height": 8.0,
+          "width": 32.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Gate",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/gate.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "image": "textures/things.atlas#gate-1",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Gate",
+      "tags": "gate"
+    },
+    "node": "#f851e071"
+  }
+}

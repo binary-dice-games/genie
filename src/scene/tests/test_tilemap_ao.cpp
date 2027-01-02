@@ -393,3 +393,186 @@ TEST_F(TilemapAo, OnlyAMapThatDrawsItKeepsACache) {
   (*sprite)["ambient_occlusion"_key] = true;
   EXPECT_EQ(genie::prepare_tilemap_ao(*sprite, tileset.get(), true), nullptr);
 }
+
+// ── Around shapes that do not fill their cell (DESIGN 3.4) ───────────────────
+
+namespace {
+
+/// What a floor cell loses at @p p of its unit square: its creases and the
+/// rings, which blend where those of two blocks overlap.
+float floor_occlusion(
+    const genie::tilemap_component& map,
+    const genie::tileset_asset& tileset,
+    tile_coord cell,
+    genie::vec2 p,
+    float radius) {
+  std::vector<genie::ao_band> bands;
+  genie::tile_ao_rings(map, &tileset, cell, 0, radius, bands);
+  float left = 1.0f - occlusion_at(genie::tile_ao_mask(map, tileset, cell), radius, 1.0f, p);
+  for (const genie::ao_band& band : bands)
+    for (const auto& tri : {std::array<size_t, 3>{0, 1, 2}, std::array<size_t, 3>{0, 2, 3}}) {
+      const genie::vec2 a = band.at[tri[0]], u = band.at[tri[1]] - a, v = band.at[tri[2]] - a, q = p - a;
+      const float det = u.x * v.y - u.y * v.x;
+      if (std::abs(det) < 1e-9f)
+        continue;
+      const float s = (q.x * v.y - q.y * v.x) / det, t = (u.x * q.y - u.y * q.x) / det;
+      if (s < 0.0f || t <= 0.0f || s + t > 1.0f)
+        continue;
+      left *= 1.0f - (band.occlusion[tri[0]] * (1 - s - t) + band.occlusion[tri[1]] * s + band.occlusion[tri[2]] * t);
+      break;
+    }
+  return 1.0f - left;
+}
+
+} // namespace
+
+struct TilemapAoShapes : public TilemapAo {
+  void put(tile_coord cell, const char* name, uint8_t turns = 0, uint8_t color = 1) {
+    genie::block_ref block;
+    block.shape = *genie::parse_block_shape(name);
+    block.turns = turns;
+    block.color = color;
+    map->set_blocks({cell}, 0, block);
+  }
+  /// At @p x, @p y of the map, in cells.
+  float at(float x, float y, float radius = 0.35f) const {
+    const tile_coord cell{static_cast<int32_t>(std::floor(x)), static_cast<int32_t>(std::floor(y))};
+    return floor_occlusion(
+        *map, *tileset, cell, {x - static_cast<float>(cell.x), y - static_cast<float>(cell.y)}, radius);
+  }
+};
+
+TEST_F(TilemapAoShapes, TheFloorDarkensAlongTheOutlineOfAColumn) {
+  paint_floor();
+  put({1, 1}, "cylinder");
+  for (const tile_face side : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+    paint({1, 1}, {side, 0}); // painted sides do not make it a square
+  EXPECT_EQ(mask({2, 1}), 0);
+  EXPECT_EQ(mask({2, 2}), 0);
+  for (int i = 0; i < 36; ++i) {
+    const float turn = static_cast<float>(i) * 0.1745f + 0.01f;
+    auto away = [&](float d) { return at(1.5f + (0.5f + d) * std::cos(turn), 1.5f + (0.5f + d) * std::sin(turn)); };
+    EXPECT_NEAR(away(0.02f), 1.0f - 0.02f / 0.35f, 0.08f) << i;
+    EXPECT_NEAR(away(0.175f), 0.5f, 0.08f) << i;
+    EXPECT_LT(away(0.36f), 0.02f) << i;
+  }
+}
+
+TEST_F(TilemapAoShapes, ARowOfShapesDarkensAsOne) {
+  paint_floor();
+  put({0, 1}, "slab");
+  put({1, 1}, "slab");
+  put({2, 1}, "cube");
+  const float open = at(0.5f, 2.1f);
+  EXPECT_NEAR(open, 1.0f - 0.1f / 0.35f, 1e-3f);
+  for (const float x : {0.8f, 0.97f, 1.03f, 1.2f, 1.8f, 1.97f, 2.03f, 2.2f})
+    EXPECT_NEAR(at(x, 2.1f), open, 1e-3f) << x;
+  EXPECT_LT(at(-0.2f, 2.1f), open); // round the end
+}
+
+TEST_F(TilemapAoShapes, WhereAShapeIsLowItDarkensLess) {
+  paint_floor();
+  put({1, 1}, "wedge"); // rises to the north
+  EXPECT_GT(at(1.5f, 0.95f), 0.8f);
+  EXPECT_LT(at(1.5f, 2.05f), 0.2f);
+  EXPECT_GT(at(0.95f, 1.1f), at(0.95f, 1.9f));
+  put({1, 1}, "slab_low");
+  const float low = at(1.5f, 2.05f);
+  put({1, 1}, "slab");
+  EXPECT_GT(at(1.5f, 2.05f), low);
+}
+
+TEST_F(TilemapAoShapes, FlatHangingAndUnseenShapesDarkenNothing) {
+  paint_floor();
+  put({1, 1}, "card");
+  paint({1, 1}, {tile_face::south, 0});
+  EXPECT_EQ(mask({1, 2}), 0);
+  EXPECT_EQ(at(1.5f, 2.05f), 0.0f);
+  paint({1, 1}, {tile_face::south, 0}, 0);
+  put({1, 1}, "cylinder", 0, 0); // neither color nor tile
+  EXPECT_EQ(at(1.5f, 2.05f), 0.0f);
+  paint({1, 1}, {tile_face::south, 0}, kIgnored);
+  EXPECT_EQ(at(1.5f, 2.05f), 0.0f);
+  paint({1, 1}, {tile_face::south, 0});
+  EXPECT_GT(at(1.5f, 2.05f), 0.5f);
+}
+
+TEST_F(TilemapAoShapes, AWallBesideAColumnIsNotDarkenedByTheSidesItDoesNotFill) {
+  paint_floor();
+  put({1, 1}, "cylinder");
+  paint({1, 1}, {tile_face::west, 0});
+  paint({1, 1}, {tile_face::floor, 1}); // its top
+  paint({0, 0}, {tile_face::south, 0});
+  paint({1, 0}, {tile_face::south, 0}); // right behind the column
+  EXPECT_EQ(mask({0, 0}, {tile_face::south, 0}), genie::kAoDown);
+  EXPECT_EQ(mask({1, 0}, {tile_face::south, 0}), genie::kAoDown);
+  EXPECT_TRUE(mask({1, 1}, {tile_face::west, 0}) & genie::kAoDown); // the column's own foot
+  EXPECT_TRUE(mask({1, 1}, {tile_face::south, 0}) & genie::kAoDown); // without a tile: its color
+}
+
+TEST_F(TilemapAoShapes, ShadingIsContinuousAcrossCells) {
+  // Of one height: beside a lower shape the darkening changes at the border.
+  const char* shapes[] = {"cylinder", "column", "half", "diagonal", "quarter", "rounded", "panel", "cube"};
+  std::mt19937 random(7);
+  for (int round = 0; round < 60; ++round) {
+    map = new_map();
+    paint_floor();
+    for (int i = 0; i < 9; ++i)
+      put({static_cast<int32_t>(random() % 7) - 2, static_cast<int32_t>(random() % 7) - 2},
+          shapes[random() % 8],
+          static_cast<uint8_t>(random() % 4));
+    auto covered = [&](tile_coord cell, genie::vec2 p) {
+      const genie::block_ref block = map->block_at(cell, 0);
+      return !block.thin() && genie::shape_of(block).contains(p, 0.02f);
+    };
+    // Where three shapes meet in a corner their rings overlap a little differently in each cell.
+    auto crowded = [&](tile_coord corner) {
+      int blocks = 0;
+      for (int32_t i = 0; i < 4; ++i)
+        blocks += !map->block_at({corner.x - i % 2, corner.y - i / 2}, 0).thin();
+      return blocks > 2;
+    };
+    for (int32_t y = -1; y < 4; ++y)
+      for (int32_t x = -1; x < 4; ++x)
+        for (float along = 0.033f; along < 1.0f; along += 0.0667f) {
+          constexpr float kIn = 2e-4f;
+          if (!crowded({x + 1, y}) && !crowded({x + 1, y + 1}) && !covered({x, y}, {1.0f, along}) &&
+              !covered({x + 1, y}, {0.0f, along})) {
+            EXPECT_NEAR(
+                floor_occlusion(*map, *tileset, {x, y}, {1.0f - kIn, along}, 0.35f),
+                floor_occlusion(*map, *tileset, {x + 1, y}, {kIn, along}, 0.35f),
+                0.06f)
+                << round << " east of " << x << "," << y << " at " << along;
+          }
+          if (!crowded({x, y + 1}) && !crowded({x + 1, y + 1}) && !covered({x, y}, {along, 1.0f}) &&
+              !covered({x, y + 1}, {along, 0.0f})) {
+            EXPECT_NEAR(
+                floor_occlusion(*map, *tileset, {x, y}, {along, 1.0f - kIn}, 0.35f),
+                floor_occlusion(*map, *tileset, {x, y + 1}, {along, kIn}, 0.35f),
+                0.06f)
+                << round << " south of " << x << "," << y << " at " << along;
+          }
+        }
+  }
+}
+
+TEST_F(TilemapAoShapes, TheCacheKeepsTheRingsOfTheMapsRadius) {
+  paint_floor();
+  genie::tilemap_ao_cache cache;
+  cache.sync(*map, tileset.get());
+  EXPECT_TRUE(cache.rings({2, 1}, 0).empty());
+  const uint64_t empty = cache.memory_bytes();
+  put({1, 1}, "column");
+  cache.sync(*map, tileset.get());
+  std::vector<genie::ao_band> expected;
+  genie::tile_ao_rings(*map, tileset.get(), {1, 1}, 0, map->ao_radius(), expected);
+  ASSERT_FALSE(expected.empty());
+  ASSERT_EQ(cache.rings({1, 1}, 0).size(), expected.size());
+  EXPECT_GT(cache.memory_bytes(), empty);
+  EXPECT_TRUE(cache.rings({9, 9}, 0).empty());
+
+  const float reach = cache.rings({1, 1}, 0)[0].at[3].y;
+  (*map)["ao_radius"_key] = 0.1f;
+  cache.sync(*map, tileset.get());
+  EXPECT_NE(cache.rings({1, 1}, 0)[0].at[3].y, reach);
+}

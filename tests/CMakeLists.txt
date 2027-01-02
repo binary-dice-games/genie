@@ -451,6 +451,30 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   endforeach()
 endif()
 
+# The arcade example: four devices join, and each moves its own hero; one explores the dark room, takes
+# its stairs, fights, and is hunted; a party opens doors, loses a hero and goes on below;
+# and all kinds of monsters, 80 at once;
+# and what they drop gives points until the torch is dead; and one finds powers, chests, gates and spikes;
+# and two go through the menus, and one with fingers on a phone; and one runs through each level from its start to its stairs.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  add_test(NAME example_arcade_plans
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/check_levels.py)
+  add_custom_target(genie_arcade_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/arcade/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/arcade/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
+      VERBATIM)
+  add_dependencies(genie_arcade_assets genie_asset_processor)
+  foreach(game join dark stairs fight hunt party below strains horde torch traps menu touch level_1 level_2
+          level_3 level_4 level_5 level_6 level_7 level_8 level_9)
+    add_test(NAME example_arcade_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/arcade ${game})
+    set_tests_properties(example_arcade_${game} PROPERTIES TIMEOUT 240 RESOURCE_LOCK genie_window
+                         SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)

@@ -121,7 +121,9 @@ class Behaviour:
     are applied from the slot's saved params first.
 
     Callbacks (all optional): on_create, on_enable, on_start, on_tick(dt),
-    on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
+    on_late_tick(dt), on_disable, on_destroy, on_param_changed(name) (its value
+    in the slot was changed while the game runs, and is set already),
+    on_enter(other), on_exit(other),
     on_collide(other), on_contact(contact) (the same collision with details:
     contact['other'], ['speed'], ['point'], ['normal']), on_collide_end(other),
     on_level_changed(level) (a
@@ -1022,7 +1024,7 @@ def _find_behaviour(module, class_name):
                 found.append(value)
     return found
 
-_CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
+_CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable', 'on_param_changed',
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_contact', 'on_collide_end',
               'on_animation_start', 'on_animation_end', 'on_became_visible',
               'on_became_hidden', 'on_sprite_points', 'on_particles_done', 'on_path_end', 'on_click',

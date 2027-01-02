@@ -46,6 +46,7 @@ All stay below 400 units a second, where Box2D cuts speeds (measured).
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
+| `loading.scene` | Shown until the next scene is loaded (setting `loading.scene`) | Screen (camera, one word) |
 | `menu.scene` | Title, level selection, settings, credits | The same, with a piece of Meadow |
 | `level_1.scene` ... `level_9.scene` | One level each. 3 to 9 are saved copies of 1 and 2 | Sky, Hills, Far, World, Front, UI |
 

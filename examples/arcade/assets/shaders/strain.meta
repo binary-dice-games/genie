@@ -1,0 +1,12 @@
+{
+  "toolchain": "shader",
+  "sources": [{"role": "fragment", "path": "strain.frag.glsl"}],
+  "shader_params": [
+    {"name": "hue", "display_name": "Hue", "component_count": 1, "default_value": [0], "min": -0.5, "max": 0.5,
+     "usage": "Custom", "description": "How far the colors are turned around the color wheel, in turns."},
+    {"name": "saturation", "display_name": "Saturation", "component_count": 1, "default_value": [1], "min": 0, "max": 2,
+     "usage": "Custom", "description": "0 is gray, 1 the colors as drawn."},
+    {"name": "flash", "display_name": "Flash", "component_count": 1, "default_value": [0], "min": 0, "max": 1,
+     "usage": "Custom", "description": "1 is all white: the moment something is hit."}
+  ]
+}

@@ -3,8 +3,11 @@
 /// @brief See input_injector.hpp.
 #include "src/input/input_injector.hpp"
 
+#include "src/input/input_controls.hpp"
+
 
 #include <algorithm>
+#include <string_view>
 
 namespace bdg::genie {
 
@@ -28,7 +31,19 @@ void apply(injected_state& s, const injected_step& step) {
     hold(step.down ? 1.0f : 0.0f);
     break;
   case kind::control:
+    s.gamepads.insert(parse_injected_control(step.name).first);
     hold(step.x);
+    break;
+  case kind::gamepad:
+    if (step.down) {
+      s.gamepads.insert(step.ms);
+    } else {
+      s.gamepads.erase(step.ms);
+      std::erase_if(s.controls, [&](const auto& held) {
+        return input_controls::is_valid_control("gamepad", parse_injected_control(held.first).second) &&
+            parse_injected_control(held.first).first == step.ms;
+      });
+    }
     break;
   case kind::action:
     s.actions[step.name] = step.action;
@@ -45,9 +60,12 @@ void apply(injected_state& s, const injected_step& step) {
     else
       s.fingers.erase(step.ms);
     break;
-  case kind::release_all:
+  case kind::release_all: {
+    std::set<int> gamepads = std::move(s.gamepads);
     s = {};
+    s.gamepads = std::move(gamepads);
     break;
+  }
   case kind::wait:
   case kind::wheel:
   case kind::text:
@@ -151,6 +169,23 @@ const std::vector<std::string>& injectable_keys() {
 bool is_injectable_key(const std::string& name) {
   const auto& names = injectable_keys();
   return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+std::string injected_control_name(int gamepad, const std::string& control) {
+  return gamepad == 1 ? control : "gamepad" + std::to_string(gamepad) + "/" + control;
+}
+
+std::pair<int, std::string> parse_injected_control(const std::string& name) {
+  // One digit: kMaxGamepads is below 10.
+  constexpr std::string_view prefix = "gamepad";
+  if (name.size() > prefix.size() + 2 && name.compare(0, prefix.size(), prefix) == 0 &&
+      name[prefix.size() + 1] == '/')
+    return {name[prefix.size()] - '0', name.substr(prefix.size() + 2)};
+  return {1, name};
+}
+
+std::string injected_action_name(const std::string& path, int player) {
+  return player == 0 ? path : path + "#" + std::to_string(player);
 }
 
 } // namespace bdg::genie

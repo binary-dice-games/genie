@@ -196,7 +196,9 @@ volume; see the last section for drops and flight). Level 0 is open within bound
 higher levels are walkable only where a floor or ramp face is. A ramp cell
 belongs to level `L`, is entered only through its ends (or from a parallel
 ramp cell at the same run position), and its top end neighbours level
-`L + 1`. No diagonal step starts or ends on a ramp.
+`L + 1`. No diagonal step starts or ends on a ramp. Blocked cells grow by the
+agent radius, but never from uphill into a ramp: what lies there is the wall the
+ramp climbs, and growing it would close every ramp.
 
 `find_path(scene, start, end, allow_flight, start_level = 0, end_level = 0)`
 keeps returning world points; `find_path_3d` returns `{x, y, level}`.
@@ -206,18 +208,32 @@ the editor's active level. Sideview mode ignores levels.
 
 ### 3.6 Lights and other systems
 
-A light has a level (its object's) and affects pixels of its storey only
-(wall faces of any row in it included), with that level's occluders and shadow
-casters; `"all_levels"` (`bool`,
-default `true` for Directional lights, else `false`) lifts the limit. Raised
-floors are lit at their own ground position, so the lighting pass needs each
-pixel's storey and height: the G-buffer gains a target for them, written
-only while a frame draws levels above 0. The existing height encoding
-(`[-64, 448]`, no spare flag) cannot hold it.
+**Storey.** A Point light or an eye belongs to the *storey* under it:
+`storey_under()`, the highest floor, block top or ramp of its layer's maps at or
+below its height at its floor point; a lamp hung over the ground belongs to
+level 0. Only occluders standing on that level block it (`occluder_index`
+keeps the level of every outline; an `OccluderComponent` has its object's
+storey). So from a platform one sees and lights over the walls of the lower
+level, and from the ground the platform blocks, its tops lit by the rule that
+the inside of an occluder is. Chosen over testing every level above the
+light as well: one row per light and eye then needs no heights, and a wall
+that must stop someone on a platform is simply built one level taller, which
+is also how it looks.
+
+**Lit where it lies.** The lighting pass needs each pixel's place on the ground.
+Raised floors, ramps, block tops and everything an object above the ground
+draws write their height to the G-buffer's existing facing target
+(`frame_builder::raise`, `kRaisedFlat`, code 32); no target was added. The pass
+solves the ground point from screen position and height, under perspective and a
+raised camera too. A light's distance to what lies lower than its floor grows by
+the difference; what stands higher is lit as if level with it.
+
+Directional lights, side views and vertical-plane scenes use level 0 as before.
+The sight buffer uses the same ground point; vision maps and fog hold one value
+per ground column.
 
 `screen_to_world` and pointer events return points on the camera's level
-plane. Picking follows the drawn faces and their order. `VisionComponent`
-viewers see their own level; vision maps and fog stay level 0.
+plane. Picking follows the drawn faces and their order.
 
 **Underground.** Levels below 0 can be painted and are drawn before level 0's
 floors, which hide them; only a perspective side view whose eye is below the
@@ -274,6 +290,9 @@ has such faces. Navigation still covers levels 0 and up.
 - On levels above 0, the floor of the next row can clip pixels a sprite draws
   below its floor pivot.
 - A lower-level object partly under an upper floor disappears whole.
+- Heights in the G-buffer end at 448 units: what lies higher is lit as if there.
+- Height-based shadows (spec 33) of something on a platform still fall on the
+  ground of level 0.
 - At most 32 levels, no basements (start the ground floor higher if needed,
   painting level 0 as the basement).
 

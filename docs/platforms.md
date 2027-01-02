@@ -120,7 +120,8 @@ Each control:
 - Several fingers can hold several controls. A finger on a control is no
   touch, gesture or click for the rest of the game.
 - A control shows only while its action exists in an enabled action map.
-- They hide while a UI panel is open, while a gamepad is in use, and after
+- They hide while a UI panel is open, while a gamepad is in use (unless a
+  [local player](input.md#local-players) has the device `touch`), and after
   `genie.input.show_touch_controls(False)` (menus, cutscenes).
 - They stay inside the screen's safe area (notches).
 - While the first finger holds a control, the next one beside them is the pointer

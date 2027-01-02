@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Health, points and things of each player, the keys and how long the torch burns, at the top of the screen, and messages.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

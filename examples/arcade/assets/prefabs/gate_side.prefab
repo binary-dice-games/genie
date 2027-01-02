@@ -1,0 +1,206 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -12.0, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "image": "textures/things.atlas#gate-bar-1",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar1"
+        },
+        "key": "#dc62fb42",
+        "node": "#b7c850d9"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -5.5, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "image": "textures/things.atlas#gate-bar-1",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar2",
+          "sibling_order": 1
+        },
+        "key": "#2df2a12d",
+        "node": "#a994d3b7"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 1.0, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "image": "textures/things.atlas#gate-bar-1",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar3",
+          "sibling_order": 2
+        },
+        "key": "#0adb7ade",
+        "node": "#ade78db3"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 7.5, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "image": "textures/things.atlas#gate-bar-1",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar4",
+          "sibling_order": 3
+        },
+        "key": "#c9428181",
+        "node": "#2138a668"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 14.0, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "cast_shadows": true,
+              "image": "textures/things.atlas#gate-bar-1",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Bar5",
+          "sibling_order": 4
+        },
+        "key": "#c109d36a",
+        "node": "#ebfbaa0c"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A gate of bars, two cells wide: one sees through it. Its name is what a lever opens. Its position is the middle of its cells."
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "max_distance": 340.0,
+          "min_distance": 120.0,
+          "sound_name": "audio/sfx/gate.wav"
+        }
+      },
+      {
+        "class": "NavBlockingComponent",
+        "fields": {
+          "height": 32.0,
+          "width": 16.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "sort_offset": [0.0, 15.0]
+        }
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "collision_layer": "Default",
+          "height": 32.0,
+          "width": 8.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Gate",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/gate.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "Gate",
+      "sibling_order": 1,
+      "tags": "gate"
+    },
+    "node": "#ddd3d415"
+  }
+}

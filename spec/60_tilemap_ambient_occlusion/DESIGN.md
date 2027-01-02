@@ -78,6 +78,17 @@ corners. Inner corners follow from the edges.
    o  e  o        .  untouched floor: nothing is drawn
 ```
 
+**Blocks with a shape** (`spec/71_block_shapes/DESIGN.md`) fit this rule where
+they fill their cell's sides. Elsewhere:
+
+- A painted side, or a top, that the shape does not fill lies on the shape and
+  not at the cell's border, so it bounds nothing.
+- **On a floor**, only thin walls and blocks that fill all four sides use the
+  rule. Every other shape standing there is followed along its outline by
+  **rings** (3.4): a column darkens a circle, a slab a low square.
+- Flat shapes, shapes upside down and shapes off the ground make no ring, and
+  so does one that is not seen or whose tiles are all `None` (3.2).
+
 Special cases:
 
 - **Ramps** use only the two edges along their slope, and no corners. Their
@@ -133,6 +144,28 @@ along vertices 0-2, so the split runs from the corner inward: the shape is
 symmetric, and its borders match the neighbouring bands exactly. An inner
 corner may be darker than its bands because no other open cell touches it.
 
+**Rings.** For a shape that does not fill its cell, each edge of its outline
+(`block_shape::foot`) becomes one band, from the outline outwards by `r`:
+
+- At the outline it has occlusion `s * min(1, h / r)`, with `h` the shape's
+  height just inside that point, and 0 at the outer end. A low slab darkens
+  less than a wall, and the low end of a wedge hardly at all. An edge of
+  varying height is cut in four.
+- Neighbouring bands meet in a mitre, like the outer corner of a cube. Where
+  the outline turns by more than a right angle, two triangles fill the turn.
+- Where the next cell's block goes on with the outline, the ring ends along
+  that border, an edge shared with it has no band, and the cube's outer corner
+  there is dropped: a row of blocks darkens as one.
+- The bands are cut at the cells they cross, and each floor tile draws its own
+  part (3.5). A triangle is a band that doubles a corner.
+
+The shape's **own upright sides** have a band at their foot, `r` high, where
+they stand on a floor: one for each facet of a column, so it follows the
+curve. Sloping sides have none.
+
+Two small steps remain at cell borders: between neighbours of unequal height,
+and in a corner where three such shapes meet, whose rings overlap.
+
 The falloff is linear. It is a pixel-art-scale effect, and a curve would need
 either more quads or a shader.
 
@@ -172,15 +205,15 @@ case.
    `render.ambient_occlusion` is off or the map has not enabled it, it draws
    as today.
 2. The map's cache is checked against a **map stamp**: its `revision()` and
-   its tileset's identity and revision. Equal is the normal case and ends the
-   check.
+   its tileset's identity and revision, and the radius, which the rings depend
+   on. Equal is the normal case and ends the check.
 3. If it differs, a chunk is rebuilt when next drawn, if its **chunk stamp**
    changed: the revisions of the chunk and its eight neighbours, on every face
    and level that has them. Painting a tile therefore rebuilds only the chunks around it.
 4. Each tile or wall quad is followed by the bands of its mask.
 
 The cache holds 256 masks (256 bytes) per *drawn* chunk of each face and
-level. It hangs off the component, allocated on first use and released when
+level, and the rings of the floor cells that have any. It hangs off the component, allocated on first use and released when
 the map is next drawn with the feature off. Masks depend on tile ids only, not
 on animation frames or on the view.
 
@@ -219,6 +252,9 @@ struct ao_band {
 };
 /// The bands of section 3.4; returns how many of @p out are used.
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out);
+/// Appends the rings of section 3.4 on the floor of one cell, for strength 1.
+void tile_ao_rings(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell, int32_t level,
+    float radius, std::vector<ao_band>& out);
 ```
 
 Failure behaviour: an enabled map whose tileset is not loaded draws without
@@ -253,6 +289,10 @@ occlusion.
   worth it; one map can hold both.
 - **D7. Off by default, per map.** Existing scenes keep their look, and a
   scene pays only for the maps that opt in.
+- **D8. Shapes darken along their outline, not by cell.** Counting a painted
+  side of a column as a wall drew a dark square around a round thing and left
+  the floor it stands on bright. The outline is exact, already known to
+  physics and light occlusion, and costs bands only around such shapes.
 
 ## 7. Constraints and invariants
 
@@ -278,6 +318,9 @@ change.
   raised floors; ramps; `ambient_occluder` values; `Auto` against water.
 - **Continuity**: for every pair of neighbouring floor cells in a random map
   of blocks, the bands' occlusion agrees along the shared border.
+- **Shapes**: a column darkens a circle, painted or not; rows darken as one;
+  low shapes less; flat and unseen ones nothing; shading agrees along borders
+  in random maps of shapes.
 - **Cache**: an edit rebuilds only the touching chunks, across chunk borders;
   masks equal the uncached rule after random edits; switching off
   releases it.

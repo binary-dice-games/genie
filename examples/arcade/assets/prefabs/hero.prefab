@@ -1,0 +1,166 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "The light he carries: 24 above the floor, 2 before his feet."
+            }
+          },
+          {
+            "class": "LightComponent",
+            "fields": {
+              "cast_shadows": true,
+              "color": [1.0, 0.82, 0.55],
+              "floor_pivot": [0.0, 48.0],
+              "inner_range": 64.0,
+              "intensity": 0.9,
+              "occlusion": true,
+              "occlusion_softness": 3.0,
+              "range": 144.0,
+              "shadow_max_length": 48.0,
+              "shadow_softness": 1.0
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -46.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Lamp"
+        },
+        "key": "#e340a6b2",
+        "node": "#0498b3c1"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -0.1, 0.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "ground_orientation": "Flat",
+              "image": "textures/things.atlas#ring",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Ring",
+          "sibling_order": 1
+        },
+        "key": "#30207269",
+        "node": "#8ebeebd4"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A hero, whatever its picture: the script hero.py sets that and the player."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "idle",
+          "frame_rate": 10.0,
+          "image": "textures/knight.atlas#knight"
+        }
+      },
+      {
+        "class": "FloorAgentComponent",
+        "fields": {}
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Dynamic",
+          "collides_with": "Default,Monster,Building,MonsterShot",
+          "collision_layer": "Hero",
+          "density": 1000.0,
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "radius": 5.0,
+          "shape": "Circle"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Hero",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/hero.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "pivot_source": "Image",
+          "shader_name": "shaders/strain.shader",
+          "shader_params": {
+            "$obj": {
+              "fields": {
+                "flash": [0.0],
+                "hue": [0.0],
+                "saturation": [1.0]
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "VisionComponent",
+        "fields": {
+          "range": 260.0,
+          "requires_light": true,
+          "softness": 3.0
+        }
+      }
+    ],
+    "fields": {
+      "name": "Hero",
+      "sibling_order": 3,
+      "tags": "hero"
+    },
+    "node": "#0a6fd95d"
+  }
+}

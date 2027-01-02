@@ -261,6 +261,11 @@ an object and a block on the same screen columns:
 A card that cuts into a block has no right order; collision normally keeps
 bodies out.
 
+Several maps of a layer, such as a lift or a bridge beside the level, are ordered
+together on the grid of one of them, the first with blocks: `tilemap_places` gives
+the items of the others the cells and levels they have there. All maps share the
+scene grid, so this is a whole number of cells.
+
 Buildings (`spec/75_buildings/DESIGN.md` section 4) are boxes of several cells
 and use the same rules; between them the order of cells is replaced by sorting.
 
@@ -307,7 +312,8 @@ the shading their artist drew.
 - **Light occlusion (50):** the footprint's outline replaces the cell's square;
   shared sides of neighbouring full blocks merge, as now.
 - **Ambient occlusion (60):** the grid rule asks `covers`; other shapes darken
-  only their own contact with the ground.
+  the ground along their footprint's outline, less where they are low, and the
+  foot of their own upright sides (section 3.4 there).
 - **Cull volumes and slices (67):** as one cell; a cut never splits a shape.
 
 ## 6. Physics and navigation
@@ -338,7 +344,10 @@ flipped one a sloped ceiling.
 ### 6.2 Navigation
 
 Footprints are rasterized into the level's grid like any polygon. Ramps, Wedges
-and Stairs connect levels through `set_ramp`. Walkable tops at part of a level's
+and Stairs connect levels through `set_ramp`. Blocks that rise a part of a level
+(Low and High wedge) do so only in a row that leads from the floor to the next
+level in steps of at most 1/4 level (`reaches_next_level()`); otherwise they
+block, since a body could not get up there. Walkable tops at part of a level's
 height come later (section 9).
 
 ## 7. Editor

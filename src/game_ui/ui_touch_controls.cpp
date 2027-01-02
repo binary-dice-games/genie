@@ -56,8 +56,8 @@ void register_ui_touch_controls() {
         field{
             "Touch"_rkey,
             attr<DisplayName>("Show"),
-            attr<Description>("Touch: on touch screens, while no gamepad is in use. Always: on every device. Hidden "
-                              "in both cases while a panel is open in front."),
+            attr<Description>("Touch: on touch screens, while no gamepad is in use, and while a player has the device "
+                              "touch. Always: on every device. Hidden in both cases while a panel is open in front."),
             attr<Enum>(Enum::table{{"Touch", 0}, {"Always", 1}}),
             attr<Category>("Touch Controls"),
             attr<Order>(1)});

@@ -93,15 +93,17 @@ taller or shorter than the wall it shows.
 ## Lights behind a sprite
 
 An upright sprite shows the side facing down the screen, so a light **higher on
-screen than the sprite's base** is behind it and does not light it. This holds
+screen than the sprite's base** is behind it. You see the unlit side, so only a
+little of that light reaches it: `render.backlight_strength`, 15% by default. This holds
 for every Point and Directional light, with or without Cast Shadows, and fades
 in as the light moves behind. Ambient light is unaffected.
 
 It applies to mesh sprites with **Receive Shadows** on and **Ground Orientation**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
-its own torch.) Tile sprites behave the same way; tilemaps,
-particles and sprites with a custom sprite shader are not affected.
+its own torch.) Tile sprites and sprites with a custom sprite shader
+behave the same way; particles are not affected. The walls and blocks of a
+tilemap get nothing from a light behind them.
 
 ## Limits
 
@@ -123,7 +125,8 @@ particles and sprites with a custom sprite shader are not affected.
 | `render.shadow_quality` | `"soft"` | `"off"`, `"hard"` (ignores Shadow Softness) or `"soft"`. |
 | `render.shadow_scale` | `0.5` | Shadow mask resolution relative to the viewport (0.125-1). |
 | `render.shadow_max_casters` | `256` | Casters kept per light and layer: those nearest a lamp, or for a sun nearest the middle of the view. Faces of blocks are counted apart, up to 16 times this, in whole blocks. |
-| `render.sprite_backlight` | `true` | Lights behind an upright sprite do not light it. |
+| `render.sprite_backlight` | `true` | Lights behind an upright surface light it less, or not at all; `false` lights it from every side. |
+| `render.backlight_strength` | `0.15` | How much of a light behind an upright sprite reaches the side you see: 0 none (a black silhouette), 1 all of it. Walls get none. |
 
 ## Shadows and occlusion
 

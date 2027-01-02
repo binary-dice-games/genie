@@ -9,6 +9,7 @@
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/math/color.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -434,6 +435,24 @@ TEST_F(asset_manager_fixture, LoadSyncOfAnInvalidPrefabFails) {
   write_sandboxed_file("p/source.prefab", kPrefabText);
   EXPECT_EQ(manager->load_sync("p/source.prefab", kPrefabAsset)->state(), "failed"_key);
   EXPECT_THROW(manager->load_sync("../escape.prefab", kPrefabAsset), std::runtime_error);
+}
+
+TEST_F(asset_manager_fixture, AMissingFileIsNoErrorWhileImportsRun) {
+  const auto errors = [] { return genie::log_snapshot({.min_level = genie::log_level::error}).size(); };
+  write_sandboxed_file("p/bad.prefab", "{nope");
+  genie::log_clear();
+  manager->set_import_on_open(true);
+  manager->load_sync("p/later.prefab", kPrefabAsset);
+  manager->load("p/later_too.prefab", kPrefabAsset);
+  wait_until_settled("p/later_too.prefab", std::chrono::seconds(5), kPrefabAsset);
+  EXPECT_EQ(errors(), 0u);
+  manager->load_sync("p/bad.prefab", kPrefabAsset);
+  EXPECT_GE(errors(), 1u) << "a broken one is";
+
+  genie::log_clear();
+  manager->end_import_on_open();
+  manager->load_sync("p/gone.prefab", kPrefabAsset);
+  EXPECT_EQ(errors(), 1u);
 }
 
 TEST_F(asset_manager_fixture, PrefabRevisionChangesWithContent) {

@@ -249,8 +249,11 @@ struct audio_manager::engine_impl {
     std::string name;
   };
   std::unique_ptr<music_slot> music_current;
-  /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
-  std::vector<std::unique_ptr<music_slot>> ui_sounds;
+  /// One-shot sounds (play_ui_sound(), play_sound_at()); reaped by tick() when done.
+  struct one_shot : music_slot {
+    std::optional<vec3> at; ///< Of play_sound_at().
+  };
+  std::vector<std::unique_ptr<one_shot>> ui_sounds;
   std::unique_ptr<music_slot> music_fading_out;
   /// The Inspector's preview (start_preview()).
   std::unique_ptr<music_slot> preview;
@@ -677,6 +680,17 @@ vec2 audio_manager::debug_source_position(key_t id) const {
   return vec2{pos.x, pos.y};
 }
 
+std::vector<vec2> audio_manager::debug_placed_sounds() const {
+  std::vector<vec2> out;
+  for (const auto& shot : impl_->ui_sounds) {
+    if (!shot->at)
+      continue;
+    const ma_vec3f pos = ma_sound_get_position(&shot->sound);
+    out.push_back(vec2{pos.x, pos.y});
+  }
+  return out;
+}
+
 // ── path resolution ───────────────────────────────────────────────────────────
 
 std::filesystem::path audio_manager::resolve_sound_path(sound_asset& sa) {
@@ -704,6 +718,15 @@ void audio_manager::release_scene_state() {
   for (auto& [id, live] : impl_->live_sources)
     ma_sound_uninit(&live.sound);
   impl_->live_sources.clear();
+  auto& shots = impl_->ui_sounds;
+  for (auto it = shots.begin(); it != shots.end();) {
+    if ((*it)->at) {
+      ma_sound_uninit(&(*it)->sound);
+      it = shots.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 void audio_manager::forget_objects(const std::vector<key_t>& ids) {
@@ -716,7 +739,7 @@ void audio_manager::forget_objects(const std::vector<key_t>& ids) {
 }
 
 void audio_manager::tick(scene& sc) {
-  // Finished UI sounds (play_ui_sound()).
+  // Finished one-shot sounds.
   auto& ui = impl_->ui_sounds;
   for (auto it = ui.begin(); it != ui.end();) {
     if (ma_sound_at_end(&(*it)->sound)) {
@@ -747,6 +770,12 @@ void audio_manager::tick(scene& sc) {
       at.ty = -height_of(obj);
     return at;
   };
+  // Again each tick: the first ones may be played before the plane is known.
+  for (const auto& shot : impl_->ui_sounds) {
+    if (shot->at)
+      ma_sound_set_position(
+          &shot->sound, shot->at->x, impl_->vertical_level_height > 0.0f ? -shot->at->z : shot->at->y, 0.0f);
+  }
 
   if (listener_obj) {
     transform2d world = heard_at(*listener_obj);
@@ -1172,11 +1201,11 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
   ma_sound_start(&impl_->music_current->sound);
 }
 
-void audio_manager::play_ui_sound(const std::string& sound_name, float volume) {
+void audio_manager::play_ui_sound(const std::string& sound_name, float volume, float pitch) {
   const std::filesystem::path path = load_sound_file(sound_name);
   if (path.empty())
     return;
-  auto slot = std::make_unique<engine_impl::music_slot>();
+  auto slot = std::make_unique<engine_impl::one_shot>();
   if (ma_sound_init_from_file(&impl_->engine, path.string().c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION,
           &impl_->sfx_bus, nullptr, &slot->sound) != MA_SUCCESS) {
     log_warning(kLogAudio, "cannot play '" + sound_name + "': not a sound file genie can decode");
@@ -1184,6 +1213,35 @@ void audio_manager::play_ui_sound(const std::string& sound_name, float volume) {
   }
   slot->name = path.filename().string();
   ma_sound_set_volume(&slot->sound, volume);
+  ma_sound_set_pitch(&slot->sound, pitch);
+  ma_sound_start(&slot->sound);
+  impl_->ui_sounds.push_back(std::move(slot));
+}
+
+void audio_manager::play_sound_at(
+    const std::string& sound_name,
+    const vec3& at,
+    float volume,
+    float pitch,
+    float min_distance,
+    float max_distance) {
+  const std::filesystem::path path = load_sound_file(sound_name);
+  if (path.empty())
+    return;
+  auto slot = std::make_unique<engine_impl::one_shot>();
+  if (ma_sound_init_from_file(&impl_->engine, path.string().c_str(), 0, &impl_->spatial_group, nullptr, &slot->sound) !=
+      MA_SUCCESS) {
+    log_warning(kLogAudio, "cannot play '" + sound_name + "': not a sound file genie can decode");
+    return;
+  }
+  slot->name = path.filename().string();
+  slot->at = at;
+  ma_sound_set_attenuation_model(&slot->sound, ma_attenuation_model_linear);
+  ma_sound_set_min_distance(&slot->sound, min_distance);
+  ma_sound_set_max_distance(&slot->sound, max_distance);
+  ma_sound_set_position(&slot->sound, at.x, impl_->vertical_level_height > 0.0f ? -at.z : at.y, 0.0f);
+  ma_sound_set_volume(&slot->sound, volume);
+  ma_sound_set_pitch(&slot->sound, pitch);
   ma_sound_start(&slot->sound);
   impl_->ui_sounds.push_back(std::move(slot));
 }
@@ -1361,15 +1419,48 @@ void register_audio_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).play_ui_sound(
-                p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f));
+                p.as<std::string>("sound_name"_key),
+                p.get_as<float>("volume"_key, 1.0f),
+                p.get_as<float>("pitch"_key, 1.0f));
             return dynamic{};
           },
           attr<DisplayName>("play_sound"),
           attr<Scriptable>(),
           attr<ScriptUntimed>(),
-          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float"}),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "pitch:float"}),
           attr<Description>("Play a sound once on the sfx bus, without a position and beside the sounds already "
-                            "playing. Params: \"sound_name\" (string), \"volume\" (float, default 1.0).")});
+                            "playing. Params: \"sound_name\" (string), \"volume\" (float, default 1.0), \"pitch\" "
+                            "(float, default 1.0: above it higher and faster).")});
+  proto->addMethod(
+      "play_sound_at"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<audio_manager&>(self).play_sound_at(
+                p.as<std::string>("sound_name"_key),
+                vec3{p.as<float>("x"_key), p.as<float>("y"_key), p.get_as<float>("z"_key, 0.0f)},
+                p.get_as<float>("volume"_key, 1.0f),
+                p.get_as<float>("pitch"_key, 1.0f),
+                p.get_as<float>("min_distance"_key, 1.0f),
+                p.get_as<float>("max_distance"_key, 1000.0f));
+            return dynamic{};
+          },
+          attr<DisplayName>("play_sound_at"),
+          attr<Scriptable>(),
+          attr<ScriptUntimed>(),
+          attr<ScriptArgs>(std::vector<std::string>{
+              "sound_name:str",
+              "x:float",
+              "y:float",
+              "z:float",
+              "volume:float",
+              "pitch:float",
+              "min_distance:float",
+              "max_distance:float"}),
+          attr<Description>("Play a sound once at a place of the scene, without an object; it ends with the scene. "
+                            "Params: \"sound_name\" (string), \"x\", \"y\", \"z\" (float, \"z\" default 0: the height, "
+                            "heard in a side view), \"volume\" and \"pitch\" (float, default 1.0), \"min_distance\" "
+                            "(float, default 1.0: full up to there) and \"max_distance\" (float, default 1000.0: "
+                            "silent from there).")});
   proto->addMethod(
       "stop_music"_rkey,
       method{

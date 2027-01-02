@@ -1,0 +1,51 @@
+{
+  "import": {
+    "importer": "sheet",
+    "sources": [
+      "../../art/craftpix/Chest1_D.png",
+      "../../art/craftpix/Chest2_D.png"
+    ],
+    "options": {
+      "frame": [
+        16,
+        24
+      ],
+      "pivot": [
+        8,
+        23
+      ],
+      "animations": [
+        "chest/open",
+        "chest-iron/open"
+      ],
+      "frame_rate": 10,
+      "no_prefab": true
+    }
+  },
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "chests"
+    }
+  ],
+  "output_name": "chests",
+  "filter": "nearest",
+  "padding": 2,
+  "pivots": [
+    {
+      "image": "chest",
+      "pivot_px": [
+        8.0,
+        23.0
+      ]
+    },
+    {
+      "image": "chest-iron",
+      "pivot_px": [
+        8.0,
+        23.0
+      ]
+    }
+  ]
+}

@@ -86,6 +86,12 @@ std::vector<vec2> sample_points(object& obj) {
   return out;
 }
 
+/// The level whose occluders count for @p obj standing at @p floor; a
+/// vertical-plane scene has none.
+int32_t level_under(const scene& sc, layer& lyr, const object& obj, vec2 floor) {
+  return sc.vertical_physics() ? 0 : storey_under(lyr, floor, height_of(obj)).level;
+}
+
 bool any_eye_on(const std::vector<sight::eye>& eyes, uint32_t channel) {
   return std::any_of(eyes.begin(), eyes.end(), [&](const sight::eye& e) {
     return (e.channel & channel) != 0;
@@ -214,10 +220,11 @@ bool vision_manager::occluders_of(
     frame_occluders& occluders,
     layer& lyr,
     const rect& bounds,
+    int32_t level,
     std::vector<occlusion::edge>& out) {
   if (!layer_has_occluders(lyr))
     return false;
-  occluders.gather(lyr, bounds, out);
+  occluders.gather(lyr, bounds, out, 1, level);
   return !out.empty();
 }
 
@@ -301,7 +308,7 @@ std::vector<sight::eye> vision_manager::gather_eyes(scene& sc, frame_occluders& 
           const rect bounds{
               {e.position.x - r, e.position.y - r},
               {e.position.x + r, e.position.y + r}};
-          if (occluders_of(occluders, lyr, bounds, edges))
+          if (occluders_of(occluders, lyr, bounds, level_under(sc, lyr, obj, e.position), edges))
             e.row = row_for(edges, e.position, r, e.mask, bias);
           eyes.push_back(std::move(e));
         });
@@ -362,9 +369,9 @@ std::vector<sight::light> vision_manager::gather_lights(scene& sc, frame_occlude
             const rect bounds{
                 {out.position.x - r, out.position.y - r},
                 {out.position.x + r, out.position.y + r}};
-            if (occluders_of(occluders, lyr, bounds, edges))
+            if (occluders_of(occluders, lyr, bounds, level_under(sc, lyr, obj, out.position), edges))
               out.row = row_for(edges, out.position, r, out.mask, bias);
-          } else if (occluders_of(occluders, lyr, {{-1e9f, -1e9f}, {1e9f, 1e9f}}, edges)) {
+          } else if (occluders_of(occluders, lyr, {{-1e9f, -1e9f}, {1e9f, 1e9f}}, 0, edges)) {
             out.edges = std::move(edges);
           }
         }
@@ -419,7 +426,7 @@ float vision_manager::visibility_of(scene& sc, object& obj, uint32_t channel) {
   return visibility_in(gather(sc, false), obj, channel);
 }
 
-bool vision_manager::line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask) {
+bool vision_manager::line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask, int32_t level) {
   const rect bounds{
       {std::min(a.x, b.x), std::min(a.y, b.y)},
       {std::max(a.x, b.x), std::max(a.y, b.y)}};
@@ -428,7 +435,7 @@ bool vision_manager::line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask) {
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     resolve_tilesets(lyr);
     if (layer_has_occluders(lyr))
-      next = gather_occluder_edges(lyr, bounds, edges, next);
+      next = gather_occluder_edges(lyr, bounds, edges, next, level);
   });
   return sight::segment_clear(edges, a, b, mask, config_bias());
 }
@@ -624,7 +631,9 @@ void vision_manager::update_targets(scene& sc, const world& w, float dt) {
         [&](object& obj, sight_target_component& target) {
           sight_state& s = target.state();
           s.visibility = visibility_in(w, obj, target.channel());
-          const bool seen = s.visibility > 0.0f;
+          // Fractions are multiples of a fifth: the slack is for rounding.
+          const bool seen = s.visibility > 0.0f &&
+              s.visibility >= target.visible_threshold() - 1e-3f;
           if (seen) {
             s.since_seen = 0.0f;
             s.ever_seen = true;
@@ -776,15 +785,16 @@ void register_vision_manager() {
       "Fraction of the sample points of object {object} (an id) seen.");
   add(
       "line_of_sight",
-      {"x0:float", "y0:float", "x1:float", "y1:float", "mask:int"},
+      {"x0:float", "y0:float", "x1:float", "y1:float", "mask:int", "level:int"},
       [](vision_manager& vm, scene& sc, const dynamic& p) {
         return value_reply(vm.line_of_sight(
             sc,
             point_of(p, "x0"_key, "y0"_key),
             point_of(p, "x1"_key, "y1"_key),
-            bits_of(p, "mask"_key)));
+            bits_of(p, "mask"_key),
+            p.get_as<int32_t>("level"_key, 0)));
       },
-      "Whether no occluder of {mask} crosses the segment.");
+      "Whether no occluder of {mask} standing on {level} (default 0) crosses the segment.");
   add(
       "light_level",
       {"x:float", "y:float"},

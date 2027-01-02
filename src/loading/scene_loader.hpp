@@ -27,6 +27,10 @@ class deferred_capable_renderer;
 class scene_loader;
 using scene_loader_ptr = std::shared_ptr<scene_loader>;
 
+/// @brief Name the project's loading screen (config "loading.scene") is loaded
+///        under. Shown at startup and by `genie.scene.load()`.
+inline constexpr const char* kLoadingScreenName = "__loading";
+
 /// @brief Parameters of one scene_loader::load_async().
 struct scene_load_request {
   std::string path; ///< Resource-relative scene file.

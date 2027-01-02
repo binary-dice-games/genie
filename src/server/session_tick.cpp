@@ -261,11 +261,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // Only the active scene is simulated (spec/35_async_loading section 4).
   const scene_ptr previous = gs.ticked_scene;
   const bool had_scene = gs.has_ticked_scene;
-  scene_ptr active = mgs.begin_scene_frame();
+  auto* scene_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
+  scene_ptr active = mgs.begin_scene_frame(scene_gpu);
   // A scene change, Play and Stop start the performance history over
   // (spec/38_performance_panel section 6).
   const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
-  if ((had_scene && previous != active) || (mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now))
+  if ((had_scene && previous != gs.ticked_scene) || (mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now))
     perf::monitor::instance().clear();
 #ifndef GENIE_PLAYER_ONLY
   // Play starts and Stop discards a fresh global tree, so a play session
@@ -282,6 +283,21 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;
   bool simulate = gs.simulation_now() == context::simulation_state::running;
+  // The scene's assets are still loading: it starts once they are there
+  // (spec/35_async_loading section 5). No manager runs, so its first frame
+  // finds them all; the clocks restart so the wait is not simulated.
+  const auto wait_for_scene = [&] {
+    if (gs.network_manager)
+      gs.network_manager->keep_alive();
+    mgs.simulation_clock_reset.store(true, std::memory_order_release);
+    gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
+    perf::monitor::instance().set_running(false);
+    publish_session_counters(gs, gs.ticked_scene.get());
+  };
+  if (gs.scene_waiting) {
+    wait_for_scene();
+    return;
+  }
   // A running simulation (play mode, the GameShell) must redraw continuously,
   // not only on input: keep the session dirty so the render loop schedules
   // the next frame (at the server's max fps, config "render.fps"). 2, not 1:
@@ -408,7 +424,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // The host moved us to another scene, perhaps under the same name: end the
     // old one now, before its scripts are matched with the new objects.
     if (gs.scene_manager && gs.scene_manager->active_scene() != active)
-      active = mgs.begin_scene_frame();
+      active = mgs.begin_scene_frame(scene_gpu);
+    if (gs.scene_waiting) {
+      wait_for_scene();
+      return;
+    }
   }
   // Predicted simulations (spec/46_network_prediction) run here at a fixed
   // rate, offline too.

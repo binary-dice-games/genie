@@ -1,0 +1,85 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Opens at the touch of a hero. What it holds falls out to the south: leave that cell free."
+        }
+      },
+      {
+        "class": "AnimatedSpriteComponent",
+        "fields": {
+          "animation": "open",
+          "frame_rate": 10.0,
+          "image": "textures/chests.atlas#chest",
+          "loop": false,
+          "playing": false
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "max_distance": 340.0,
+          "min_distance": 120.0,
+          "sound_name": "audio/sfx/chest.wav"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "collision_layer": "Default",
+          "height": 9.0,
+          "offset": [0.0, -4.0],
+          "width": 14.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Chest",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/chest.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "image": "textures/chests.atlas#chest",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Chest",
+      "sibling_order": 1,
+      "tags": "chest"
+    },
+    "node": "#4603a349"
+  }
+}

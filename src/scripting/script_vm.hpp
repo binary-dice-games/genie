@@ -28,17 +28,19 @@ namespace bdg::genie {
 /// @brief Resource limits for one VM (DESIGN 5.5). Read from
 ///        `genie::config` (`scripting.*`) by from_config().
 struct script_limits {
-  int callback_ms = 20; ///< CPU budget per VM entry.
-  int frame_ms = 50; ///< Budget per frame for the whole VM.
-  int load_ms = 1000; ///< Budget to load one script and what it imports.
-  /// How many times over a CPU budget a script may run before it is stopped.
-  /// `genie.time.left` still counts down the plain budget. Above 1 in the
-  /// browser: scripts run slower there, on machines the author never sees, and
-  /// a stopped script never comes back.
+  /// Budgets: what scripts should take, for a smooth picture.
+  /// `genie.time.left` counts them down; nothing is stopped or left out for
+  /// running over one.
+  int callback_ms = 20; ///< Per VM entry.
+  int frame_ms = 50; ///< Per frame, for the whole VM.
+  /// The limit: a VM entry (a callback, or loading a script) that runs so long
+  /// is stuck in an endless loop, and is stopped. Far above what slow work or a
+  /// busy computer takes, since a stopped script never comes back. Longer in
+  /// the browser, where scripts run slower.
 #ifdef __EMSCRIPTEN__
-  int overrun = 10;
+  int stuck_ms = 5000;
 #else
-  int overrun = 1;
+  int stuck_ms = 2000;
 #endif
   std::int64_t heap_bytes = 64ll << 20; ///< Soft heap cap.
   int max_coroutines = 64; ///< Live coroutines per instance.
@@ -46,9 +48,15 @@ struct script_limits {
   std::size_t max_source_bytes = 1u << 20; ///< Largest accepted script source.
   std::size_t storage_bytes = 1u << 20; ///< Largest genie.storage save.
 
+  /// @brief When a VM entry is stopped: `stuck_ms`, or `callback_ms` if that
+  ///        is set higher.
+  int stop_ms() const {
+    return stuck_ms > callback_ms ? stuck_ms : callback_ms;
+  }
+
   /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
-  ///        `scripting.load_ms`, `scripting.overrun`,
-  ///        `scripting.heap_mb`, ... falling back to the defaults above.
+  ///        `scripting.stuck_ms`, `scripting.heap_mb`, ... falling back to the
+  ///        defaults above.
   static script_limits from_config();
 };
 
@@ -61,7 +69,7 @@ class script_error : public std::runtime_error {
 /// @brief Outcome of one VM entry: success, or a formatted Python error.
 struct script_result {
   bool ok = true;
-  bool timed_out = false; ///< The CPU budget was exceeded.
+  bool timed_out = false; ///< Stopped: it ran for script_limits::stop_ms().
   std::string error; ///< Traceback text when `!ok`.
 
   explicit operator bool() const {
@@ -115,13 +123,10 @@ class script_vm {
     return limits_;
   }
 
-  /// @brief The time limit of an outermost VM entry.
+  /// @brief Whose budget an outermost VM entry uses up.
   enum class budget {
-    callback, ///< `callback_ms`, within what is left of `frame_ms`.
-    /// `load_ms`, not taken from the frame's: compiling a script and its
-    /// imports. Cut short it would leave modules half filled for every
-    /// script that imports them.
-    load,
+    callback, ///< That of the frame.
+    load, ///< None: compiling a script and its imports happens once.
   };
 
   void set_print_sink(print_sink sink);
@@ -129,7 +134,7 @@ class script_vm {
   /**
    * @brief Execute @p source in module @p module (created on first use).
    * @param filename Shown in tracebacks.
-   * @param b         Which time limit applies.
+   * @param b         Whose time it takes.
    */
   script_result exec(
       std::string_view source,
@@ -139,7 +144,7 @@ class script_vm {
 
   /**
    * @brief Execute @p source as the whole new content of @p module (created
-   *        on first use), within the load budget.
+   *        on first use), as `budget::load`.
    *
    * The module stays the same object: scripts that imported it see the new
    * content. What it held before is gone, or is put back when the source
@@ -198,17 +203,18 @@ class script_vm {
   /// @brief Heap growth below which step_garbage_collection() starts nothing.
   static constexpr std::int64_t kMinGcGrowth = 1ll << 20;
 
-  /// @brief Reset the per-frame CPU budget. Called once per tick.
+  /// @brief Reset the per-frame budget. Called once per tick.
   void begin_frame();
-  /// @brief Milliseconds left before the frame's scripts are stopped
-  ///        (`frame_ms` times `overrun`).
-  double frame_budget_remaining_ms() const;
-  /// @brief Milliseconds left of the running callback's budget, not counting
-  ///        the allowed overrun; 0 when none runs.
-  double callback_remaining_ms() const;
-  bool frame_budget_exhausted() const {
-    return frame_budget_remaining_ms() <= 0.0;
+  /// @brief Milliseconds scripts ran since begin_frame().
+  double frame_used_ms() const {
+    return frame_used_ms_;
   }
+  /// @brief Milliseconds left of the frame's budget; negative when over it.
+  double frame_budget_remaining_ms() const;
+  /// @brief Milliseconds left of the running callback's budget
+  ///        (`callback_ms`, within what was left of `frame_ms`); 0 when over
+  ///        it, and when none runs.
+  double callback_remaining_ms() const;
 
   /// @brief Sorted names of every built-in (sandbox snapshot test).
   std::vector<std::string> builtin_names();
@@ -246,8 +252,8 @@ class script_vm {
   /**
    * @brief Suspend the watchdog and CPU budgets while the debugger holds the
    *        VM paused (DESIGN 4.2). Call inside an entry; pair with
-   *        resume_limits(), which re-arms the remaining callback budget and
-   *        excludes the paused time from the frame budget.
+   *        resume_limits(), which re-arms the remaining time and excludes the
+   *        pause from the budgets.
    */
   void suspend_limits();
   /// @brief See suspend_limits().
@@ -266,9 +272,8 @@ class script_vm {
 
   /**
    * @brief RAII VM entry: process-wide lock, VM switch, and (for the
-   *        outermost entry) the watchdog deadline -- the smaller of the
-   *        per-callback budget and the remaining frame budget, or the load
-   *        budget.
+   *        outermost entry) the watchdog deadline
+   *        (script_limits::stop_ms()).
    *
    * Code inside an entry may call the PocketPy C API directly. Nested
    * entries share the outer deadline.
@@ -297,10 +302,9 @@ class script_vm {
   };
 
   /**
-   * @brief RAII: stops the script limits' clocks while the engine does slow
-   *        work a script asked for (opening a network session, name
-   *        lookups). The limits are there to stop runaway scripts, so that
-   *        time counts neither for the callback nor for the frame budget.
+   * @brief RAII: stops the clocks of the limit and the budgets while the
+   *        engine does slow work a script asked for (opening a network session,
+   *        name lookups): that time is not the script's.
    *
    * Use inside an entry, around engine code only: no Python runs in between.
    */
@@ -334,7 +338,7 @@ class script_vm {
   double frame_used_ms_ = 0.0;
   int depth_ = 0;
   std::int64_t entry_start_ns_ = 0;
-  std::int64_t overrun_ns_ = 0; ///< The part of the running entry's deadline beyond its budget.
+  std::int64_t budget_ns_ = 0; ///< What the running entry should take.
 #if GENIE_ENABLE_SCRIPT_DEBUGGER
   debug_hook* debug_hook_ = nullptr;
   std::int64_t paused_at_ns_ = 0;

@@ -173,6 +173,32 @@ TEST_F(VisionManagerTest, GraceTimeKeepsATargetVisible) {
   EXPECT_FALSE(target->state().visible);
 }
 
+TEST_F(VisionManagerTest, VisibleThresholdWantsMoreThanOneSample) {
+  add_viewer();
+  add_wall(50);
+  auto enemy = add_object("Enemy", {100, 0});
+  auto footprint = add<genie::occluder_component>(*enemy, "OccluderComponent"_key);
+  (*footprint)["source"_key] = "Footprint"_key;
+  (*footprint)["footprint_width"_key] = 4.0f;
+  (*footprint)["footprint_depth"_key] = 200.0f; // its ends stick out beside the wall
+  (*footprint)["light_mask"_key] = int32_t{0};
+  auto target = add<genie::sight_target_component>(*enemy, "SightTargetComponent"_key);
+  (*target)["grace_time"_key] = 0.0f;
+  vision->tick(*sc, 0.1f);
+  const float part = target->state().visibility;
+  ASSERT_GT(part, 0.0f);
+  ASSERT_LT(part, 1.0f);
+  EXPECT_TRUE(target->state().visible); // 0: any part
+
+  (*target)["visible_threshold"_key] = part;
+  vision->tick(*sc, 0.1f);
+  EXPECT_TRUE(target->state().visible);
+  (*target)["visible_threshold"_key] = part + 0.1f;
+  vision->tick(*sc, 0.1f);
+  EXPECT_FALSE(target->state().visible);
+  EXPECT_FLOAT_EQ(target->state().visibility, part);
+}
+
 TEST_F(VisionManagerTest, MapRemembersWhatWasSeenAndIsSaved) {
   auto viewer = add_viewer();
   add_wall(50);
@@ -215,6 +241,31 @@ TEST_F(VisionManagerTest, IlluminationIsSeparateFromVisibility) {
   (*viewer)["requires_light"_key] = true;
   EXPECT_EQ(vision->why(*sc, {20, 0}), sight::verdict::dark);
   EXPECT_TRUE(vision->can_see(*sc, {-100, 0}));
+}
+
+// An eye on a platform looks over the blocks of the ground below, and is stopped
+// by what stands on the platform's own level (spec/54_tilemap_levels 3.6).
+TEST_F(VisionManagerTest, AnEyeOnAPlatformSeesOverLowerBlocks) {
+  (*sc)["cell_size"_key] = 16.0f; // blocks need a map on the scene's grid
+  auto ground = add_object("Ground", {0, 0});
+  auto map = add<genie::tilemap_component>(*ground, "TilemapComponent"_key);
+  const genie::block_ref cube{*genie::parse_block_shape("cube"), 0, true, {}, 1};
+  map->set_blocks({{0, 0}}, 0, cube);  // the platform
+  map->set_blocks({{4, -1}, {4, 0}, {4, 1}}, 0, cube); // east: a wall on the ground
+  map->set_blocks({{-4, -1}, {-4, 0}, {-4, 1}}, 0, cube); // west: one level taller
+  map->set_blocks({{-4, -1}, {-4, 0}, {-4, 1}}, 1, cube);
+  auto eye = add_object("Viewer", {8, 8});
+  auto viewer = add<genie::vision_component>(*eye, "VisionComponent"_key);
+  (*viewer)["range"_key] = 200.0f;
+  const auto stand_at = [&](float z) {
+    (*eye->find_component("PoseComponent"_key))["position"_key] = std::vector<float>{8, 8, z};
+  };
+  stand_at(16.0f);
+  EXPECT_TRUE(vision->can_see(*sc, {120, 8}));
+  EXPECT_FALSE(vision->can_see(*sc, {-120, 8}));
+  EXPECT_TRUE(vision->line_of_sight(*sc, {8, 8}, {120, 8}, 1, 1));
+  EXPECT_FALSE(vision->line_of_sight(*sc, {8, 8}, {-120, 8}, 1, 1));
+  EXPECT_FALSE(vision->line_of_sight(*sc, {40, 8}, {120, 8}));
 }
 
 TEST_F(VisionManagerTest, TilemapAnswersSightAsTileProperties) {

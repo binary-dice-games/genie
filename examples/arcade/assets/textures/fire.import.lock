@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "ea4a306115a6a09e",
+  "inputs": [
+    {"path":"art/craftpix/Fire1.png","hash":"8404baa3a7acce5e"}
+  ],
+  "outputs": [
+    {"path":"textures/fire.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"fire"}],"output_name":"fire","filter":"nearest","padding":2,"pivots":[{"image":"fire","pivot_px":[8.0,15.0]}]}},
+    {"path":"textures/fire/fire_color.png","hash":"17c2d7ace10af7a3"},
+    {"path":"textures/fire/fire_color_burn_01.png","hash":"17c2d7ace10af7a3"},
+    {"path":"textures/fire/fire_color_burn_02.png","hash":"72a3e803e3903b28"},
+    {"path":"textures/fire/fire_color_burn_03.png","hash":"eb232556dce48292"},
+    {"path":"textures/fire/fire_color_burn_04.png","hash":"e24f2b7043ca71af"},
+    {"path":"textures/fire/fire_color_burn_05.png","hash":"12b0a28f512cdf99"},
+    {"path":"textures/fire/fire_color_burn_06.png","hash":"3fe93e24cd94bf05"},
+    {"path":"textures/fire/fire_color_burn_07.png","hash":"cd03f938df288eeb"},
+    {"path":"textures/fire/fire_color_burn_08.png","hash":"1786e6a9c3e54c9b"}
+  ]
+}

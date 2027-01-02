@@ -168,6 +168,11 @@ const char* const kGestureValues[] = {"x", "y", "delta_x", "delta_y", "value_x",
 void add_action(tool_context& tc, input_plan& plan, const json& e) {
   require_running(tc);
   const std::string path = text_field(e, "action");
+  const int64_t player = e.value("player", int64_t{0});
+  if (player != 0 && tc.ctx.input_manager->player_device(static_cast<int>(player)).empty())
+    throw tool_error("not_found", "there is no player " + std::to_string(player),
+        "list_input_actions shows the players; one joins with its device, e.g. a gamepad event of send_input");
+  const std::string target = injected_action_name(path, static_cast<int>(player));
   const auto actions = tc.ctx.input_manager->list_actions();
   const auto info = std::find_if(
       actions.begin(), actions.end(), [&](const input_action_info& a) { return a.map + "/" + a.name == path; });
@@ -190,11 +195,11 @@ void add_action(tool_context& tc, input_plan& plan, const json& e) {
     for (const char* name : kGestureValues)
       if (e.contains(name))
         g.values[name] = number(e, name, 0.0f);
-    plan.add(step_kind::gesture, path).gesture_value = std::move(g);
+    plan.add(step_kind::gesture, target).gesture_value = std::move(g);
     return;
   }
   if (e.value("release", false)) {
-    plan.add(step_kind::action_clear, path);
+    plan.add(step_kind::action_clear, target);
     return;
   }
   injected_action value;
@@ -211,11 +216,11 @@ void add_action(tool_context& tc, input_plan& plan, const json& e) {
     value.x = number(e, "x", 0.0f);
     value.y = number(e, "y", 0.0f);
   }
-  plan.add(step_kind::action, path).action = value;
+  plan.add(step_kind::action, target).action = value;
   if (e.value("hold", false))
     return;
   plan.wait(milliseconds(e, "hold_ms", 100));
-  plan.add(step_kind::action_clear, path);
+  plan.add(step_kind::action_clear, target);
 }
 
 void add_key(input_plan& plan, const json& e) {
@@ -247,15 +252,26 @@ void add_key(input_plan& plan, const json& e) {
 }
 
 void add_gamepad(input_plan& plan, const json& e) {
+  const int64_t gamepad = e.value("gamepad", int64_t{1});
+  if (gamepad < 1 || gamepad > input_controls::kMaxGamepads)
+    throw tool_error("out_of_range", "'gamepad' must be between 1 and 8");
+  if (e.contains("connected")) {
+    injected_step& s = plan.add(step_kind::gamepad);
+    s.ms = static_cast<int>(gamepad);
+    s.down = e["connected"].get<bool>();
+    if (!e.contains("control"))
+      return;
+  }
   const std::string control = text_field(e, "control");
   if (!input_controls::is_valid_control("gamepad", control))
     throw tool_error("invalid_argument", "unknown gamepad control \"" + control + "\"",
         "button_south, button_east, dpad_up, left_stick_x, right_trigger, ...");
-  plan.set(step_kind::control, control, number(e, "value", 1.0f));
+  const std::string name = injected_control_name(static_cast<int>(gamepad), control);
+  plan.set(step_kind::control, name, number(e, "value", 1.0f));
   if (e.value("hold", false))
     return;
   plan.wait(milliseconds(e, "hold_ms", 100));
-  plan.set(step_kind::control, control, 0.0f);
+  plan.set(step_kind::control, name, 0.0f);
 }
 
 /// A finger on the touch screen: `{type: touch_down | touch_move | touch_up, finger?, x, y | world}`.
@@ -486,7 +502,14 @@ json list_input_actions(tool_context& tc, const json&) {
       j["value"] = json::array({info.value.x, info.value.y});
     out.push_back(std::move(j));
   }
-  return {{"actions", std::move(out)},
+  json players = json::array();
+  for (const input_player& p : tc.ctx.input_manager->players())
+    players.push_back({{"player", p.number}, {"device", p.device}});
+  json gamepads = json::array();
+  for (int i = 1; i <= input_controls::kMaxGamepads; ++i)
+    if (tc.ctx.input_manager->gamepad_connected(i))
+      gamepads.push_back(i);
+  return {{"actions", std::move(out)}, {"players", std::move(players)}, {"gamepads", std::move(gamepads)},
       {"running", tc.ctx.simulation_now() == context::simulation_state::running}};
 }
 
@@ -496,6 +519,7 @@ json typed(const char* type, const char* description) {
 
 json action_properties() {
   json p = {{"action", typed("string", "\"<map>/<action>\", see list_input_actions.")},
+      {"player", typed("integer", "Of this local player (see list_input_actions); default 0, of none.")},
       {"pressed", typed("boolean", "Button actions (default true).")},
       {"value", typed("number", "axis1d actions, usually -1 to 1.")},
       {"x", typed("number", "axis2d actions (right is positive); also a gesture's position.")},
@@ -527,7 +551,8 @@ void register_input_tools(tool_registry& reg) {
         "and touch bindings, several fingers at once; they do not move the pointer, so click presses the game's menus; "
         "{type: wheel, x, y, dy, dx?}, dy > 0 scrolls up; {type: key, key, modifiers?: [ctrl, shift, alt], hold_ms?, "
         "action?: press | down | up}; {type: text, text} types into the focused field; {type: gamepad, control, "
-        "value?, hold_ms?, hold?}; {type: action, ...as send_action}; {type: wait, ms}; {type: release_all}. Keys "
+        "value?, hold_ms?, hold?, gamepad?: 1-8, connected?} plugs that gamepad in, connected: false unplugs it; "
+        "{type: action, ...as send_action}; {type: wait, ms}; {type: release_all}. Keys "
         "still down at the end are released unless keep_held. Prefer the editing tools for changing scenes: input "
         "is for playing the game and for checking the editor's interface.";
     d.input_schema = {{"type", "object"},

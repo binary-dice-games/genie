@@ -42,6 +42,8 @@ struct app_client_options {
   net_request net{};
   /// `--lang`; empty: the saved choice, then the system language.
   std::string language{};
+  /// Called once setup() is over, before the first wait for the quit.
+  std::function<void()> on_ready{};
 };
 
 /**
@@ -57,6 +59,9 @@ struct app_client_options {
  *  4. with a `net_request`, `network_manager.host` or `.connect` on the
  *     loaded scene (joining is asynchronous: the scene is replaced by the
  *     host's once connected).
+ *
+ * In game mode it returns once the scene runs, its assets loaded, so the
+ * ready marker and `--exit_after_frames` count from there.
  *
  * `run()` (inherited) connects, calls `setup()`, prints
  * `[genie] project ready`, then waits until @p should_quit returns true.
@@ -94,6 +99,10 @@ class app_client : public genie::client {
   void on_session() override;
 
  private:
+  /// Loads the first scene in the background while the loading screen shows.
+  void load_behind_screen(const std::string& name);
+  /// Game mode: returns once the scene runs, all it needs loaded.
+  void wait_for_start();
   void start_network();
 
   app_client_options options_;

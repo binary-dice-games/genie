@@ -40,7 +40,26 @@ Language selector switches it).
 | `UiTouchControlsComponent`, `UiTouchButtonComponent`, `UiTouchStickComponent` | On-screen buttons and analog sticks for touch screens ([below](#touch-controls)). |
 
 Text is a `TextComponent`; images and nine-sliced frames are a
-`SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
+`SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`. Without an
+image it is an area in its color: a bar, a backdrop, a curtain.
+
+### Pictures from one sheet
+
+Asset packs often put frames, bars and icons of many sizes on one image. Keep it whole
+and name the rectangles to cut out in the `.meta` of the atlas:
+
+```json
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "ui"}],
+ "output_name": "ui", "filter": "nearest", "padding": 2,
+ "slices": [{"image": "sheet", "pieces": [
+   {"name": "window", "rect": [16, 16, 48, 48]}, {"name": "bar", "rect": [16, 80, 48, 16]}]}],
+ "borders": [{"image": "window", "border": [8, 16, 8, 8]}]}
+```
+
+`rect` is `[x, y, width, height]` in pixels from the top left. Each piece is then an image like
+any other (`textures/ui.atlas#window`): `borders` makes it a nine-slice, `pivots` moves its
+pivot. Names cannot contain `_`. A sheet of equal cells needs no names:
+`"tile_size"`, with `"offset"` and `"spacing"`, cuts them all ([tilemaps.md](tilemaps.md#making-a-tileset)).
 
 Use `sort_mode` `Index` on screen-space UI layers so elements draw in
 hierarchy order.
@@ -116,7 +135,7 @@ drive [input actions](../spec/12_input/DESIGN.md), so the game's scripts stay as
 
 | Component | Field | Meaning |
 |---|---|---|
-| `UiTouchControlsComponent` | `show` | `Touch`: on touch screens, unless a gamepad is in use; a computer shows them once its screen is touched. `Always`: on every device. |
+| `UiTouchControlsComponent` | `show` | `Touch`: on touch screens, unless a gamepad is in use; a computer shows them once its screen is touched. They stay while a [local player](input.md#local-players) has the device `touch`, whatever the others use. `Always`: on every device. |
 | Button and stick | `action` | `"<map>/<action>"`, or an action's name in any map. The control is *Disabled* while no enabled map has it. |
 | `UiTouchButtonComponent` | `value` | What an axis action gets while it is held, e.g. -1 for left. |
 | `UiTouchStickComponent` | `axes` | `Both`, `Horizontal` or `Vertical`. |

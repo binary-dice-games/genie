@@ -1,0 +1,28 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "dungeon"
+    }
+  ],
+  "output_name": "dungeon",
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "kit",
+      "tile_size": [
+        16,
+        16
+      ]
+    },
+    {
+      "image": "own",
+      "tile_size": [
+        16,
+        16
+      ]
+    }
+  ]
+}

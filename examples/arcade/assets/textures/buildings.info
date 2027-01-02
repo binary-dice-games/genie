@@ -1,0 +1,4 @@
+{
+  "description": "The four buildings monsters come out of: whole, cracked, broken and a heap. The pivot is the middle of their 2 x 2 cells.",
+  "notes": "Made by tools/make_art.py."
+}

@@ -1,0 +1,4 @@
+{
+  "description": "Turns a monster's colors by hue and saturation, and flashes it white when it is hit.",
+  "notes": "The values of each strain are in docs/ART_GUIDE.md, section 5."
+}

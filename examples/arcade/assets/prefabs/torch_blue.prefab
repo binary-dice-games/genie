@@ -1,0 +1,170 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 0.0, 3.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "image": "textures/things.atlas#torch",
+              "pivot_source": "Image"
+            }
+          }
+        ],
+        "fields": {
+          "name": "Holder"
+        },
+        "key": "#1366a8d0",
+        "node": "#4fb527df"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AnimatedSpriteComponent",
+            "fields": {
+              "animation": "burn",
+              "frame_rate": 12.0,
+              "image": "textures/fire.atlas#fire"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, 0.1, 9.0]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "pivot_source": "Image",
+              "shader_name": "shaders/strain.shader",
+              "shader_params": {
+                "$obj": {
+                  "fields": {
+                    "flash": [0.0],
+                    "hue": [0.5],
+                    "saturation": [1.0]
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "fields": {
+          "name": "Flame",
+          "sibling_order": 1
+        },
+        "key": "#47005a5c",
+        "node": "#a81be8d5"
+      },
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "The light of the flame: 24 above the floor, 4 before the wall."
+            }
+          },
+          {
+            "class": "LightComponent",
+            "fields": {
+              "color": [0.25, 0.69, 1.0],
+              "floor_pivot": [0.0, 36.0],
+              "inner_range": 40.0,
+              "occlusion": true,
+              "occlusion_softness": 3.0,
+              "range": 110.0
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [0.0, -32.0, 0.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Glow",
+          "sibling_order": 2
+        },
+        "key": "#2af46295",
+        "node": "#05121e6f"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A torch with a cold blue flame, for levels 7 to 9; else the same as torch."
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "loop": true,
+          "max_distance": 260.0,
+          "min_distance": 40.0,
+          "sound_name": "audio/sfx/fire.ogg",
+          "volume": 0.5
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Torch",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/torch.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "TriggerComponent",
+        "fields": {
+          "collides_with": "Hero",
+          "radius": 14.0,
+          "shape": "Circle"
+        }
+      }
+    ],
+    "fields": {
+      "name": "TorchBlue"
+    },
+    "node": "#98430f30"
+  }
+}

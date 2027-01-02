@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Plays short sounds, at a place or for all; a module, not a behaviour.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

@@ -57,6 +57,8 @@ void register_sight_target() {
       "Draw the object and its children only while a viewer sees it.", 1);
   add("fade_time"_rkey, 0.15f, "Fade Time", "Seconds to fade in or out.", 2);
   add("grace_time"_rkey, 0.1f, "Grace Time", "Seconds it stays visible after the last sight of it.", 3);
+  add("visible_threshold"_rkey, 0.0f, "Visible Threshold",
+      "How much of it must be seen to count as visible: 0 any part, 0.5 half, 1 all of its floor point and footprint corners.", 4);
 
   using method_fn = dynamic (*)(dynamic&, const dynamic&);
   auto add_method = [&](const char* name, method_fn fn, const char* description) {

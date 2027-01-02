@@ -1,0 +1,64 @@
+{
+  "fields": {
+    "description": "Shown while another scene loads: one word on black."
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Screen"
+      },
+      "key": "Screen",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.0, 0.0, 0.0, 1.0],
+                "orthographic_size": 120.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Main Camera"
+          },
+          "id": "#a51aa655",
+          "key": "#e15d5d02"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "align": "Center",
+                "color": [0.9, 0.86, 0.78, 1.0],
+                "font_name": "fonts/tiny.otf",
+                "font_size": 16.0,
+                "height": 20.0,
+                "text": "LOADING",
+                "vertical_align": "Middle",
+                "width": 160.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Text",
+            "sibling_order": 1
+          },
+          "id": "#c47e7fb9",
+          "key": "#aa51ee2c"
+        }
+      ]
+    }
+  ]
+}

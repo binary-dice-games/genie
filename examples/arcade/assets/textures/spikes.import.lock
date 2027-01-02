@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "importer": "sheet",
+  "version": 1,
+  "settings": "f5469b180dc1f1cc",
+  "inputs": [
+    {"path":"art/craftpix/Spikes.png","hash":"8e004017f4d65a83"}
+  ],
+  "outputs": [
+    {"path":"textures/spikes.meta","document":{"toolchain":"texture_atlas","sources":[{"role":"images","path":"spikes"}],"output_name":"spikes","filter":"nearest","padding":2,"pivots":[{"image":"spikes","pivot_px":[8.0,8.0]}]}},
+    {"path":"textures/spikes/spikes_color.png","hash":"cb2b30ffa01d6ee7"},
+    {"path":"textures/spikes/spikes_color_rise_01.png","hash":"cb2b30ffa01d6ee7"},
+    {"path":"textures/spikes/spikes_color_rise_02.png","hash":"c6ac664a41678069"},
+    {"path":"textures/spikes/spikes_color_rise_03.png","hash":"b69d0d2660943cb7"},
+    {"path":"textures/spikes/spikes_color_rise_04.png","hash":"26e8ceb7719930a5"},
+    {"path":"textures/spikes/spikes_color_rise_05.png","hash":"dffea5e5de1a8fe2"},
+    {"path":"textures/spikes/spikes_color_rise_06.png","hash":"8e433a395b72e004"}
+  ]
+}

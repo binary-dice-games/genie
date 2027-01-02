@@ -106,9 +106,8 @@ class ScriptManagerTest : public ::testing::Test {
         "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
   }
 
-  // Generous CPU budgets by default: tests run in parallel (and under
-  // Node for wasm), where a busy machine can exceed the 20 ms production
-  // budget. Tests about timeouts pass their own limits.
+  // Generous limits by default: tests run in parallel (and under Node for
+  // wasm). Tests about timeouts pass their own limits.
   static genie::script_limits relaxed_limits() {
     genie::script_limits limits;
     limits.callback_ms = 2000;
@@ -484,8 +483,7 @@ class Link(Behaviour):
 
 TEST_F(ScriptManagerTest, UntimedMethodsDoNotCountForTheLimits) {
   genie::script_limits limits;
-  limits.callback_ms = 400;
-  limits.frame_ms = 10000;
+  limits.stuck_ms = 400;
   make_manager(limits);
   auto proto = dynamic_ptr{"SlowTestComponent"_rkey, {}};
   const auto work = [](dynamic&, const dynamic&) -> dynamic {
@@ -625,6 +623,116 @@ class Mover(Behaviour):
   ASSERT_TRUE(kinds);
   EXPECT_EQ(kinds->get_as<std::string>("jump"_key), "sound");
   EXPECT_EQ(kinds->get_as<std::string>("speed"_key), "float");
+}
+
+TEST_F(ScriptManagerTest, AParamChangedWhileRunningReachesTheScript) {
+  write("scripts/live.py", R"(
+from genie import Behaviour, Param, vec2, SoundRef
+class Live(Behaviour):
+    speed: float = Param(5.0)
+    label: str = 'default'
+    way: vec2 = vec2(1, 2)
+    jump: SoundRef = SoundRef('sfx/jump.wav')
+    def on_create(self):
+        self.told = ''
+        self.ticks = 0
+    def on_param_changed(self, name):
+        self.told += name + '=' + str(getattr(self, name)) + ' ' + self.label + ';'
+    def on_tick(self, dt):
+        self.ticks += 1
+        self.x = self.way.x
+        self.sound = str(self.jump)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/live.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  sc->set_param(0, "speed"_key, field{7.5f});
+  frames(2);
+  EXPECT_EQ(var<std::string>(*obj, "told"), "");
+
+  // All are set before the first is told, and the script goes on as it was.
+  sc->set_param(0, "speed"_key, field{int32_t{9}});
+  sc->set_param(0, "label"_key, field{std::string{"new"}});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 9.0f);
+  EXPECT_EQ(var<std::string>(*obj, "told"), "speed=9.0 new;label=new new;");
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 3);
+
+  sc->set_param(0, "way"_key, field{std::vector<float>{3.0f, 4.0f}});
+  sc->set_param(0, "jump"_key, field{std::string{"sfx/high.wav"}});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "x"), 3.0f);
+  EXPECT_EQ(var<std::string>(*obj, "sound"), "sfx/high.wav");
+
+  // Without a value in the slot, and with one of a wrong type: the default.
+  auto params = sc->slot(0)->get_as<dynamic_ptr>("params"_key);
+  (*params)["speed"_key] = field{std::string{"fast"}};
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 5.0f);
+  EXPECT_EQ(slot_state(*obj), "ok");
+  sc->set_param(0, "speed"_key, field{6.0f});
+  frames(1);
+  (*sc->slot(0))["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 5.0f);
+  EXPECT_EQ(var<std::string>(*obj, "label"), "default");
+}
+
+TEST_F(ScriptManagerTest, AnUnchangedParamDoesNotOverwriteTheScript) {
+  write("scripts/own.py", R"(
+from genie import Behaviour
+class Own(Behaviour):
+    speed: float = 5.0
+    limit: float = 1.0
+    def on_tick(self, dt):
+        self.speed += 1.0
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/own.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  frames(2);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 7.0f);
+  sc->set_param(0, "limit"_key, field{2.0f});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 8.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "limit"), 2.0f);
+
+  // Also when the code is reloaded in the same frame.
+  sc->set_param(0, "limit"_key, field{3.0f});
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/own.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(R"(
+from genie import Behaviour
+class Own(Behaviour):
+    speed: float = 5.0
+    limit: float = 1.0
+    def on_tick(self, dt):
+        self.speed += 10.0
+)"));
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "speed"), 18.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "limit"), 3.0f);
+}
+
+TEST_F(ScriptManagerTest, ADisabledSlotGetsAChangedParamWhenItIsEnabled) {
+  write("scripts/off.py", R"(
+from genie import Behaviour
+class Off(Behaviour):
+    speed: float = 5.0
+    def on_create(self):
+        self.seen = 0.0
+    def on_enable(self):
+        self.seen = self.speed
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/off.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  frames(1);
+  sc->set_enabled(0, false);
+  frames(1);
+  sc->set_param(0, "speed"_key, field{8.0f});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen"), 5.0f);
+  sc->set_enabled(0, true);
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen"), 8.0f);
 }
 
 TEST_F(ScriptManagerTest, ParamAttributesReachTheSchema) {
@@ -779,8 +887,7 @@ TEST_F(ScriptManagerTest, CompileErrorIsReported) {
 
 TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   genie::script_limits limits;
-  limits.callback_ms = 50;
-  limits.frame_ms = 2000;
+  limits.stuck_ms = 50;
   make_manager(limits);
   write(
       "scripts/spin.py",
@@ -794,6 +901,101 @@ TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   EXPECT_EQ(slot_state(*spinner), "faulted");
   EXPECT_NE(slot_error(*spinner).find("TimeoutError"), std::string::npos);
   EXPECT_EQ(var<int32_t>(*good, "ticks"), 3);
+}
+
+// The budgets are for the pace: who runs when they are used up still runs, in
+// full, and is not stopped.
+TEST_F(ScriptManagerTest, ASlowScriptCostsNoOtherItsFrame) {
+  genie::script_limits limits;
+  limits.callback_ms = 1;
+  limits.frame_ms = 1;
+  limits.stuck_ms = 60000;
+  make_manager(limits);
+  auto proto = dynamic_ptr{"SlowFrameTestComponent"_rkey, {}};
+  proto->addMethod("work"_rkey, method{[](dynamic&, const dynamic&) -> dynamic {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return {};
+  }, attr<genie::Scriptable>()});
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<genie::component>("genie"_key, "SlowFrameTestComponent"_key));
+  write("scripts/slow_frame.py", R"(
+import genie
+from genie import Behaviour
+class SlowFrame(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+        self.steps = 0
+        self.late = 0
+        self.start(self.count())
+    def on_tick(self, dt):
+        self.object.get_component('SlowFrameTestComponent').work()
+        self.ticks += 1
+    def on_late_tick(self, dt):
+        self.late += 1
+    def count(self):
+        while True:
+            self.steps += 1
+            yield genie.next_frame()
+)");
+  std::vector<std::shared_ptr<genie::object>> objects;
+  for (int i = 0; i < 3; ++i) {
+    objects.push_back(add_object("Slow" + std::to_string(i), 0, 0, {"scripts/slow_frame.py"}));
+    objects.back()->set_component(
+        "SlowFrameTestComponent"_key, dynamic::create_instance("genie"_key, "SlowFrameTestComponent"_key));
+  }
+  frames(4);
+  for (const auto& obj : objects) {
+    EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+    EXPECT_EQ(var<int32_t>(*obj, "ticks"), 4);
+    EXPECT_EQ(var<int32_t>(*obj, "late"), 4);
+    EXPECT_GE(var<int32_t>(*obj, "steps"), 4);
+  }
+}
+
+// Each object of an endless loop would hold up the game as long again.
+TEST_F(ScriptManagerTest, AScriptStuckInSeveralObjectsStopsInAll) {
+  genie::script_limits limits;
+  limits.callback_ms = 1;
+  limits.stuck_ms = 50;
+  make_manager(limits);
+  write("scripts/stuck.py", R"(
+from genie import Behaviour
+class Stuck(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        while True:
+            pass
+)");
+  std::vector<std::shared_ptr<genie::object>> objects;
+  for (int i = 0; i < 6; ++i)
+    objects.push_back(add_object("Stuck" + std::to_string(i), 0, 0, {"scripts/stuck.py"}));
+  frames(1);
+  int stuck = 0;
+  for (const auto& obj : objects) {
+    EXPECT_EQ(slot_state(*obj), "faulted");
+    stuck += slot_error(*obj).find("TimeoutError") != std::string::npos ? 1 : 0;
+  }
+  EXPECT_EQ(stuck, 2);
+  auto late = add_object("Late", 0, 0, {"scripts/stuck.py"});
+  frames(1);
+  EXPECT_EQ(slot_state(*late), "faulted") << "a new object neither";
+  // Mended, the script runs in the next play session.
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/stuck.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(R"(
+from genie import Behaviour
+class Stuck(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+)"));
+  scripts_->clear();
+  frames(2);
+  for (const auto& obj : objects)
+    EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
 }
 
 TEST_F(ScriptManagerTest, ClearCallsOnDestroy) {
@@ -1976,6 +2178,164 @@ class Minter(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "missing_error"));
 }
 
+TEST_F(ScriptManagerTest, ANewObjectStartsInTheFrameThatMadeIt) {
+  // Each makes the next: in on_tick, in on_start, for a message, in a handler.
+  const auto prefab = [&](const std::string& name) {
+    write("prefabs/" + name + ".prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "New"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/)" + name + R"(.py", "enabled": true}}}}}}}}]}})"));
+  };
+  for (const char* name : {"first", "second", "third", "fourth"})
+    prefab(name);
+  write("scripts/first.py", R"(
+import genie
+from genie import Behaviour
+class First(Behaviour):
+    def on_start(self):
+        self.object.name = 'first'
+        genie.send(genie.scene.instantiate('prefabs/second.prefab'), 'make')
+    def on_tick(self, dt):
+        self.object.name = 'first ticked'
+)");
+  write("scripts/second.py", R"(
+import genie
+from genie import Behaviour
+class Second(Behaviour):
+    def on_start(self):
+        self.object.name = 'second'
+        self.subscribe('more', lambda e: genie.scene.instantiate('prefabs/fourth.prefab'))
+    def make(self):
+        genie.scene.instantiate('prefabs/third.prefab')
+        genie.publish('more')
+)");
+  for (const char* name : {"third", "fourth"})
+    write("scripts/" + std::string{name} + ".py", "from genie import Behaviour\nclass Last(Behaviour):\n"
+        "    def on_start(self):\n        self.object.name = '" + std::string{name} + "'\n");
+  write("scripts/maker.py", R"(
+import genie
+from genie import Behaviour
+class Maker(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks == 2:
+            genie.scene.instantiate('prefabs/first.prefab')
+)");
+  for (const char* name : {"first", "second", "third", "fourth"}) // as the start of a scene loads them
+    assets_->load("scripts/" + std::string{name} + ".py", "ScriptAsset"_key);
+  const auto named = [&](const std::string& name) {
+    bool found = false;
+    (*layer_->findField<dynamic_ptr>("objects"_key))->forEach([&](bdg::bison::key_t, const bdg::bison::field& f) {
+      if (f.is<dynamic_ptr>())
+        found = found || f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "") == name;
+    });
+    return found;
+  };
+  auto obj = add_object("Maker", 0, 0, {"scripts/maker.py"});
+  frames(1);
+  EXPECT_FALSE(named("first"));
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  for (const char* name : {"first", "second", "third", "fourth"})
+    EXPECT_TRUE(named(name)) << name;
+  frames(1);
+  EXPECT_TRUE(named("first ticked")) << "on_tick follows in the next frame";
+}
+
+// It has a body in the frame that made it, before its scripts start.
+TEST_F(ScriptManagerTest, AnObjectThatAppearsUnderABodyIsToldAfterItsStart) {
+  write("prefabs/pickup.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Pickup"},
+      "components": [{"class": "TriggerComponent", "fields": {"width": 10.0, "height": 10.0}},
+          {"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/pickup.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/pickup.py", R"(
+import genie
+from genie import Behaviour
+class Pickup(Behaviour):
+    def on_create(self):
+        self.did = ''
+    def on_start(self):
+        self.did += 'start '
+    def become(self):
+        self.did += 'become '
+    def on_enter(self, other):
+        self.did += 'enter ' + other.name + ' '
+        self.object.name = self.did
+    def on_tick(self, dt):
+        self.did += 'tick '
+)");
+  write("scripts/maker.py", R"(
+import genie
+from genie import Behaviour
+class Maker(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+        self.entered = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks == 2:
+            genie.send(genie.scene.instantiate('prefabs/pickup.prefab'), 'become')
+    def on_enter(self, other):
+        self.entered += 1
+)");
+  assets_->load("scripts/pickup.py", "ScriptAsset"_key); // as the start of a scene loads it
+  auto hero = add_object("Hero", 0, 0, {"scripts/maker.py"});
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*rb)["body_type"_key] = "Kinematic"_key;
+  hero->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  frames(5, /*with_physics=*/true);
+  ASSERT_EQ(slot_state(*hero), "ok") << slot_error(*hero);
+  EXPECT_EQ(var<int32_t>(*hero, "entered"), 1);
+  std::string told;
+  (*layer_->findField<dynamic_ptr>("objects"_key))->forEach([&](bdg::bison::key_t, const bdg::bison::field& f) {
+    if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "") != "Hero")
+      told = f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "");
+  });
+  EXPECT_EQ(told, "start become enter Hero ") << "once, in this order, before the first on_tick";
+}
+
+// An event of the input comes before the scripts' tick, e.g. player_joined.
+TEST_F(ScriptManagerTest, AnObjectMadeByAnEventGetsItsMessagesBeforeItsFirstTick) {
+  write("prefabs/hero.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Hero"},
+      "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
+          "0": {"$obj": {"fields": {"script": "scripts/hero.py", "enabled": true}}}}}}}}]}})"));
+  write("scripts/hero.py", R"(
+import genie
+from genie import Behaviour
+class Hero(Behaviour):
+    def on_create(self):
+        self.did = ''
+    def on_start(self):
+        self.did += 'start '
+    def become(self):
+        self.did += 'become '
+    def on_tick(self, dt):
+        genie.publish('hero_ticked', did=self.did)
+)");
+  write("scripts/choose.py", R"(
+import genie
+from genie import Behaviour
+class Choose(Behaviour):
+    seen: str = ''
+    def on_start(self):
+        self.subscribe('player_joined', self.on_joined)
+        self.subscribe('hero_ticked', self.on_ticked)
+    def on_joined(self, event):
+        genie.send(genie.scene.instantiate('prefabs/hero.prefab'), 'become')
+    def on_ticked(self, event):
+        self.seen = event['params']['did']
+)");
+  assets_->load("scripts/hero.py", "ScriptAsset"_key);
+  auto obj = add_object("Choose", 0, 0, {"scripts/choose.py"});
+  frames(1);
+  events_->send("player_joined"_key, bdg::bison::key_t{}, dynamic_ptr{std::make_shared<dynamic>()});
+  events_->dispatch();
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "seen"), "start become ");
+}
+
 TEST_F(ScriptManagerTest, MessagesToANewObjectWaitUntilItsScriptsStarted) {
   write("prefabs/shell.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Shell"},
       "components": [{"class": "ScriptComponent", "fields": {"slots": {"$obj": {"fields": {
@@ -2514,6 +2874,69 @@ class Gate(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "done"), "next:Main:");
   EXPECT_FLOAT_EQ(var<float>(*obj, "progress"), 1.0f);
   EXPECT_EQ(scenes_->active(), "Main"_key); // until the script calls set_active
+}
+
+// With a loading screen in the project (config "loading.scene"), load() shows
+// it while the level loads behind it.
+/// A scene "Main" whose script loads "level.scene", in a project whose loading
+/// screen is @p screen.
+class LoadingScreenTest : public ScriptManagerTest {
+ protected:
+  void load_level_with(const std::string& screen) {
+    for (const char* name : {"level", "wait"}) {
+      scenes_->create(bdg::bison::key_t{name});
+      scenes_->save(bdg::bison::key_t{name}, std::string{name} + ".scene");
+      scenes_->unload(bdg::bison::key_t{name});
+    }
+    genie::config::load_layers({extensions::from_json(R"({"loading": {"scene": ")" + screen + R"("}})")});
+    loader_ = genie::scene_loader::instantiate(scenes_, assets_, events_, res_);
+    genie::script_services svc;
+    svc.scenes = scenes_;
+    svc.loader = loader_;
+    svc.events = events_;
+    svc.assets = assets_;
+    svc.coroutines = coroutines_;
+    svc.resource_dir = res_;
+    scripts_ = genie::script_manager::instantiate(svc, relaxed_limits());
+    write("scripts/gate.py", R"(
+import genie
+from genie import Behaviour
+class Gate(Behaviour):
+    def on_start(self):
+        genie.scene.load('level.scene')
+)");
+    register_key_name(bdg::bison::hash("Main"), "Main");
+    add_object("Gate", 0, 0, {"scripts/gate.py"});
+  }
+
+  void TearDown() override {
+    genie::config::load_layers({});
+    ScriptManagerTest::TearDown();
+  }
+
+  std::shared_ptr<genie::scene_loader> loader_;
+};
+
+TEST_F(LoadingScreenTest, LoadShowsTheProjectsLoadingScreen) {
+  load_level_with("wait.scene");
+  const auto before = scenes_->find("Main"_key);
+  frames(1);
+  EXPECT_EQ(scenes_->find("Main"_key), before); // not replaced yet
+  loader_->pump(nullptr, 4.0f);
+  scenes_->apply_switch();
+  EXPECT_EQ(scenes_->active(), bdg::bison::key_t{genie::kLoadingScreenName});
+  for (int i = 0; i < 2000 && loader_->pump(nullptr, 4.0f); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  scenes_->apply_switch();
+  EXPECT_EQ(scenes_->active(), "Main"_key);
+  EXPECT_NE(scenes_->find("Main"_key), before);
+}
+
+TEST_F(LoadingScreenTest, AMissingScreenDoesNotKeepTheLevelFromLoading) {
+  load_level_with("missing.scene");
+  const auto before = scenes_->find("Main"_key);
+  frames(1);
+  EXPECT_NE(scenes_->find("Main"_key), before);
 }
 
 // ── The script walk (spec/66 CPU-3) ─────────────────────────────────────────

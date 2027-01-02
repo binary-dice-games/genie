@@ -19,13 +19,14 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.inputmap` format.
-inline constexpr uint32_t kInputMapFormatVersion = 1;
+inline constexpr uint32_t kInputMapFormatVersion = 2;
 
 struct input_binding_record {
   std::string device = "keyboard";
   std::string control;
   std::string axis_role = "none";
   float scale = 1.0f;
+  std::string scheme; ///< Keyboard and mouse: the part of the keyboard it belongs to, e.g. `"left"`.
   bool operator==(const input_binding_record&) const = default;
 };
 
@@ -47,7 +48,7 @@ struct input_map_record {
 /**
  * @brief Parse and validate one action map from a parsed JSON/YAML object
  *        (`{"name", "actions": [{"name", "kind", "deadzone", "channels",
- *        "bindings": [{"device", "control", "axis_role", "scale"}]}]}`).
+ *        "bindings": [{"device", "control", "axis_role", "scale", "scheme"}]}]}`).
  * @throws std::runtime_error naming the offending map, action, binding and
  *         field.
  */

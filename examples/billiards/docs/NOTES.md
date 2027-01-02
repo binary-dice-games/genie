@@ -306,6 +306,15 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Not checked:** the frame rate on a real graphics card (this was built on a computer
   without one), how the game feels, and how it sounds. That needs a person.
 
+## A loading screen
+
+So that no scene shows itself half loaded, the engine now waits until all of it is there, and shows the scene named by
+the setting `loading.scene` meanwhile ([docs](../../../docs/loading.md#the-projects-loading-screen)).
+
+By hand: *New Scene* `loading` with one layer `Screen`. In it a Camera with *Orthographic Size* 120 and the dark green of the menu as its *Background
+Color*, and a Text `Loading` with *Font* `fonts/Karla.ttf` and *Font Size* 12. Save it as `scenes/loading.scene`, and add
+`"loading": {"scene": "scenes/loading.scene"}` to `"settings"` in `genie.project`. No script: a load takes a second or two.
+
 ## Engine gaps
 
 What the engine lacked, found while designing. Not worked around: the user decided (see
@@ -344,6 +353,13 @@ Found then too, **waiting for the user's decision**:
 | 18 | A sharp picture on a phone | The game view is drawn in the page's units and enlarged, not in the pixels of the screen (2 to 3 times as many) | The same screenshot; `resolve_viewport_size()` in `src/imgui/genie_ui_renderer.cpp`, from reading the code |
 | 19 | A button that looks normal after a tap | It keeps its *Hover* look, because the pointer stays where the finger was | `route_ui_input()` in `src/imgui/viewport_input.cpp`, on touch screens |
 | 20 | `canvas.match = 1.0` in a script | A syntax error: `match` is a keyword. `setattr()` works | `phone.py` |
+
+Seen by the user in the finished game, and closed in the engine:
+
+| # | The game needs | What the engine did | Now |
+|---|---|---|---|
+| 21 | Balls in the menu from the first picture on | `main_menu.py` makes them in `on_start`, while their shader and pictures were still loading: for a moment each was a gray square, and the cloth and the buttons came later | The menu [starts once everything is loaded](../../../docs/loading.md#when-a-scene-starts), also the prefabs its script names; a sprite never shows without its shader |
+| 22 | Balls with their number from the first picture on | A new object was drawn one frame before its scripts' `on_start` and the messages sent to it: for that frame all balls of the menu were a black 8 | Objects a script makes [start in the same frame](../../../docs/scripting.md#callbacks) |
 
 ## Ideas for the tutorial
 

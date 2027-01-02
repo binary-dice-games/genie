@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "src/events/event_manager.hpp"
+#include "src/input/input_injector.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -652,4 +653,183 @@ TEST_F(InputManagerTest, PinchGestureActionEmitsScaleAsFingersSeparate) {
   ASSERT_EQ(received.size(), 2u);
   EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "performed"_key.id);
   EXPECT_NEAR((*received[1].params)["scale"_key].as<float>(), 2.0f, 1e-4f);
+}
+
+// ── players ──────────────────────────────────────────────────────────────
+
+namespace {
+
+/// A "Player" map as a game with local multiplayer has: Throw (a pad's south
+/// button, space for the left half of the keyboard, enter for the right one)
+/// and Move (a stick, or d / right), and Pause on escape for the whole keyboard.
+struct InputPlayersTest : public InputManagerTest {
+  struct got {
+    std::string action;
+    int player;
+    bool pressed;
+    bool operator==(const got&) const = default;
+  };
+  std::vector<got> actions;
+  std::vector<std::string> notices; ///< e.g. "player_joined 1 gamepad1".
+
+  static dynamic_ptr scheme_binding(const char* control, const char* scheme, bison::key_t role = "none"_key) {
+    auto b = make_binding(bison::key_t{control}, role);
+    (*b)["scheme"_key] = std::string{scheme};
+    return b;
+  }
+
+  static genie::input_action_ptr action(const char* name, bison::key_t kind, std::vector<dynamic_ptr> bindings) {
+    auto a = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+    (*a)["name"_key] = std::string{name};
+    (*a)["kind"_key] = kind;
+    for (size_t i = 0; i < bindings.size(); ++i)
+      a->add_binding(bison::key_t{static_cast<hash_t>(i)}, bindings[i]);
+    a->add_channel("player_input"_key);
+    return a;
+  }
+
+  void SetUp() override {
+    InputManagerTest::SetUp();
+    auto map = make_map("Player");
+    map->add_action(action("Throw", "button"_key,
+        {make_device_binding("gamepad"_key, "button_south"_key), scheme_binding("space", "left"),
+            scheme_binding("enter", "right")}));
+    map->add_action(action("Move", "axis2d"_key,
+        {make_device_binding("gamepad"_key, "left_stick_x"_key, "x"_key),
+            scheme_binding("d", "left", "positive_x"_key), scheme_binding("right", "right", "positive_x"_key)}));
+    map->add_action(action("Pause", "button"_key, {make_binding("escape"_key)}));
+    input->add_action_map(map);
+    input->enable_action_map("Player");
+    events->subscribe("player_input"_key, [this](const genie::event& event) {
+      const dynamic_ptr& e = event.params;
+      actions.push_back({e->get_as<std::string>("action"_key, std::string{}), e->get_as<int32_t>("player"_key, -1),
+          e->get_as<bool>("pressed"_key, false)});
+    });
+    for (const char* name : {"player_joined", "player_left", "gamepad_connected", "gamepad_disconnected"})
+      events->subscribe(bison::key_t{name}, [this, name](const genie::event& event) {
+        const dynamic_ptr& e = event.params;
+        notices.push_back(std::string{name} + " " + std::to_string(e->get_as<int32_t>("player"_key, -1)) + " " +
+            e->get_as<std::string>("device"_key, std::string{}));
+      });
+  }
+
+  /// Ticks and returns the actions told meanwhile.
+  std::vector<got> tick() {
+    actions.clear();
+    input->debug_tick();
+    return actions;
+  }
+
+  void key(const char* name, bool down) { input->debug_set_key_down(bison::key_t{name}, down); }
+};
+
+using got = InputPlayersTest::got;
+
+} // namespace
+
+TEST_F(InputPlayersTest, WithoutPlayersEveryGamepadPressesTheSameActions) {
+  input->debug_set_gamepad(2, "button_south", 1.0f);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 0, true}}));
+  input->debug_set_gamepad(1, "left_stick_x", 0.4f);
+  input->debug_set_gamepad(2, "left_stick_x", -0.9f);
+  tick();
+  EXPECT_FLOAT_EQ(input->action_value2d("Move").x, -0.9f) << "the stick pushed furthest";
+}
+
+TEST_F(InputPlayersTest, EachPlayerHearsItsOwnDevice) {
+  EXPECT_EQ(input->add_player("gamepad1"), 1);
+  EXPECT_EQ(input->add_player("gamepad2"), 2);
+  EXPECT_EQ(input->add_player("gamepad2"), 2) << "a device has one player";
+  input->debug_set_gamepad(1, "left_stick_x", 1.0f);
+  input->debug_set_gamepad(2, "left_stick_x", -1.0f);
+  input->debug_set_gamepad(2, "button_south", 1.0f);
+  tick();
+  EXPECT_FLOAT_EQ(input->action_value2d("Move", 1).x, 1.0f);
+  EXPECT_FLOAT_EQ(input->action_value2d("Move", 2).x, -1.0f);
+  EXPECT_FALSE(input->action_pressed("Throw", 1));
+  EXPECT_TRUE(input->action_pressed("Throw", 2));
+  EXPECT_TRUE(input->action_pressed("Throw")) << "menus hear every device";
+  EXPECT_FALSE(input->action_pressed("Throw", 3)) << "no such player";
+  input->debug_set_gamepad(2, "button_south", 0.0f);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 2, false}})) << "told once, as the player's";
+}
+
+TEST_F(InputPlayersTest, TwoPlayersShareAKeyboardByScheme) {
+  const int left = input->add_player("keyboard/left"), right = input->add_player("keyboard/right");
+  key("d", true);
+  key("enter", true);
+  tick();
+  EXPECT_FLOAT_EQ(input->action_value2d("Move", left).x, 1.0f);
+  EXPECT_FLOAT_EQ(input->action_value2d("Move", right).x, 0.0f);
+  EXPECT_FALSE(input->action_pressed("Throw", left));
+  EXPECT_TRUE(input->action_pressed("Throw", right));
+  key("escape", true);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Pause", 0, true}})) << "a key of neither half is no player's";
+  EXPECT_EQ(input->add_player("keyboard"), 0) << "its parts are taken";
+  EXPECT_THROW(input->add_player("gamepad9"), std::runtime_error);
+  EXPECT_THROW(input->add_player("joystick"), std::runtime_error);
+}
+
+TEST_F(InputPlayersTest, ADeviceJoinsByPressingTheButton) {
+  key("space", true); // held since before: that is no wish to join
+  input->allow_joining("Player/Throw", 2);
+  tick();
+  EXPECT_TRUE(input->players().empty());
+  key("space", false);
+  tick();
+  input->debug_set_gamepad(3, "button_south", 1.0f);
+  EXPECT_TRUE(tick().empty()) << "the press only joins";
+  EXPECT_EQ(input->player_device(1), "gamepad3");
+  key("enter", true);
+  tick();
+  EXPECT_EQ(input->player_device(2), "keyboard/right");
+  input->debug_set_gamepad(1, "button_south", 1.0f);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 0, true}})) << "there is no room for a third";
+  EXPECT_EQ(notices, (std::vector<std::string>{"gamepad_connected 0 gamepad3", "player_joined 1 gamepad3",
+                         "player_joined 2 keyboard/right", "gamepad_connected 0 gamepad1"}));
+  input->stop_joining();
+  input->remove_player(2);
+  key("enter", false);
+  input->debug_set_gamepad(1, "button_south", 0.0f);
+  tick();
+  key("enter", true);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 0, true}}));
+  EXPECT_EQ(notices.back(), "player_left 2 keyboard/right");
+  EXPECT_EQ(input->players().size(), 1u);
+}
+
+TEST_F(InputPlayersTest, APlayerKeepsItsPlaceWhileItsGamepadIsUnplugged) {
+  input->add_player("gamepad1");
+  input->debug_set_gamepad(1, "button_south", 1.0f);
+  tick();
+  EXPECT_TRUE(input->gamepad_connected(1));
+  input->debug_connect_gamepad(1, false);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 1, false}})) << "what it held is released";
+  EXPECT_FALSE(input->gamepad_connected(1));
+  EXPECT_EQ(notices.back(), "gamepad_disconnected 1 gamepad1");
+  input->debug_set_gamepad(1, "button_south", 1.0f);
+  EXPECT_EQ(tick(), (std::vector<got>{{"Throw", 1, true}}));
+  input->clear_players();
+  EXPECT_TRUE(input->players().empty());
+}
+
+TEST_F(InputPlayersTest, InjectedInputReachesOneGamepadOrOnePlayer) {
+  auto injector = std::make_shared<genie::input_injector>();
+  input->set_injector(injector);
+  const auto play = [&](genie::injected_step step) {
+    (void)injector->submit({std::move(step)});
+    injector->next_frame();
+    return tick();
+  };
+  using kind = genie::injected_step::kind;
+  input->add_player("gamepad1");
+  input->add_player("gamepad2");
+  EXPECT_EQ(play({.what = kind::control, .name = "gamepad2/button_south", .x = 1.0f}),
+      (std::vector<got>{{"Throw", 2, true}}));
+  EXPECT_TRUE(input->gamepad_connected(2));
+  EXPECT_EQ(play({.what = kind::gamepad, .down = false, .ms = 2}), (std::vector<got>{{"Throw", 2, false}}));
+  EXPECT_FALSE(input->gamepad_connected(2));
+  EXPECT_EQ(play({.what = kind::action, .name = "Player/Throw#1", .action = {.pressed = true}}),
+      (std::vector<got>{{"Throw", 1, true}}));
+  EXPECT_TRUE(input->action_pressed("Throw"));
 }

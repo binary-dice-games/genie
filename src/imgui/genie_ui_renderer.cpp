@@ -754,15 +754,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // "*" is whatever scene is active (spec/35_async_loading section 4).
   const key_t scene_key = scene_name == "*" ? gs.scene_manager->active() : key_t{scene_name};
-  scene_ptr sc = gs.scene_manager->find(scene_key);
-  if (!sc) {
-    reserve();
-    return;
-  }
-
+  scene_ptr sc = scene_name == "*" ? gs.shown_scene() : gs.scene_manager->find(scene_key);
   auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r);
-  if (!gpu) {
+  if (!sc || !gpu) {
     reserve();
+    // The window has its size by the time the first scene starts.
+    if (gpu && scene_name == "*")
+      fit_game_windows(gs);
     return;
   }
 

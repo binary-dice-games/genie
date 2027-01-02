@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <unordered_map>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -38,7 +40,7 @@ inline constexpr ao_mask kAoUpLeft = 1 << 7;
 ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at = {});
 
 /// @brief One quad of darkening on a face (DESIGN 3.4). Drawn as the triangles
-///        0-1-2 and 0-2-3.
+///        0-1-2 and 0-2-3; a triangle doubles a corner.
 struct ao_band {
   std::array<vec2, 4> at;         ///< In the face's unit square, (0, 0) the image's top left.
   std::array<float, 4> occlusion; ///< Fraction of the surface colour lost at each vertex.
@@ -49,6 +51,20 @@ struct ao_band {
 /// @param strength  Occlusion on an edge, 0-1.
 /// @return How many entries of @p out are used.
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out);
+
+/// @brief Appends to @p out the darkening of the floor of @p cell on @p level
+///        around the blocks there and in the cells beside it whose shape does
+///        not fill its cell: it follows their outline (DESIGN 3.4). Nothing
+///        for an empty face, a raised tile and a floor under a full block.
+/// @param tileset  Loaded, or null for a map that only has blocks.
+/// @param radius   As for `ao_bands()`. Occlusion is for strength 1.
+void tile_ao_rings(
+    const tilemap_component& map,
+    const tileset_asset* tileset,
+    tile_coord cell,
+    int32_t level,
+    float radius,
+    std::vector<ao_band>& out);
 
 /**
  * @brief The masks of the faces of one map that were drawn, by chunk
@@ -64,7 +80,11 @@ class tilemap_ao_cache {
   /// @brief `tile_ao_mask()` of the map last given to `sync()`.
   ao_mask mask(tile_coord cell, face_ref at);
 
-  /// @brief Bytes of the stored masks.
+  /// @brief `tile_ao_rings()` of the map last given to `sync()`, for its radius.
+  ///        Valid until the next call of a member.
+  const std::vector<ao_band>& rings(tile_coord cell, int32_t level);
+
+  /// @brief Bytes of the stored masks and rings.
   uint64_t memory_bytes() const;
   /// @brief Chunk surfaces computed since construction.
   uint64_t rebuilt_chunks() const { return rebuilt_; }
@@ -74,12 +94,16 @@ class tilemap_ao_cache {
     uint64_t stamp = 0;
     uint64_t generation = 0; ///< `generation_` the stamp was last checked in.
     std::array<ao_mask, kTileChunkCells> masks{};
+    std::unordered_map<int32_t, std::vector<ao_band>> rings; ///< By index in the chunk, where there are any.
   };
+  /// The up-to-date chunk of @p cell, and in @p index the cell's place in it.
+  chunk_entry& entry_of(tile_coord cell, face_ref at, int32_t& index);
   uint64_t chunk_stamp(tile_coord chunk) const;
 
   const tilemap_component* map_ = nullptr;
   const tileset_asset* tileset_ = nullptr;
   uint64_t map_revision_ = 0;
+  float radius_ = 0.0f;
   int32_t tileset_revision_ = 0;
   uint64_t generation_ = 0;
   uint64_t rebuilt_ = 0;

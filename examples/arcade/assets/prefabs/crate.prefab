@@ -1,0 +1,82 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A crate or a pot. The first weapon breaks it, and what it holds stays."
+        }
+      },
+      {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "max_distance": 340.0,
+          "min_distance": 120.0,
+          "sound_name": "audio/sfx/crate.wav"
+        }
+      },
+      {
+        "class": "NavBlockingComponent",
+        "fields": {
+          "height": 14.0,
+          "width": 14.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "Kinematic",
+          "collision_layer": "Building",
+          "height": 9.0,
+          "offset": [0.0, -4.0],
+          "width": 13.0
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Crate",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/crate.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "cast_shadows": true,
+          "image": "textures/things.atlas#crate",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Crate",
+      "tags": "target"
+    },
+    "node": "#92551ccb"
+  }
+}

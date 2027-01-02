@@ -1,0 +1,352 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/touch.atlas#knob"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "offset_max": [18.0, 18.0],
+                      "offset_min": [-18.0, -18.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Knob"
+                },
+                "id": "#9486fd10",
+                "key": "#3c349ab7",
+                "node": "#489701ce"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/touch.atlas#base"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 1.0],
+                  "anchor_min": [0.0, 1.0],
+                  "offset_max": [108.0, -24.0],
+                  "offset_min": [24.0, -108.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Base"
+            },
+            "id": "#f001407e",
+            "key": "#e4e4d8cf",
+            "node": "#9b37cf33"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [0.0, 1.0],
+              "anchor_min": [0.0, 1.0],
+              "offset_max": [250.0, 0.0],
+              "offset_min": [0.0, -220.0]
+            }
+          },
+          {
+            "class": "UiTouchStickComponent",
+            "fields": {
+              "action": "Player/Move",
+              "base": "#f001407e",
+              "floating": true,
+              "knob": "#9486fd10",
+              "transition": "None"
+            }
+          }
+        ],
+        "fields": {
+          "name": "MoveStick"
+        },
+        "key": "#e29bb4ef",
+        "node": "#06bbd505"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#icon-sword"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [10.0, 10.0],
+                  "offset_min": [-10.0, -10.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Icon"
+            },
+            "key": "#ea267efd",
+            "node": "#b16660ad"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/touch.atlas#button"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [1.0, 1.0],
+              "offset_max": [-28.0, -28.0],
+              "offset_min": [-92.0, -92.0]
+            }
+          },
+          {
+            "class": "UiTouchButtonComponent",
+            "fields": {
+              "action": "Player/Throw",
+              "normal_image": "textures/touch.atlas#button",
+              "pressed_image": "textures/touch.atlas#button-pressed",
+              "target": "#a8de494d"
+            }
+          }
+        ],
+        "fields": {
+          "name": "ThrowButton",
+          "sibling_order": 1
+        },
+        "id": "#a8de494d",
+        "key": "#e1cfe6e8",
+        "node": "#c34dcce6"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/things.atlas#potion-blue"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [8.0, 8.0],
+                  "offset_min": [-8.0, -8.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Icon"
+            },
+            "key": "#1bbe7d3a",
+            "node": "#721bf799"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/touch.atlas#button"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [1.0, 1.0],
+              "offset_max": [-92.0, -20.0],
+              "offset_min": [-132.0, -60.0]
+            }
+          },
+          {
+            "class": "UiTouchButtonComponent",
+            "fields": {
+              "action": "Player/Potion",
+              "normal_image": "textures/touch.atlas#button",
+              "pressed_image": "textures/touch.atlas#button-pressed",
+              "target": "#70191c8c"
+            }
+          }
+        ],
+        "fields": {
+          "name": "PotionButton",
+          "sibling_order": 2
+        },
+        "id": "#70191c8c",
+        "key": "#21973ccb",
+        "node": "#b8c9d66d"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#icon-pause"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "offset_max": [5.0, 5.0],
+                  "offset_min": [-5.0, -5.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Icon"
+            },
+            "key": "#b2951f1d",
+            "node": "#85cfa91b"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "image": "textures/touch.atlas#button"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 0.0],
+              "anchor_min": [1.0, 0.0],
+              "offset_max": [-4.0, 104.0],
+              "offset_min": [-36.0, 72.0]
+            }
+          },
+          {
+            "class": "UiTouchButtonComponent",
+            "fields": {
+              "action": "Player/Pause",
+              "normal_image": "textures/touch.atlas#button",
+              "pressed_image": "textures/touch.atlas#button-pressed",
+              "target": "#33d1c518"
+            }
+          }
+        ],
+        "fields": {
+          "name": "PauseButton",
+          "sibling_order": 3
+        },
+        "id": "#33d1c518",
+        "key": "#6047c088",
+        "node": "#6488c449"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Stick and buttons for a touch screen. They stand for the actions of the input map, so no script knows them."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "anchor_max": [1.0, 1.0],
+          "anchor_min": [0.0, 0.0],
+          "offset_max": [0.0, 0.0],
+          "offset_min": [0.0, 0.0]
+        }
+      },
+      {
+        "class": "UiTouchControlsComponent",
+        "fields": {}
+      }
+    ],
+    "fields": {
+      "name": "TouchControls"
+    },
+    "node": "#147687e4"
+  }
+}

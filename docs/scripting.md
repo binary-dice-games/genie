@@ -113,6 +113,12 @@ class Mover(Behaviour):
 - A wrong use (such as `range` on a `str`) is a script error shown in the
   slot, and the script does not run.
 - Parameters are listed in declaration order, base classes first.
+- A value changed while the game runs (Inspector, MCP `set_fields`,
+  `set_param()` of the ScriptComponent) is set on the running script before
+  its next `on_tick`; a disabled slot gets it when it is enabled. A value the
+  script assigned itself stays until the slot's value changes. Reset to
+  default sets the default. A script that computed something from the
+  parameter does it again in `on_param_changed(name)`.
 
 ## Callbacks
 
@@ -122,7 +128,8 @@ All callbacks are optional; define only the ones you need.
 |---|---|
 | `on_create()` | Instance created. `self.object`, `self.scene` and parameters are already set. |
 | `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. When the scene goes away, `self.object` can still be used here and in `on_destroy()`. |
-| `on_start()` | Once, just before the first `on_tick`. |
+| `on_start()` | Once, before the first `on_tick`. An object a script makes starts at the end of the same frame, so it is never drawn before, and gets its `genie.send` messages before its first `on_tick`. What happens to it before, such as `on_enter` because somebody stood where it appeared, is told right after `on_start` and those messages. The scene's assets are all loaded by then ([loading.md](loading.md#when-a-scene-starts)). |
+| `on_param_changed(name)` | A parameter of the slot was changed while the game runs; `self.<name>` has the new value. Not before `on_start`. |
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
@@ -179,7 +186,7 @@ pose.members()                           # what a reference exposes
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
 | `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
-| `genie.time.left` | Seconds this callback or coroutine step may still run before the engine stops the script ([long work](#long-work)). |
+| `genie.time.left` | Seconds left of the time this callback or coroutine step should take at most ([long work](#long-work)). |
 | `genie.open_url(url)` | Open a web address (`https://` or `http://`, else `ValueError`) in the player's browser. `False` when it could not. |
 | `genie.platform.os`, `.mobile`, `.touch`, `.quality`, `.tags`, `.has(tag)`, `.setting(path, default)` | What the game runs on, and the project's settings for it ([platforms.md](platforms.md)). |
 | `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
@@ -196,14 +203,14 @@ pose.members()                           # what a reference exposes
 | `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. For an object made by `instantiate()`, that is after its scripts' `on_start`. |
 | `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events); [below](#events-by-channel). |
 | `genie.world(path)` | A `.world` asset: `to_world`, `to_scene`, `convert`, `scene_at`, `neighbour`, `bounds`, `scenes` ([worlds.md](worlds.md)). |
-| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once; `genie.audio.play_sound('sfx/a.wav')` plays a short sound beside the others, without a position). |
+| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once; `genie.audio.play_sound('sfx/a.wav')` plays a short sound beside the others, without a position, and `genie.audio.play_sound_at('sfx/a.wav', x, y, max_distance=300)` one at a place, silent from that distance to the *Audio Listener* on; both take `volume` and `pitch`, and need no object that lasts as long as the sound). |
 | `genie.nav.find_path(scene, x0, y0, x1, y1)`, `request_path(...)`, `take_path(ticket)`, `cancel_path(ticket)` | Paths on the baked grid. `find_path` searches now; `request_path` (same arguments) queues the search on the navigation worker thread and returns a ticket, so a long path never stalls a frame; on top-down grids it searches a cached hierarchical graph, so long paths cost about a fifteenth of `find_path`'s once warm. Poll `take_path(ticket)` each tick: `.status` is `'pending'`, `'ready'` (then `.found` and `.points`, handed over once) or `'unknown'`; the `nav_path_ready` event (`ticket`, `found`) also announces each answer. The search sees the grid as it was when requested: replan on `nav_grid_changed`. Example: `projects/demo` `scripts/demos/nav_agents.py`. `genie.nav.bake(scene)` builds the grid now; `bake_async(scene)` builds it on the worker (the scene keeps its old grid, or stays unbaked, until `bake_pending(scene)` is false and `nav_baked` (`scene`) has fired). |
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
 | `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
 | `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()`, `broadcast(obj, name, ...)`, `predicted(obj)` | The network session (see "Multiplayer" below). |
 | `genie.NetVar(default)`, `@genie.rpc`, `self.net` | Network variables and remote calls. |
-| `genie.vision.can_see(x, y)`, `why`, `visibility_of(obj)`, `line_of_sight(x0, y0, x1, y1)`, `light_level(x, y)`, `reveal(map, cells)`, `clear(map=None)` | What viewers see ([visibility.md](visibility.md)). |
+| `genie.vision.can_see(x, y)`, `why`, `visibility_of(obj)`, `line_of_sight(x0, y0, x1, y1, mask=1, level=0)`, `light_level(x, y)`, `reveal(map, cells)`, `clear(map=None)` | What viewers see ([visibility.md](visibility.md)). |
 | `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
 | `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |
 
@@ -282,18 +289,23 @@ they can only reach what genie hands them:
   `gc` and friends do not exist or import as empty modules.
 - **No `open`, `exec`, `eval`, `compile` or `input`.** Files and network go
   through `genie.storage`, `genie.assets` and `genie.net` only.
-- **Limits** (`genie.json`, `scripting.*`): `callback_ms` (20) per callback,
-  `frame_ms` (50) for all scripts per frame, `load_ms` (1000) to load one
-  script with its imports, `heap_mb` (64) per session,
+- **Limits** (`genie.json`, `scripting.*`): `stuck_ms` (2000; 5000 in the
+  browser, where scripts run slower) for one callback or for loading one script
+  with its imports, `heap_mb` (64) per session,
   `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
-  (1024). `overrun` (1; 10 in the browser, where scripts run slower) is how many
-  times over the three time limits a script may run before it is stopped;
-  `genie.time.left` does not count it. A script that raises, runs out of time (an endless loop) or out
+  (1024). A script that raises, gets stuck (an endless loop) or runs out
   of memory is stopped ("faulted") with its traceback in the Log panel and
-  the Inspector; other scripts keep running. The time the engine takes to
-  open a network session (`genie.multiplayer.host`/`connect`) or to start
-  music (`genie.audio.play_music`/`crossfade_to`) does not count. Catching
-  `TimeoutError` does not help: the script is stopped again on its next line.
+  the Inspector; other scripts keep running. A script that gets stuck in two
+  objects stops in all of them. Catching `TimeoutError` does not help: the
+  script is stopped again on its next line.
+- **Budgets** are what scripts should take for a smooth game: `callback_ms`
+  (20) per callback and `frame_ms` (50) for all scripts per frame.
+  `genie.time.left` counts them down. Running over them stops nothing and leaves
+  no script out; the game only gets slower, and the Log panel says so. The
+  time the engine takes to open a network session
+  (`genie.multiplayer.host`/`connect`), to start music
+  (`genie.audio.play_music`/`crossfade_to`) or to prepare paths
+  (`genie.nav.bake`/`bake_async`) counts for neither.
 
 ### Long work
 
@@ -385,7 +397,8 @@ distance 0 if the circle moves into it, and none if it moves away.
 `genie.publish`.
 
 An action of an input map publishes on its channels when it changes. Its params are
-`action` (the name) and `phase` (`'started'`, `'performed'` or `'canceled'`), and
+`action` (the name), `phase` (`'started'`, `'performed'` or `'canceled'`), `player` (0, or
+the [local player](input.md#local-players) whose device it was), and
 
 | Kind of action | Params |
 |---|---|

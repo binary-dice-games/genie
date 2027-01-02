@@ -34,6 +34,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
+| `loading.scene` | Shown until the next scene is loaded (setting `loading.scene`) | Screen (camera, one word) |
 | `menu.scene` | Main menu, single player, join, settings, credits | Background (a board of tiles; camera with *Perspective* 0.6), Pieces (four kings, `YSort`), UI (screen space, `Index`) |
 | `game.scene` | Board, in-game UI, result | Board, Markers (`Flat` sprites), Pieces (`YSort`), UI (screen space, `Index`) |
 

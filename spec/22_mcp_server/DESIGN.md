@@ -148,7 +148,7 @@ tools that supply a correct inverse (`set_transform`); there is no generic
 ### 5.1 Conventions
 
 - **Object address:** `{"scene": "name", "id": 123}`; `scene` defaults to the
-  active scene and may be omitted; a bare integer means an id in the active
+  active scene (in a game the running one) and may be omitted; a bare integer means an id in that
   scene. The stable object `"id"` is canonical
   ([../09_editor/DESIGN.md](../09_editor/DESIGN.md) section 1). Responses
   always give `id` plus a readable `path` ("Layer/Parent/Child").
@@ -173,8 +173,8 @@ Read-only (annotation `readOnlyHint`):
 | Tool | Arguments | Returns |
 |---|---|---|
 | `get_editor_state` | — | session id, play state, active scene, loaded scenes, selection, `revision`, undo/redo labels and depths, build capabilities |
-| `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names; optionally each object's world position |
-| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer; `panel_open` for a menu panel |
+| `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names, `visible` when hidden; optionally each object's world position |
+| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer, `visible` and `visible_in_tree`; `panel_open` for a menu panel |
 | `find_objects` | `scene?`, `name?` (substring), `class?`, `component?`, `limit?` | Matching objects (id, path, class) |
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |

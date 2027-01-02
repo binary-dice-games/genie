@@ -577,6 +577,18 @@ void register_sprite_component() {
           attr<Order>(24)});
   (void)"Flat"_rkey;
   proto->addField(
+      "ground_depth"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Ground Depth"),
+          attr<Description>("For an upright object that runs away from the viewer, such as a door in a side wall: "
+                            "its length on the ground, in world units, with the Floor Pivot in its middle. "
+                            "Perspective then slants it like the wall. 0: a card that faces the viewer."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
+          attr<Category>("Ground"),
+          attr<Order>(24)});
+  proto->addField(
       "shadow_height"_rkey,
       field{
           float{0.0f},
@@ -597,7 +609,8 @@ void register_sprite_component() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<image name>\" reference to the atlas image this mesh shows "
                             "(its albedo, and its normal map when the atlas has one). An animated sprite "
-                            "shows its current frame instead while it plays."),
+                            "shows its current frame instead while it plays. Without an image, an animation or a "
+                            "video the sprite is an area in its \"color\"."),
           attr<Category>("Surface"),
           attr<Order>(0),
           // Assigned through the Inspector's drop slot, not a free-text row.

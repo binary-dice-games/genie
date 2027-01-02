@@ -34,7 +34,7 @@ Owns `src/loading/` (new). Changes `src/server`, `src/assets`, `src/render`,
 2. Render-thread work for a load is limited by a per-frame time budget.
 3. A scene is never drawn or simulated while incomplete.
 4. A failed or cancelled load leaves the loaded scenes untouched.
-5. `load()` and single-scene projects behave as today.
+5. `load()` and single-scene projects need no change.
 6. Same behaviour on `sdl3_gpu`, `sdl3_gl` and wasm.
 
 ## 3. Why loading freezes today
@@ -107,10 +107,16 @@ frame.
 **Dependency discovery** walks a set of objects (here, the whole scene) and
 returns `(class, path)` pairs, transitively: mesh to atlas and shader,
 atlas to pages, shader to textures, tileset to atlas, prefab to its contents,
-camera to post effects, script component to script. It uses the same paths as
-the lazy `resolved_*()` accessors so they hit the cache. Assets named only by
-script code are listed by the caller in `"preload"`. Taking a set of objects
-lets a later sector design reuse it.
+camera to post effects, script component to script. Plain asset fields are
+found by their `AssetRef` attribute, so a component class needs no code here.
+It uses the same paths as the lazy `resolved_*()` accessors so they hit the
+cache. Taking a set of objects lets a later sector design reuse it.
+
+Scripts name assets too: the modules they import, every quoted text that reads
+like an asset's path, and their slots' parameters. These are guesses
+(`asset_dependency::optional`): without such a file they are dropped silently,
+and package checks do not follow scripts. A path built at run time cannot be
+found; the caller lists those in `"preload"`.
 
 Workers produce CPU data only, never call SDL, GL or Dear ImGui and never
 take the session lock.
@@ -157,6 +163,34 @@ With `activate` false the loading screen stays up until something calls
 load over the active scene's own name replaces it when done, so it always
 activates; `activate=False` is rejected there.
 
+`genie.scene.load()` over the active scene uses the project's `loading.scene`
+the same way, loading it on first use. Not in a network session: the joined
+peers follow the host's active scene and would be sent to the loading screen.
+
+### The start of a scene
+
+`context::begin_scene_frame()` lets a scene run for the first time only once
+what it needs is loaded (`scene_start`, `src/loading/scene_start.hpp`). This
+is the one place every scene passes, whoever loaded it: `load()`, an RMI
+client, a network host, a saved game, the editor's Play. What an async load
+brought is in the caches, so such a scene starts at once.
+
+- It collects the dependencies as above, requests them through
+  `asset_manager::load()` and the images through the `texture_streamer`, and
+  asks again every frame. Loaded or failed, a dependency is settled.
+- Meanwhile nothing is simulated (`context::scene_waiting`). The replaced
+  scene keeps its runtime state and is what the game view draws
+  (`context::shown_scene()`), without UI input; at startup there is none and
+  the view is empty. In a network session the peers are still pinged and what
+  arrives is kept for the first frame.
+- A scene that started is never held again, whatever is spawned in it. Stop
+  forgets it, so the next Play waits anew. The editor's edit mode never waits.
+- `app_client` prints the ready marker, and `--exit_after_frames` counts, from
+  the start of the scene (`scene_manager.started`).
+
+Spawned later, a sprite shows up when its image and its own shader are loaded;
+it is never drawn with the built-in shader meanwhile.
+
 ### The previous scene
 
 The previous scene is not unloaded automatically. `scene_manager` records the
@@ -168,7 +202,7 @@ the old scene was replaced under the same name.
 
 At startup in game mode, if the project sets `"loading.scene"`, `app_client`
 loads it synchronously and loads the first scene with `load_async` using it.
-The ready marker is printed once the first scene is active.
+The ready marker is printed once the first scene runs.
 
 ## 6. Public API contract
 
@@ -179,6 +213,7 @@ The ready marker is printed once the first scene is active.
 | `set_active` | `name` | throws if not loaded |
 | `active` | | returns the active name, or none |
 | `previous` | | returns the previous scene name, or none |
+| `started` | | whether the active scene runs, not waiting for its assets |
 
 Unloading the active scene leaves no active scene.
 
@@ -220,7 +255,7 @@ activate=None, preload=())`, `genie.scene.set_active(name)`,
 (also on failure or cancel, with `error` set), delivered to the scripts of
 the active scene. No handle is returned to scripts, because the caller is
 destroyed when the loading screen takes over; the request lives on in the
-engine. `genie.scene.load()` is unchanged.
+engine. `genie.scene.load()` shows the project's loading screen, if it has one.
 
 ### Configuration
 
@@ -228,7 +263,7 @@ engine. `genie.scene.load()` is unchanged.
 |---|---|---|
 | `loading.budget_ms` | 4.0 | render-thread finalizing time per frame |
 | `loading.workers` | hardware threads - 2, at least 1 | decode pool size |
-| `loading.scene` | empty | startup loading screen |
+| `loading.scene` | empty | loading screen at startup and for `genie.scene.load()` |
 
 ### Editor
 
@@ -249,6 +284,13 @@ cancels any job.
   return.
 - **Decode on workers, upload on the render thread.** Shared GL contexts are
   platform dependent and unavailable in the browser.
+- **Hold the start, not each user of an asset.** Navigation baked in `on_start`
+  from a tileset still loading gave an empty grid, and balls spawned in
+  `on_start` a gray square for some frames. Making every such reader wait or
+  retry was rejected: each new one would have the same hole.
+- **Guess from script text** rather than ask for a list: games spawn what
+  their scripts name, and a list would be forgotten. A wrong guess costs one
+  load.
 - **Preload through existing caches.** A genie renderer method inserts
   decoded pixels into the cache `get_or_load_texture()` reads, so draw code
   and wish are unchanged.
@@ -284,6 +326,8 @@ is visible.
   assertions).
 - Drawing the loaded scene causes no further decode.
 - Dependency coverage of every demo scene.
+- With every worker blocked, a scene does not start and the old one stays
+  shown; it starts once its assets are loaded or failed.
 - A demo loading screen with a progress bar, screenshotted mid-load on both
   backends.
 

@@ -1,0 +1,3 @@
+
+# An asset folder may be called build... (arcade's textures/buildings), which the root .gitignore takes for build output.
+!*/assets/**/build*/

@@ -300,7 +300,9 @@ void append_perspective_quad(frame_builder& frame, const quad_material& material
       v.w = view.depth(p[i].y);
     if (upright && mark_upright) {
       v.height = base.y - p[i].y;
-      v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : 1.0f;
+      v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : tmpl.upright > 0.0f ? tmpl.upright : 1.0f;
+    } else {
+      v.upright = 0.0f;
     }
     verts[i] = v;
   }
@@ -324,6 +326,7 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   const transform2d world =
       view.view_transform(obj.draw_transform(), !text.flat_on_ground(), object_floor_offset(obj));
   const rect box = text.local_rect();
+  const vec2 middle = (box.min + box.max) * 0.5f; // the layout is centred on the origin, the box on its pivot
   float font_size = text.font_size();
   if (font_size <= 0.0f)
     font_size = fa->get_as<float>("size"_key, 16.0f);
@@ -404,8 +407,8 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
     }
   };
   if (shadow_offset.x != 0.0f || shadow_offset.y != 0.0f)
-    emit(shadow_offset, shadow, style(shadow));
-  emit({0.0f, 0.0f}, color, style(outline));
+    emit(middle + shadow_offset, shadow, style(shadow));
+  emit(middle, color, style(outline));
 }
 
 std::optional<vec2> measure_ui_text(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,

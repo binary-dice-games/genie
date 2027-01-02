@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "A torch on a wall: flickers a little, or is cold until a hero touches it. Goes out when the torch of the party dies.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

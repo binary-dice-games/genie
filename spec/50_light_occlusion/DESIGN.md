@@ -528,6 +528,9 @@ count keeps the CPU rows cheap.
 - **Occluder height / finite shadows**: `"height"` on an occluder and the
   light's height giving a shadow of finite length `d * H / (Lz - H)`, merged
   with the infinite ones by per-ray interval unions (two stored intervals).
+  Done by whole levels instead: a light is blocked by the occluders of the
+  level it stands on ([../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
+  section 3.6).
 - **Line-of-sight queries**: `occluder_index::segment_blocked()` exposed as
   `genie.scene.line_of_sight(a, b)` for AI vision and stealth, with the same
   masks. The index is built for it (3.6).
