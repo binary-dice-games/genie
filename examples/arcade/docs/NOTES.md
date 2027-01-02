@@ -484,6 +484,7 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - **Nothing stops the King.** A hit stops every other monster for 0.2 seconds. Four heroes would have held him in place until he fell.
 - **Check:** `tests/check_levels.py` knows the second floor: nobody looks from a platform over a wall into the next room, and a torch up there has
   a wall behind it. `tests/play.py level_4` to `level_9` walk the whole way, with the monsters taken away: with them each run was another one.
+  `level_2` and `level_3` do so too: a hero who only walks and throws ahead lives through them most times, not always.
   The King is fought for real. The test player lost 0 to 60 health to him and won in 14 to 32 seconds.
 - **Learned:**
   - **Look at who hits how hard before you place him.** A fire orc takes 15 health a blow even through two shields. Three of them in the first
