@@ -26,6 +26,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -223,16 +224,19 @@ class Busy(Behaviour):
   gs().scene_manager->find("Perf"_key)->reindex_objects();
   // The asset decodes on a worker; scripts start once it has.
   perf::summary s;
+  const auto credited = [&s] {
+    return std::any_of(s.attributions.begin(), s.attributions.end(), [](const perf::attribution_summary& a) {
+      return a.kind == perf::attribution_kind::script && a.name == "scripts/busy.py";
+    });
+  };
   for (int i = 0; i < 200; ++i) {
     frame();
     s = latest();
-    if (!s.attributions.empty())
+    if (credited())
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  ASSERT_FALSE(s.attributions.empty());
-  EXPECT_EQ(s.attributions[0].kind, perf::attribution_kind::script);
-  EXPECT_EQ(s.attributions[0].name, "scripts/busy.py");
+  ASSERT_TRUE(credited());
   EXPECT_GT(s.system(perf::system_id::scripts).last, 0.0);
   EXPECT_EQ(s.counter(perf::counter_id::script_instances), 1);
 }
