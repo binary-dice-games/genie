@@ -114,8 +114,15 @@ enum class background_id : uint8_t {
   count
 };
 
-/// @brief What an attributed cost belongs to.
-enum class attribution_kind : uint8_t { script, post_effect };
+/// @brief What an attributed cost belongs to. `engine` is what the engine
+///        itself spends around the scripts: looking for them, calling them.
+enum class attribution_kind : uint8_t { script, post_effect, engine };
+inline constexpr size_t kAttributionKindCount = 3;
+/// @brief "script", "post_effect" or "engine".
+constexpr const char* attribution_kind_name(attribution_kind kind) {
+  constexpr const char* kNames[kAttributionKindCount] = {"script", "post_effect", "engine"};
+  return kNames[static_cast<size_t>(kind)];
+}
 
 inline constexpr size_t kSystemCount = static_cast<size_t>(system_id::count);
 inline constexpr size_t kGroupCount = static_cast<size_t>(group_id::count);

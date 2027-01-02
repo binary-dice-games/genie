@@ -118,7 +118,9 @@ distinct objects returned by the per-layer quad-tree query. Objects with
 nothing to draw are not "culled": the percentage is over drawable objects.
 
 **Attribution** lists, each as top 10 by average ms: script assets (all their
-callbacks) and post effects (their passes, CPU submission time).
+callbacks), post effects (their passes, CPU submission time) and, as
+"Running scripts" of kind `engine`, what the script system spends outside any
+script: finding instances, resolving parameters, calling.
 
 ## 4. Advice
 

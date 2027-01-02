@@ -132,8 +132,9 @@ class monitor {
   /// @brief Opens a nested timing scope; pair with `pop_scope()`.
   void push_scope(system_id id);
   /// @brief Closes the innermost scope, crediting its self time.
+  /// @param self_ms Set to that self time in ms, when given and a scope is open.
   /// @return The scope's total (not self) duration in ms.
-  float pop_scope();
+  float pop_scope(float* self_ms = nullptr);
   void add(counter_id id, double value);
   void set(counter_id id, double value);
   /// @brief Credits @p ms to a named script or post effect.
@@ -200,6 +201,7 @@ class scope {
 
  private:
   bison::rmi::profiling::scoped_slice slice_;
+  system_id id_;
   bool active_ = false;
 };
 

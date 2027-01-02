@@ -257,7 +257,7 @@ void monitor::push_scope(system_id id) {
     stack_.push_back({id, clock_(), 0});
 }
 
-float monitor::pop_scope() {
+float monitor::pop_scope(float* self_ms) {
   if (!in_frame() || stack_.empty())
     return 0.0f;
   const open_scope top = stack_.back();
@@ -266,6 +266,8 @@ float monitor::pop_scope() {
   const uint64_t self = elapsed > top.child_ns ? elapsed - top.child_ns : 0;
   if (!stack_.empty())
     stack_.back().child_ns += elapsed;
+  if (self_ms)
+    *self_ms = to_ms(self);
   const size_t i = static_cast<size_t>(top.id);
   current_.systems[i] += to_ms(self);
   if (view_ >= 0)
@@ -360,7 +362,7 @@ snapshot monitor::take_snapshot(size_t window) const {
 
 // ── scopes ───────────────────────────────────────────────────────────────────
 
-scope::scope(system_id id) : slice_(system_name(id)) {
+scope::scope(system_id id) : slice_(system_name(id)), id_(id) {
   monitor& m = monitor::instance();
   if (m.enabled() && m.in_frame()) {
     m.push_scope(id);
@@ -369,8 +371,14 @@ scope::scope(system_id id) : slice_(system_name(id)) {
 }
 
 scope::~scope() {
-  if (active_)
-    monitor::instance().pop_scope();
+  if (!active_)
+    return;
+  monitor& m = monitor::instance();
+  float self_ms = 0.0f;
+  m.pop_scope(&self_ms);
+  // What no script is credited with, so the entries add up to the system.
+  if (id_ == system_id::scripts)
+    m.attribute(attribution_kind::engine, "Running scripts", self_ms);
 }
 
 attributed_scope::attributed_scope(system_id id, attribution_kind kind, std::string_view name)
