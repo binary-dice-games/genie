@@ -116,7 +116,7 @@ class Level(Behaviour):
         """Shows the result, which tells when the players have seen it."""
         self.goes_on = won and self.next != ''
         genie.publish('level_result', text=text, more=self.more if self.goes_on else 0.0, last=not self.goes_on,
-                      counts=self.title != '')
+                      won=won, counts=self.title != '')
 
     def on_result_seen(self, event):
         if self.goes_on:

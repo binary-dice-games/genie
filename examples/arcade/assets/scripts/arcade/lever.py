@@ -13,4 +13,5 @@ class Lever(Behaviour):
         if not self.pulled and other.has_tag('hero'):
             self.pulled = True
             self.object.anim.playing = True
+            self.object.audio.play()
             genie.publish('lever_pulled', gate=self.opens)

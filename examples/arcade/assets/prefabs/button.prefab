@@ -88,6 +88,8 @@
         "fields": {
           "disabled_image": "textures/ui.atlas#button-gray",
           "hover_image": "textures/ui.atlas#button-orange",
+          "hover_sound": "audio/sfx/hover.wav",
+          "press_sound": "audio/sfx/click.wav",
           "pressed_image": "textures/ui.atlas#button-down-orange",
           "selected_image": "textures/ui.atlas#button-orange"
         }

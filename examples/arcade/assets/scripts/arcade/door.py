@@ -28,4 +28,5 @@ class Door(Behaviour):
         self.object.get_component('NavBlockingComponent').blocking = False
         self.object.get_component('OccluderComponent').enabled = False
         self.object.anim.playing = True
+        self.object.audio.play()
         genie.publish('door_opened')

@@ -9,6 +9,7 @@ BACK = 50                           # health of a fallen hero in the next level
 unhurt = False                      # set by a level that is only for trying
 torch = data.TORCH['start']         # seconds until the torch of the party dies, and the run ends
 level = 1                           # the one the party is in, or reached
+music = ''                          # what plays now
 ended = False                       # a run is over, and the menu shows the scores first
 players = {}                        # number: {'kind': ..., 'health': ..., 'points': ..., 'potions': ..., 'powers': ...}
 

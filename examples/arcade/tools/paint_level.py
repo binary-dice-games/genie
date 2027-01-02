@@ -281,8 +281,8 @@ def main():
          ('CameraComponent', {'orthographic_size': 120, 'perspective': 0.15, 'background_color': [0, 0, 0, 1],
                               'level_cull': 'All', 'hdr': True, 'tonemapper': 'ACES',
                               'post_effects': [{'effect': 'postfx/fog_of_war.postfx', 'enabled': True, 'weight': 1.0}]}),
-         script('party_camera.py', 'PartyCamera', level=[plan.width, plan.height]),
-         info='Follows the heroes. Its effect hides what they have not seen.')
+         ('AudioListenerComponent', {}), script('party_camera.py', 'PartyCamera', level=[plan.width, plan.height]),
+         info='Follows the heroes, and hears what is near. Its effect hides what they have not seen.')
     make('Ambient', *start, ('LightComponent', {'light_type': 'Ambient', 'color': [0.55, 0.6, 0.9], 'intensity': 0.06}),
          info='Nearly nothing: the light comes from torches and heroes.')
     make('Start', *start, script('choose.py', 'Choose', places=24), info='Heroes appear around here, as players join.')

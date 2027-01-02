@@ -22,6 +22,15 @@
         }
       },
       {
+        "class": "AudioSourceComponent",
+        "fields": {
+          "attenuation_model": "Linear",
+          "max_distance": 340.0,
+          "min_distance": 120.0,
+          "sound_name": "audio/sfx/door.wav"
+        }
+      },
+      {
         "class": "NavBlockingComponent",
         "fields": {
           "height": 32.0,

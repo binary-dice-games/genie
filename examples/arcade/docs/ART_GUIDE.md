@@ -147,10 +147,10 @@ The hue comes from our shader `shaders/strain.shader`; its *Flash* makes a monst
 The kit has none. `tools/make_audio.py` makes the sounds and the music, as in the other examples:
 
 - **Sounds:** short and dry, 0.05 to 0.6 s, mono 44.1 kHz; each of the four weapons and monsters has its own.
-  Three variants of what is heard often (hits, steps, squeaks), chosen at random.
+  Three variants of what is heard often (hits, voices), chosen at random.
 - **Echo:** one room echo for all effects, so the dungeon sounds like one place.
 - **Music:** low and slow, square and triangle waves and a drum; 90 beats a minute in the cellars, 120 for the King.
-  Loops of 30 to 60 s.
+  Loops of 30 to 60 s. So far: title, cellars, and two that are heard once, `over` and `won`. The others come with their levels.
 
 ## 9. Asset list
 
@@ -175,5 +175,6 @@ All of it on one page: the scene `art`.
 | `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring, a torch to pick up | the same |
 | Touch controls, app icon | the same, with step 9 |
 | All sounds and music | `tools/make_audio.py` |
+| `audio/sfx/` and `audio/music/`, all computed, nothing recorded | `tools/make_audio.py` |
 
 License of the kit: CraftPix's file license, `license.txt` beside the copied files.

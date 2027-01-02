@@ -23,6 +23,7 @@ class Gate(Behaviour):
 
     def sink(self):
         genie.publish('gate_opened')
+        self.object.audio.play()
         for stage in range(2, STAGES + 1):
             yield genie.wait_seconds(0.15)
             for picture, image in self.pictures:

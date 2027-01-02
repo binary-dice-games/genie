@@ -426,6 +426,27 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - Saved dictionaries get text as keys: player 1 comes back as `'1'`.
 - **Try:** a fifth button in the title, `Credits`, with a panel of its own.
 
+## Step 10, first part: music, buttons, and what stands in the dungeon
+
+- **Goal:** the dungeon is heard. What depends on gaps 28 and 29 waits: the fight, what one picks up, and the events of the party.
+- **Did:**
+  - *Files:* `tools/make_audio.py` computes 52 sounds and 4 pieces of music, all with the echo of the same stone room. Each gets a `.meta` that copies it.
+  - *Camera* of every scene: *Add Component > Audio Listener*. The tool `paint_level.py` does it for new levels.
+  - *Prefabs* of doors, gates, lever, chest and crate: *Audio Source*, *Sound* dragged from the Assets panel, *Attenuation Model* `Linear`,
+    *Min Distance* 120, *Max Distance* 340. Their scripts say `self.object.audio.play()`. A crate that is a pot sets its *Sound* once, at the start.
+  - *Prefab* `torch`: `fire.ogg`, *Loop* on, 40 to 260, *Volume* 0.5. Each begins at another moment, or all sound like one.
+  - *Prefab* `button`: *Hover Sound* and *Press Sound*; the same in `settings_panel`.
+  - *Script* `music.py` on `level_ui` and on the menu's `Canvas`, there with *Music* `title`.
+- **Why:** the name of the music that plays is kept in `run.py`. So from level 1 to level 2 it goes on, and does not begin again.
+- **Check:** we cannot hear, so we measured. ALSA, the sound system of Linux, can write to a program what it would send to the loudspeaker; then
+  each file is searched in that recording. `tests/play.py` checks with `party` and `traps` that doors, crates, chests, levers and gates play.
+- **Learned:**
+  - **Equal sounds at the same moment add up.** Seven spikes that rise together were three times as loud as one, and cut off at the top. They are
+    at *Volume* 0.15 now.
+  - **The torches were too quiet to hear,** though every one was `playing`. Only the recording told.
+  - An *Audio Source* plays one thing at a time, and with a script always the first (gap 28).
+- **Try:** another *Max Distance* for the torches, 130: a hall becomes silent between them.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -459,6 +480,8 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | closed in the engine with your idea: the sprite is drawn as a trapezoid. No door made of blocks |
 | 26 | Health bars and a black curtain: areas of one color | A Sprite without an *Image* is never drawn, in the game or the editor, and no message says so. But the docs of the game UI say that all widgets of *Create > UI* are made of such plain, tinted sprites, so a new Panel, Button or Progress Bar shows at most its text | The bars of `level_ui` had the right size and color and were not in the picture. Then read `scene_walk::image_of()` in `src/imgui/scene_geometry.cpp` | closed in the engine, with your yes: such a Sprite is an area in its *Color*. One whose image is missing, or whose video has no frame yet, is still not drawn |
 | 27 | A test for the pause when a gamepad's battery is empty | It can: `send_input` takes `{"type": "gamepad", "gamepad": 2, "connected": false}` | Reported as missing after a search for the wrong word; `docs/mcp.md` has it | no gap: my mistake |
+| 28 | One source for several sounds | `source.sound_name = 'b.wav'; source.play()` plays the sound the source played first, always. With `set_sound_name(name=...)` a new one is heard, but not while the old one still sounds: that begins again | A project with tones of 300, 900 and 1500 Hz, recorded. The cause: `audio_source::resolved_sound()` keeps what it once found, and `audio_manager::start_or_update_source()` only rewinds. Platformer, chess and billiards set it like this; in a recording of the platformer, each jump sounds like a landing | open |
+| 29 | Sounds of things that are gone at once | A sound is cut off when its object is destroyed; `genie.audio` has music for scripts, but no single sound, neither with a place nor without. No pitch either, so each variant is a file | The same recording: 0.2 of a second were heard of one | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

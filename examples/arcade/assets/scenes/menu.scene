@@ -73,6 +73,10 @@
               }
             },
             {
+              "class": "AudioListenerComponent",
+              "fields": {}
+            },
+            {
               "class": "CameraComponent",
               "fields": {
                 "background_color": [0.0, 0.0, 0.0, 1.0],
@@ -232,6 +236,17 @@
               }
             },
             {
+              "class": "AudioSourceComponent",
+              "fields": {
+                "attenuation_model": "Linear",
+                "loop": true,
+                "max_distance": 130.0,
+                "min_distance": 20.0,
+                "sound_name": "audio/sfx/fire.ogg",
+                "volume": 0.8
+              }
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [88.0, 17.0, 0.0]
@@ -242,7 +257,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "0bf0ea9b0aea6477"
+                "synced_revision": "a58641b889e1d232"
               }
             },
             {
@@ -393,6 +408,17 @@
               }
             },
             {
+              "class": "AudioSourceComponent",
+              "fields": {
+                "attenuation_model": "Linear",
+                "loop": true,
+                "max_distance": 130.0,
+                "min_distance": 20.0,
+                "sound_name": "audio/sfx/fire.ogg",
+                "volume": 0.8
+              }
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [184.0, 17.0, 0.0]
@@ -403,7 +429,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "0bf0ea9b0aea6477"
+                "synced_revision": "a58641b889e1d232"
               }
             },
             {
@@ -554,6 +580,17 @@
               }
             },
             {
+              "class": "AudioSourceComponent",
+              "fields": {
+                "attenuation_model": "Linear",
+                "loop": true,
+                "max_distance": 130.0,
+                "min_distance": 20.0,
+                "sound_name": "audio/sfx/fire.ogg",
+                "volume": 0.8
+              }
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [264.0, 17.0, 0.0]
@@ -564,7 +601,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "0bf0ea9b0aea6477"
+                "synced_revision": "a58641b889e1d232"
               }
             },
             {
@@ -715,6 +752,17 @@
               }
             },
             {
+              "class": "AudioSourceComponent",
+              "fields": {
+                "attenuation_model": "Linear",
+                "loop": true,
+                "max_distance": 130.0,
+                "min_distance": 20.0,
+                "sound_name": "audio/sfx/fire.ogg",
+                "volume": 0.8
+              }
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [360.0, 17.0, 0.0]
@@ -725,7 +773,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "0bf0ea9b0aea6477"
+                "synced_revision": "a58641b889e1d232"
               }
             },
             {
@@ -1343,7 +1391,7 @@
                         "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                         "prefab": "prefabs/button.prefab",
                         "synced_nodes": "#d1dd1757",
-                        "synced_revision": "0cfdfd606b7030f5"
+                        "synced_revision": "7b2531976543ed97"
                       }
                     },
                     {
@@ -1385,6 +1433,8 @@
                       "fields": {
                         "disabled_image": "textures/ui.atlas#button-gray",
                         "hover_image": "textures/ui.atlas#button-orange",
+                        "hover_sound": "audio/sfx/hover.wav",
+                        "press_sound": "audio/sfx/click.wav",
                         "pressed_image": "textures/ui.atlas#button-down-orange",
                         "selected_image": "textures/ui.atlas#button-orange"
                       }
@@ -1471,7 +1521,7 @@
                         "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                         "prefab": "prefabs/button.prefab",
                         "synced_nodes": "#d1dd1757",
-                        "synced_revision": "0cfdfd606b7030f5"
+                        "synced_revision": "7b2531976543ed97"
                       }
                     },
                     {
@@ -1513,6 +1563,8 @@
                       "fields": {
                         "disabled_image": "textures/ui.atlas#button-gray",
                         "hover_image": "textures/ui.atlas#button-orange",
+                        "hover_sound": "audio/sfx/hover.wav",
+                        "press_sound": "audio/sfx/click.wav",
                         "pressed_image": "textures/ui.atlas#button-down-orange",
                         "selected_image": "textures/ui.atlas#button-orange"
                       }
@@ -1599,7 +1651,7 @@
                         "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                         "prefab": "prefabs/button.prefab",
                         "synced_nodes": "#d1dd1757",
-                        "synced_revision": "0cfdfd606b7030f5"
+                        "synced_revision": "7b2531976543ed97"
                       }
                     },
                     {
@@ -1641,6 +1693,8 @@
                       "fields": {
                         "disabled_image": "textures/ui.atlas#button-gray",
                         "hover_image": "textures/ui.atlas#button-orange",
+                        "hover_sound": "audio/sfx/hover.wav",
+                        "press_sound": "audio/sfx/click.wav",
                         "pressed_image": "textures/ui.atlas#button-down-orange",
                         "selected_image": "textures/ui.atlas#button-orange"
                       }
@@ -1727,7 +1781,7 @@
                         "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                         "prefab": "prefabs/button.prefab",
                         "synced_nodes": "#d1dd1757",
-                        "synced_revision": "0cfdfd606b7030f5"
+                        "synced_revision": "7b2531976543ed97"
                       }
                     },
                     {
@@ -1769,6 +1823,8 @@
                       "fields": {
                         "disabled_image": "textures/ui.atlas#button-gray",
                         "hover_image": "textures/ui.atlas#button-orange",
+                        "hover_sound": "audio/sfx/hover.wav",
+                        "press_sound": "audio/sfx/click.wav",
                         "pressed_image": "textures/ui.atlas#button-down-orange",
                         "selected_image": "textures/ui.atlas#button-orange"
                       }
@@ -1855,7 +1911,7 @@
                         "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                         "prefab": "prefabs/button.prefab",
                         "synced_nodes": "#d1dd1757",
-                        "synced_revision": "0cfdfd606b7030f5"
+                        "synced_revision": "7b2531976543ed97"
                       }
                     },
                     {
@@ -1897,6 +1953,8 @@
                       "fields": {
                         "disabled_image": "textures/ui.atlas#button-gray",
                         "hover_image": "textures/ui.atlas#button-orange",
+                        "hover_sound": "audio/sfx/hover.wav",
+                        "press_sound": "audio/sfx/click.wav",
                         "pressed_image": "textures/ui.atlas#button-down-orange",
                         "selected_image": "textures/ui.atlas#button-orange"
                       }
@@ -5531,7 +5589,7 @@
                             "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                             "prefab": "prefabs/button.prefab",
                             "synced_nodes": "#d1dd1757",
-                            "synced_revision": "0cfdfd606b7030f5"
+                            "synced_revision": "7b2531976543ed97"
                           }
                         },
                         {
@@ -5570,6 +5628,8 @@
                           "fields": {
                             "disabled_image": "textures/ui.atlas#button-gray",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
+                            "press_sound": "audio/sfx/click.wav",
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange"
                           }
@@ -5869,6 +5929,7 @@
                             "fill": "#f17eb2ac",
                             "handle": "#eb5445ec",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
                             "nav_step": 0.1,
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange",
@@ -6045,6 +6106,7 @@
                             "fill": "#2ff9e187",
                             "handle": "#ae98712d",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
                             "nav_step": 0.1,
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange",
@@ -6221,6 +6283,7 @@
                             "fill": "#f2bfb8be",
                             "handle": "#9a880633",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
                             "max": 1.5,
                             "min": 0.5,
                             "nav_step": 0.1,
@@ -6340,7 +6403,9 @@
                           "fields": {
                             "checkmark": "#67101d6b",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
                             "is_on_binding": "{{settings:video.fullscreen}}",
+                            "press_sound": "audio/sfx/click.wav",
                             "selected_image": "textures/ui.atlas#button-orange"
                           }
                         }
@@ -6412,7 +6477,7 @@
                             "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
                             "prefab": "prefabs/button.prefab",
                             "synced_nodes": "#d1dd1757",
-                            "synced_revision": "0cfdfd606b7030f5"
+                            "synced_revision": "7b2531976543ed97"
                           }
                         },
                         {
@@ -6451,6 +6516,8 @@
                           "fields": {
                             "disabled_image": "textures/ui.atlas#button-gray",
                             "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
+                            "press_sound": "audio/sfx/click.wav",
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange"
                           }
@@ -6523,7 +6590,7 @@
                   "fields": {
                     "prefab": "prefabs/settings_panel.prefab",
                     "synced_nodes": "#03495725 #0581089f #08357600 #0b4a0306 #1007b69b #1215f581 #31953647 #3651bea6 #3e38b44a #7eabaf69 #8dcfeb7f #91bf1ef4 #93a7cc89 #9518bb10 #954e32cc #ae676e85 #ae78c608 #c059fb5b #d295ec53 #f55848e6 #f8f1db79",
-                    "synced_revision": "e7c46d1a8feef46d"
+                    "synced_revision": "204ae7d025da8ce0"
                   }
                 },
                 {
@@ -6591,6 +6658,22 @@
                               "$list": []
                             },
                             "script": "scripts/arcade/main_menu.py"
+                          }
+                        }
+                      },
+                      "1": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "Music",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "music": "title"
+                                }
+                              }
+                            },
+                            "script": "scripts/arcade/music.py"
                           }
                         }
                       }

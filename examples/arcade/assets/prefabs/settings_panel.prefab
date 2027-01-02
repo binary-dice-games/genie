@@ -197,6 +197,7 @@
                   "fill": "#701a0df7",
                   "handle": "#9810cb90",
                   "hover_image": "textures/ui.atlas#button-orange",
+                  "hover_sound": "audio/sfx/hover.wav",
                   "nav_step": 0.1,
                   "pressed_image": "textures/ui.atlas#button-down-orange",
                   "selected_image": "textures/ui.atlas#button-orange",
@@ -370,6 +371,7 @@
                   "fill": "#875ee14d",
                   "handle": "#9b961c90",
                   "hover_image": "textures/ui.atlas#button-orange",
+                  "hover_sound": "audio/sfx/hover.wav",
                   "nav_step": 0.1,
                   "pressed_image": "textures/ui.atlas#button-down-orange",
                   "selected_image": "textures/ui.atlas#button-orange",
@@ -543,6 +545,7 @@
                   "fill": "#cb0e33b4",
                   "handle": "#baadb425",
                   "hover_image": "textures/ui.atlas#button-orange",
+                  "hover_sound": "audio/sfx/hover.wav",
                   "max": 1.5,
                   "min": 0.5,
                   "nav_step": 0.1,
@@ -660,7 +663,9 @@
                 "fields": {
                   "checkmark": "#aad05a74",
                   "hover_image": "textures/ui.atlas#button-orange",
+                  "hover_sound": "audio/sfx/hover.wav",
                   "is_on_binding": "{{settings:video.fullscreen}}",
+                  "press_sound": "audio/sfx/click.wav",
                   "selected_image": "textures/ui.atlas#button-orange"
                 }
               }

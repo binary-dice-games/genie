@@ -4627,6 +4627,18 @@
                       "script": "scripts/arcade/game_menu.py"
                     }
                   }
+                },
+                "2": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Music",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/music.py"
+                    }
+                  }
                 }
               }
             }

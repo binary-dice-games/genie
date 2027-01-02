@@ -25,6 +25,16 @@ class Torch(Behaviour):
     def show(self):
         self.glow.intensity = self.brightness if self.lit else 0.0
         self.object.find_child('Flame').visible = self.lit
+        if self.lit:
+            self.start(self.crackle())
+        else:
+            self.object.audio.stop()
+
+    def crackle(self):
+        """Each torch begins at another moment, or all would sound like one."""
+        yield genie.wait_seconds(self.moment / 3)
+        if self.lit:
+            self.object.audio.play()
 
     def on_enter(self, other):
         if not self.lit and other.has_tag('hero'):

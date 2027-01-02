@@ -212,6 +212,10 @@ class Game:
                 return int(bar['value'])
         raise Failure('player %d has no health bar' % player)
 
+    def heard(self, name):
+        """How many objects of this name have played their sound."""
+        return len([o for o in self.all(name) if o['components']['AudioSourceComponent']['play_request_id'] > 0])
+
     def glow(self, number):
         """How bright a torch burns."""
         for child in self.call('get_object', object=self.find('Torch%d' % number))['children']:
@@ -426,7 +430,9 @@ def first_door(game):
     game.walk(1, (7.5, 10), (7.5, 18.5))
     game.until(lambda: keys(game) == 1, 'the key')
     game.walk(1, (7.5, 10), (11.5, 6))
+    check(game.heard('Door') == 0, 'a closed door is silent')
     check(push(game, 1, 1, 0)[0] > 12.5 and keys(game) == 0, 'with a key a door opens, and uses the key up')
+    check(game.heard('Door') == 1, 'and is heard')
 
 
 def party(game):
@@ -678,6 +684,7 @@ def traps(game):
     throw()
     check(game.all('food') and not [o for o in game.living('Crate') if o['fields']['tags'] and
           o['components']['PoseComponent']['position'][0] < 64], 'a crate breaks at one hit, and holds food')
+    check(game.heard('Crate') == 1, 'only this crate is heard')
     throw()
     check(not game.all('food'), 'a second throw destroys the food')
     game.walk(1, (5.5, 7.5))
@@ -694,7 +701,7 @@ def traps(game):
     push(game, 1, 0, -1, 300)
     game.until(lambda: not game.all('map') and
                game.look('traps_3_map', *HALL)[0] > before + 2, 'the map from the chest to show the next room')
-    check(True, 'a chest opens at a touch, and the map in it shows the whole level')
+    check(game.heard('Chest') == 1, 'a chest opens at a touch, and the map in it shows the whole level')
 
     game.walk(1, (9.5, 10.5), (11.8, 7))
     check(push(game, 1, 1, 0)[0] < 13, 'a gate stops him')
@@ -703,6 +710,8 @@ def traps(game):
     game.look('traps_4_gate_open', 0, 0, 30, 14)
     game.walk(1, (10.5, 9), (8.5, 6.3))
     check('star' in things(), 'a star')
+    check([sum(game.heard(name + number) for number in '123') for name in ('Lever', 'Gate')] == [1, 1],
+          'one lever and one gate are heard')
     health, goblins = game.health(1), len(game.living('goblin')) + len(game.living('Goblin'))
     game.walk(1, (11.5, 7), (15.5, 7), (19.5, 9.5))
     game.until(lambda: len(game.living('Goblin')) < goblins, 'the spikes to kill a goblin who comes', 5)

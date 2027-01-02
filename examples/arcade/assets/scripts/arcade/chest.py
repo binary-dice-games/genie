@@ -19,6 +19,7 @@ class Chest(Behaviour):
         if not self.open and other.has_tag('hero'):
             self.open = True
             self.object.anim.playing = True
+            self.object.audio.play()
             genie.publish('chest_opened')
 
     def on_animation_end(self, name):

@@ -18,6 +18,7 @@ class Spikes(Behaviour):
             self.out = out
             anim = self.object.anim
             if out:
+                self.object.audio.play()
                 anim.animation = 'rise'
                 anim.playing = True
                 for one in self.above:

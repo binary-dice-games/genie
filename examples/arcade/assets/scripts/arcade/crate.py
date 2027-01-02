@@ -10,6 +10,7 @@ class Crate(Behaviour):
     points: int = Param(0, hint='What that is worth')
 
     def on_start(self):
+        self.object.audio.sound_name = 'audio/sfx/' + self.kind + '.wav'
         self.object.get_component('SpriteComponent').image = 'textures/things.atlas#' + self.kind
 
     def hit(self, strength):
@@ -24,4 +25,5 @@ class Crate(Behaviour):
         if self.holds:
             here = self.object.pose.position
             pickup.drop(here.x, here.y, here.z, self.holds, self.points)
+        self.object.audio.play()
         genie.publish('crate_broken')

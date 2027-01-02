@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "A door swings open.",
+  "tags": [
+    "sound"
+  ],
+  "authored_by": "ai",
+  "notes": "Ours, made by tools/make_audio.py."
+}
