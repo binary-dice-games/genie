@@ -266,7 +266,7 @@ struct script_vm_hooks {
     if (event == TRACE_EVENT_LINE) {
       std::int64_t deadline =
           g_deadline_ns[index].load(std::memory_order_relaxed);
-      bool expired = deadline != 0 && steady_ns() > deadline;
+      bool expired = deadline != 0 && genie_pk_sampled_ns() > deadline;
       if (expired || genie_pk_alloc_cap_hit(index)) {
         g_timed_out[index].store(true, std::memory_order_relaxed);
         genie_pk_force_timeout();

@@ -502,6 +502,8 @@ class Slow(Behaviour):
         slow.untimed()
         self.object.name = 'went on'
         slow.timed()
+        for i in range(1000):  # the time is only checked every so many steps
+            pass
         self.object.name = 'not stopped'
 )");
   auto obj = add_object("Slow", 0, 0, {"scripts/slow.py"});

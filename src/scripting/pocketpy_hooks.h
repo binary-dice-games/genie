@@ -79,9 +79,18 @@ int genie_pk_gc_pending(void);
  * @brief Monotonic wall clock in `CLOCKS_PER_SEC` units since the last
  *        genie_pk_clock_reset(), offset by 2 so it is always > 1 (the value
  *        genie_pk_force_timeout() arms the watchdog with).
+ *
+ * PocketPy asks after every bytecode, and a browser takes longer to tell the
+ * time than to run one: see genie_pk_sampled_ns().
  */
 clock_t genie_pk_clock(void);
-/** @brief Restart genie_pk_clock()'s epoch (start of a VM entry). */
+/**
+ * @brief The monotonic time in nanoseconds, read from the real clock on the
+ *        first call after genie_pk_clock_reset() and every 256th after that:
+ *        up to 255 calls old. Only for the thread that runs the VM.
+ */
+int64_t genie_pk_sampled_ns(void);
+/** @brief Restart genie_pk_clock()'s epoch (start of a VM entry); the next time is read anew. */
 void genie_pk_clock_reset(void);
 
 #ifdef __cplusplus

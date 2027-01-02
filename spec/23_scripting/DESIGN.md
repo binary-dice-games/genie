@@ -194,7 +194,11 @@ routes them through a per-VM accounting allocator (`pocketpy_alloc.cpp`,
 5.5). It also redirects `clock()`: the watchdog compares `clock()` (process
 CPU time over every thread, and a 32-bit `clock_t` on wasm32 that wraps
 after ~36 minutes) against its deadline, so `clock` becomes
-`genie_pk_clock()`, a monotonic wall clock reset at each VM entry.
+`genie_pk_clock()`, a monotonic wall clock reset at each VM entry. The
+watchdog asks after every bytecode, and in a browser the time costs more than
+the bytecode: the real clock is read every 256th time. So a script goes on for
+up to 255 bytecodes after its time is over, which a limit of seconds, there to
+end endless loops, does not notice.
 
 ### 5.2 Layer 2: VM scrub at creation
 
