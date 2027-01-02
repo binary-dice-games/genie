@@ -32,6 +32,9 @@ class Level(Behaviour):
         self.subscribe('give_up', lambda e: self.give_up())
         self.subscribe('result_seen', self.on_result_seen)
 
+    def on_param_changed(self, name):       # in the Inspector, while the game runs
+        run.unhurt = self.unhurt
+
     def on_start(self):
         genie.nav.bake_async(self.scene)
         self.tell_keys()

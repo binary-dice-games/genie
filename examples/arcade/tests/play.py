@@ -14,6 +14,7 @@ strains looks at monsters of all sizes and colors;
 horde   stands among 80 monsters;
 torch   collects points and time until the torch dies;
 traps   finds powers and potions, breaks crates, opens chests and gates, stands on spikes;
+touch   does it with fingers on a phone's wide screen: hero, level, pause;
 menu    chooses heroes, pauses, leaves, continues and gives up;
 level_1 runs to the stairs of a level (also level_2; level_3 enters a name for the scores, too).
 
@@ -85,7 +86,7 @@ def key(name, **more):
 
 
 class Game:
-    def __init__(self, app, project, renderer, scene, run=None):
+    def __init__(self, app, project, renderer, scene, run=None, flags=()):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
@@ -100,7 +101,7 @@ class Game:
                 json.dump({'run': run}, f)
         self.process = subprocess.Popen([app, '--project=' + project, '--mode=game', '--rebake=false',
                                          '--scene=scenes/%s.scene' % scene, '--width=640', '--height=360',
-                                         '--renderer=' + renderer, '--mcp_port=%d' % self.port],
+                                         '--renderer=' + renderer, '--mcp_port=%d' % self.port, *flags],
                                         cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.until(lambda: self.find('Choose') or self.find('Start') or self.find('TitlePanel'), 'the scene', 60)
         time.sleep(0.5)
@@ -160,7 +161,9 @@ class Game:
         raise Failure('waited in vain for ' + what)
 
     def walk(self, player, *stops, throw=False):
-        """Walks the hero of a gamepad from cell to cell, slower where it is nearly there, and may throw ahead."""
+        """Walks the hero of a gamepad from cell to cell, slower where it is nearly there, and may stop to
+        throw ahead twice a second."""
+        thrown = 0
         for x, y in stops:
             last, moved = None, time.time()
             while True:
@@ -173,9 +176,13 @@ class Game:
                 if time.time() > moved + 5:
                     raise Failure('no way to cell %s, %s: stuck at %.1f, %.1f' % (x, y, here[0], here[1]))
                 push = min(1, 0.35 + math.hypot(dx, dy) / 3) / math.hypot(dx, dy)
-                self.send(pad(player, 'left_stick_x', value=dx * push, hold=True),
-                          pad(player, 'left_stick_y', value=dy * push, hold=True),
-                          *([pad(player, 'button_south', hold=True)] if throw else []), keep=True)
+                stick = (pad(player, 'left_stick_x', value=dx * push, hold=True),
+                         pad(player, 'left_stick_y', value=dy * push, hold=True))
+                self.send(*stick, keep=True)
+                if throw and time.time() > thrown + 0.5:
+                    thrown = time.time()
+                    self.send(pad(player, 'button_south', hold=True), {'type': 'wait', 'ms': 60},
+                              {'type': 'release_all'}, *stick, keep=True)
             self.send({'type': 'release_all'})
 
     def look(self, name, x0, y0, x1, y1):
@@ -485,7 +492,7 @@ def below(game):
     push(game, 1, 1, 0)                         # the door to the hut
     check(keys(game) == 0, 'the same keys open narrow doors')
     game.walk(2, (25.2, 7), (25.4, 8.5), (29, 8.5))       # he stays there
-    game.walk(1, (29, 8.5), (37.3, 10.3))
+    game.walk(1, (29, 8.5), (37.5, 10.7))
     game.until(lambda: keys(game) == 1, 'the third key')
     game.walk(1, (32.5, 11))
     push(game, 1, 0, 1)
@@ -948,8 +955,8 @@ class Guide:
         x, y = min(self.map.plan.cells('%'))
         self.go((x - 1, y))
         self.game.walk(1, (x - 0.5, y + 1))
-        self.game.send(pad(1, 'button_south', hold=True), pad(1, 'left_stick_x', value=1, hold=True),
-                       {'type': 'wait', 'ms': 900}, keep=True)          # still throwing when the result comes
+        self.game.send(pad(1, 'left_stick_x', value=1, hold=True), {'type': 'wait', 'ms': 600},
+                       pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 300}, keep=True)   # as the result comes
 
 
 def level_4(game):
@@ -1209,27 +1216,83 @@ def menu(game):
     check(not button['interactable'], 'a lost run cannot be continued')
 
 
-SCENES = {'menu': 'menu', 'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
+def finger(number, x, y, event='touch_down'):
+    return {'type': event, 'finger': number, 'x': x, 'y': y}
+
+
+def touch(game):
+    """From the title into a level on a phone: no keys, no gamepad. 874 x 360: wider than the 640 the pictures are
+    made for. In the menus a click is the tap of a finger."""
+    stick, throw, pause = (66, 290), (874 - 60, 300), (874 - 20, 88)
+
+    def lift(number):
+        return {'type': 'touch_up', 'finger': number}
+
+    def tap(x, y):
+        game.send(finger(0, x, y), {'type': 'wait', 'ms': 120}, lift(0), {'type': 'wait', 'ms': 200})
+
+    def controls():
+        return shown(game, 'TouchControls')
+
+    game.until(lambda: shown(game, 'TitlePanel'), 'the title')
+    time.sleep(1)
+    game.send({'type': 'click', 'x': 437, 'y': 175})        # New Game
+    game.until(lambda: shown(game, 'HeroesPanel'), 'the hero selection')
+    time.sleep(0.4)
+    check(controls(), 'the controls show')
+    game.look('touch_heroes', 0, 0, 28, 16)
+    tap(831, 336)                                           # the small Throw: joins
+    game.send(finger(0, 43, 336), finger(0, 70, 336, 'touch_move'), {'type': 'wait', 'ms': 200}, lift(0))
+    tap(831, 336)                                           # ready
+    game.until(lambda: game.find('Start'), 'the level', 20)
+    game.until(lambda: not shown(game, 'Title'), 'the title to go')
+    check(game.field('Player1', 'TextComponent', 'text') == '1 MAGE', 'the stick chose the next hero')
+
+    x = game.place(1)[0]
+    game.send(finger(0, *stick), finger(0, stick[0] + 44, stick[1], 'touch_move'), {'type': 'wait', 'ms': 500},
+              keep=True)
+    there = game.place(1)[0]
+    check(there > x + 1.5, 'the stick walks to the right')
+    game.send(finger(1, *throw), {'type': 'wait', 'ms': 400}, keep=True)
+    check(game.velocity(1)[0] == 0 and game.find('Shot1'), 'another finger throws, and the hero stands')
+    game.look('touch_level', 0, 0, 28, 16)
+    game.send(finger(0, stick[0] - 44, stick[1], 'touch_move'), lift(1), {'type': 'wait', 'ms': 100}, keep=True)
+    check(game.velocity(1)[0] < 0, 'and walks on, the other way, when it lets go')
+    game.send(lift(0), {'type': 'wait', 'ms': 300})
+    check(game.velocity(1)[0] == 0, 'without a finger it stands')
+    tap(*pause)
+    game.until(lambda: shown(game, 'PausePanel'), 'the pause')
+    check(not controls(), 'the controls are away in the pause')
+    time.sleep(0.3)
+    game.send({'type': 'click', 'x': 437, 'y': 142})        # Resume
+    game.until(lambda: controls(), 'the game to go on with its controls')
+
+
+SCENES = {'touch': 'menu', 'menu': 'menu', 'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
           **{'level_%d' % n: 'level_%d' % n for n in range(4, 9)}, 'level_9': 'menu',
           'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde',
           'party': 'party', 'below': 'party',
           'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
+FLAGS = {'touch': ['--platform=android', '--width=874']}
+
+
 def main():
     app, project, what = sys.argv[1:4]
     game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what],
-                RUNS.get(what))
+                RUNS.get(what), FLAGS.get(what, ()))
     try:
         if what in RUNS:
             go_on_from_menu(game)
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
          'strains': strains, 'horde': horde, 'torch': torch,
-         'traps': traps, 'menu': menu, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3, 'level_4': level_4,
-         'level_5': level_5, 'level_6': level_6, 'level_7': level_7, 'level_8': level_8, 'level_9': level_9}[what](game)
+         'traps': traps, 'touch': touch, 'menu': menu,
+         'level_1': level_1, 'level_2': level_2, 'level_3': level_3, 'level_4': level_4, 'level_5': level_5,
+         'level_6': level_6, 'level_7': level_7, 'level_8': level_8, 'level_9': level_9}[what](game)
         wrong = [line for line in game.output().splitlines()
-                 if '[genie]' in line and ' error ' in line or 'cannot play' in line]
-        check(not wrong, 'no errors in the log, and every sound was found ' + ' '.join(wrong))
+                 if '[genie]' in line and (' error ' in line or ' warning ' in line) or 'cannot play' in line]
+        check(not wrong, 'no errors or warnings in the log, and every sound was found ' + ' '.join(wrong))
     except Failure as failure:
         print('FAILED: %s' % failure)
         if game.find('Bar1'):

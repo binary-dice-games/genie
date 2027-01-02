@@ -240,10 +240,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -257,7 +257,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -412,10 +412,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -429,7 +429,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -584,10 +584,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -601,7 +601,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -756,10 +756,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -773,7 +773,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1214,7 +1214,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -87.04675, 0.0]
+                        "position": [0.0, -102.0, 0.0]
                       }
                     },
                     {
@@ -1251,7 +1251,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -99.04675, 0.0]
+                        "position": [0.0, -114.0, 0.0]
                       }
                     },
                     {
@@ -1292,7 +1292,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, -47.046753, 0.0]
+                        "position": [0.0, -62.0, 0.0]
                       }
                     },
                     {
@@ -1382,7 +1382,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 9.953247, 0.0]
+                        "position": [0.0, -5.0, 0.0]
                       }
                     },
                     {
@@ -1512,7 +1512,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 45.953247, 0.0]
+                        "position": [0.0, 31.0, 0.0]
                       }
                     },
                     {
@@ -1642,7 +1642,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 81.95325, 0.0]
+                        "position": [0.0, 67.0, 0.0]
                       }
                     },
                     {
@@ -1772,7 +1772,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 117.95325, 0.0]
+                        "position": [0.0, 103.0, 0.0]
                       }
                     },
                     {
@@ -1902,7 +1902,7 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "position": [0.0, 153.95325, 0.0]
+                        "position": [0.0, 139.0, 0.0]
                       }
                     },
                     {
@@ -2785,10 +2785,10 @@
                     {
                       "class": "UiRectComponent",
                       "fields": {
-                        "anchor_max": [0.0, 0.0],
-                        "anchor_min": [0.0, 0.0],
-                        "offset_max": [164.0, 312.0],
-                        "offset_min": [20.0, 62.0]
+                        "anchor_max": [0.5, 0.0],
+                        "anchor_min": [0.5, 0.0],
+                        "offset_max": [-156.0, 312.0],
+                        "offset_min": [-300.0, 62.0]
                       }
                     }
                   ],
@@ -3531,10 +3531,10 @@
                     {
                       "class": "UiRectComponent",
                       "fields": {
-                        "anchor_max": [0.0, 0.0],
-                        "anchor_min": [0.0, 0.0],
-                        "offset_max": [316.0, 312.0],
-                        "offset_min": [172.0, 62.0]
+                        "anchor_max": [0.5, 0.0],
+                        "anchor_min": [0.5, 0.0],
+                        "offset_max": [-4.0, 312.0],
+                        "offset_min": [-148.0, 62.0]
                       }
                     }
                   ],
@@ -4277,10 +4277,10 @@
                     {
                       "class": "UiRectComponent",
                       "fields": {
-                        "anchor_max": [0.0, 0.0],
-                        "anchor_min": [0.0, 0.0],
-                        "offset_max": [468.0, 312.0],
-                        "offset_min": [324.0, 62.0]
+                        "anchor_max": [0.5, 0.0],
+                        "anchor_min": [0.5, 0.0],
+                        "offset_max": [148.0, 312.0],
+                        "offset_min": [4.0, 62.0]
                       }
                     }
                   ],
@@ -5023,10 +5023,10 @@
                     {
                       "class": "UiRectComponent",
                       "fields": {
-                        "anchor_max": [0.0, 0.0],
-                        "anchor_min": [0.0, 0.0],
-                        "offset_max": [620.0, 312.0],
-                        "offset_min": [476.0, 62.0]
+                        "anchor_max": [0.5, 0.0],
+                        "anchor_min": [0.5, 0.0],
+                        "offset_max": [300.0, 312.0],
+                        "offset_min": [156.0, 62.0]
                       }
                     }
                   ],
@@ -5075,6 +5075,493 @@
                   },
                   "id": "#c02305df",
                   "key": "#566c4054"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [],
+                              "class": "Object",
+                              "components": [
+                                {
+                                  "class": "PoseComponent",
+                                  "fields": {}
+                                },
+                                {
+                                  "class": "SpriteComponent",
+                                  "fields": {
+                                    "emissive": 1.0,
+                                    "image": "textures/touch.atlas#knob"
+                                  }
+                                },
+                                {
+                                  "class": "UiRectComponent",
+                                  "fields": {
+                                    "offset_max": [9.0, 9.0],
+                                    "offset_min": [-9.0, -9.0]
+                                  }
+                                }
+                              ],
+                              "fields": {
+                                "name": "Knob"
+                              },
+                              "id": "#4d2204d4",
+                              "key": "#3c349ab7",
+                              "node": "#489701ce"
+                            }
+                          ],
+                          "class": "Object",
+                          "components": [
+                            {
+                              "class": "PoseComponent",
+                              "fields": {}
+                            },
+                            {
+                              "class": "SpriteComponent",
+                              "fields": {
+                                "emissive": 1.0,
+                                "image": "textures/touch.atlas#base"
+                              }
+                            },
+                            {
+                              "class": "UiRectComponent",
+                              "fields": {
+                                "anchor_max": [0.0, 1.0],
+                                "anchor_min": [0.0, 1.0],
+                                "offset_max": [64.0, -3.0],
+                                "offset_min": [22.0, -45.0]
+                              }
+                            }
+                          ],
+                          "fields": {
+                            "name": "Base"
+                          },
+                          "id": "#5eba94b5",
+                          "key": "#e4e4d8cf",
+                          "node": "#9b37cf33"
+                        }
+                      ],
+                      "class": "Object",
+                      "components": [
+                        {
+                          "class": "PoseComponent",
+                          "fields": {}
+                        },
+                        {
+                          "class": "UiRectComponent",
+                          "fields": {
+                            "anchor_max": [0.0, 1.0],
+                            "anchor_min": [0.0, 1.0],
+                            "offset_max": [200.0, 0.0],
+                            "offset_min": [0.0, -48.0]
+                          }
+                        },
+                        {
+                          "class": "UiTouchStickComponent",
+                          "fields": {
+                            "action": "Player/Move",
+                            "base": "#5eba94b5",
+                            "floating": true,
+                            "knob": "#4d2204d4",
+                            "transition": "None"
+                          }
+                        }
+                      ],
+                      "fields": {
+                        "name": "MoveStick"
+                      },
+                      "id": "#c3b8e91b",
+                      "key": "#e29bb4ef",
+                      "node": "#06bbd505"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [],
+                          "class": "Object",
+                          "components": [
+                            {
+                              "class": "PoseComponent",
+                              "fields": {}
+                            },
+                            {
+                              "class": "SpriteComponent",
+                              "fields": {
+                                "emissive": 1.0,
+                                "image": "textures/ui.atlas#icon-sword"
+                              }
+                            },
+                            {
+                              "class": "UiRectComponent",
+                              "fields": {
+                                "offset_max": [10.0, 10.0],
+                                "offset_min": [-10.0, -10.0]
+                              }
+                            }
+                          ],
+                          "fields": {
+                            "name": "Icon"
+                          },
+                          "id": "#0a200727",
+                          "key": "#ea267efd",
+                          "node": "#b16660ad"
+                        }
+                      ],
+                      "class": "Object",
+                      "components": [
+                        {
+                          "class": "PoseComponent",
+                          "fields": {}
+                        },
+                        {
+                          "class": "SpriteComponent",
+                          "fields": {
+                            "emissive": 1.0,
+                            "image": "textures/touch.atlas#button"
+                          }
+                        },
+                        {
+                          "class": "UiRectComponent",
+                          "fields": {
+                            "anchor_max": [1.0, 1.0],
+                            "anchor_min": [1.0, 1.0],
+                            "offset_max": [-22.0, -3.0],
+                            "offset_min": [-64.0, -45.0]
+                          }
+                        },
+                        {
+                          "class": "UiTouchButtonComponent",
+                          "fields": {
+                            "action": "Player/Throw",
+                            "normal_image": "textures/touch.atlas#button",
+                            "pressed_image": "textures/touch.atlas#button-pressed",
+                            "target": "#10baa31e"
+                          }
+                        }
+                      ],
+                      "fields": {
+                        "name": "ThrowButton",
+                        "sibling_order": 1
+                      },
+                      "id": "#10baa31e",
+                      "key": "#e1cfe6e8",
+                      "node": "#c34dcce6"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [],
+                          "class": "Object",
+                          "components": [
+                            {
+                              "class": "PoseComponent",
+                              "fields": {}
+                            },
+                            {
+                              "class": "SpriteComponent",
+                              "fields": {
+                                "emissive": 1.0,
+                                "image": "textures/things.atlas#potion-blue"
+                              }
+                            },
+                            {
+                              "class": "UiRectComponent",
+                              "fields": {
+                                "offset_max": [8.0, 8.0],
+                                "offset_min": [-8.0, -8.0]
+                              }
+                            }
+                          ],
+                          "fields": {
+                            "name": "Icon"
+                          },
+                          "id": "#650e4fe3",
+                          "key": "#1bbe7d3a",
+                          "node": "#721bf799"
+                        }
+                      ],
+                      "class": "Object",
+                      "components": [
+                        {
+                          "class": "PoseComponent",
+                          "fields": {}
+                        },
+                        {
+                          "class": "SpriteComponent",
+                          "fields": {
+                            "emissive": 1.0,
+                            "image": "textures/touch.atlas#button"
+                          }
+                        },
+                        {
+                          "class": "UiRectComponent",
+                          "fields": {
+                            "anchor_max": [1.0, 1.0],
+                            "anchor_min": [1.0, 1.0],
+                            "offset_max": [-92.0, -20.0],
+                            "offset_min": [-132.0, -60.0]
+                          }
+                        },
+                        {
+                          "class": "UiTouchButtonComponent",
+                          "fields": {
+                            "action": "Player/Potion",
+                            "normal_image": "textures/touch.atlas#button",
+                            "pressed_image": "textures/touch.atlas#button-pressed",
+                            "target": "#10d3b70d"
+                          }
+                        }
+                      ],
+                      "fields": {
+                        "name": "PotionButton",
+                        "sibling_order": 2,
+                        "visible": false
+                      },
+                      "id": "#10d3b70d",
+                      "key": "#21973ccb",
+                      "node": "#b8c9d66d"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [],
+                          "class": "Object",
+                          "components": [
+                            {
+                              "class": "PoseComponent",
+                              "fields": {}
+                            },
+                            {
+                              "class": "SpriteComponent",
+                              "fields": {
+                                "emissive": 1.0,
+                                "image": "textures/ui.atlas#icon-pause"
+                              }
+                            },
+                            {
+                              "class": "UiRectComponent",
+                              "fields": {
+                                "offset_max": [5.0, 5.0],
+                                "offset_min": [-5.0, -5.0]
+                              }
+                            }
+                          ],
+                          "fields": {
+                            "name": "Icon"
+                          },
+                          "id": "#f5434a2e",
+                          "key": "#b2951f1d",
+                          "node": "#85cfa91b"
+                        }
+                      ],
+                      "class": "Object",
+                      "components": [
+                        {
+                          "class": "PoseComponent",
+                          "fields": {}
+                        },
+                        {
+                          "class": "SpriteComponent",
+                          "fields": {
+                            "emissive": 1.0,
+                            "image": "textures/touch.atlas#button"
+                          }
+                        },
+                        {
+                          "class": "UiRectComponent",
+                          "fields": {
+                            "anchor_max": [1.0, 0.0],
+                            "anchor_min": [1.0, 0.0],
+                            "offset_max": [-4.0, 104.0],
+                            "offset_min": [-36.0, 72.0]
+                          }
+                        },
+                        {
+                          "class": "UiTouchButtonComponent",
+                          "fields": {
+                            "action": "Player/Pause",
+                            "normal_image": "textures/touch.atlas#button",
+                            "pressed_image": "textures/touch.atlas#button-pressed",
+                            "target": "#5e6cde57"
+                          }
+                        }
+                      ],
+                      "fields": {
+                        "name": "PauseButton",
+                        "sibling_order": 3,
+                        "visible": false
+                      },
+                      "id": "#5e6cde57",
+                      "key": "#6047c088",
+                      "node": "#6488c449"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [],
+                          "class": "Object",
+                          "components": [
+                            {
+                              "class": "PoseComponent",
+                              "fields": {}
+                            },
+                            {
+                              "class": "TextComponent",
+                              "fields": {
+                                "align": "Center",
+                                "font_name": "fonts/tiny.otf",
+                                "font_size": 16.0,
+                                "shadow_color": [0.0, 0.0, 0.0, 0.8],
+                                "shadow_offset": [1.0, 1.0],
+                                "text": "BACK",
+                                "vertical_align": "Middle"
+                              }
+                            },
+                            {
+                              "class": "UiRectComponent",
+                              "fields": {
+                                "anchor_max": [1.0, 1.0],
+                                "anchor_min": [0.0, 0.0],
+                                "offset_max": [0.0, -1.0],
+                                "offset_min": [0.0, -1.0]
+                              }
+                            }
+                          ],
+                          "fields": {
+                            "name": "Caption"
+                          },
+                          "id": "#4c49c3a7",
+                          "key": "#3afe1ce4",
+                          "node": "#d1dd1757"
+                        }
+                      ],
+                      "class": "Object",
+                      "components": [
+                        {
+                          "class": "AgentInfoComponent",
+                          "fields": {
+                            "authored_by": "#c424f79f",
+                            "description": "A button: publishes clicked_ and its name."
+                          }
+                        },
+                        {
+                          "class": "PoseComponent",
+                          "fields": {}
+                        },
+                        {
+                          "class": "PrefabInstanceComponent",
+                          "fields": {
+                            "overrides": "#d1dd1757 TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                            "prefab": "prefabs/button.prefab",
+                            "synced_nodes": "#d1dd1757",
+                            "synced_revision": "7b2531976543ed97"
+                          }
+                        },
+                        {
+                          "class": "ScriptComponent",
+                          "fields": {
+                            "slots": {
+                              "$obj": {
+                                "fields": {
+                                  "0": {
+                                    "$obj": {
+                                      "fields": {
+                                        "class_name": "Button",
+                                        "enabled": true,
+                                        "params": {
+                                          "$list": []
+                                        },
+                                        "script": "scripts/arcade/button.py"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "class": "SpriteComponent",
+                          "fields": {
+                            "draw_mode": "Sliced",
+                            "emissive": 1.0,
+                            "image": "textures/ui.atlas#button-blue"
+                          }
+                        },
+                        {
+                          "class": "UiButtonComponent",
+                          "fields": {
+                            "disabled_image": "textures/ui.atlas#button-gray",
+                            "hover_image": "textures/ui.atlas#button-orange",
+                            "hover_sound": "audio/sfx/hover.wav",
+                            "press_sound": "audio/sfx/click.wav",
+                            "pressed_image": "textures/ui.atlas#button-down-orange",
+                            "selected_image": "textures/ui.atlas#button-orange"
+                          }
+                        },
+                        {
+                          "class": "UiRectComponent",
+                          "fields": {
+                            "anchor_max": [0.5, 1.0],
+                            "anchor_min": [0.5, 1.0],
+                            "offset_max": [60.0, -12.0],
+                            "offset_min": [-60.0, -36.0]
+                          }
+                        }
+                      ],
+                      "fields": {
+                        "name": "Back",
+                        "sibling_order": 4
+                      },
+                      "id": "#28c10bba",
+                      "key": "Back"
+                    }
+                  ],
+                  "class": "Object",
+                  "components": [
+                    {
+                      "class": "AgentInfoComponent",
+                      "fields": {
+                        "authored_by": "#c424f79f",
+                        "description": "Stick and buttons for a touch screen. They stand for the actions of the input map, so no script knows them."
+                      }
+                    },
+                    {
+                      "class": "PoseComponent",
+                      "fields": {}
+                    },
+                    {
+                      "class": "PrefabInstanceComponent",
+                      "fields": {
+                        "overrides": "#06bbd505 UiRectComponent offset_max\n#06bbd505 UiRectComponent offset_min\n#489701ce UiRectComponent offset_max\n#489701ce UiRectComponent offset_min\n#6488c449 - visible\n#9b37cf33 UiRectComponent offset_max\n#9b37cf33 UiRectComponent offset_min\n#b8c9d66d - visible\n#c34dcce6 UiRectComponent offset_max\n#c34dcce6 UiRectComponent offset_min\n",
+                        "prefab": "prefabs/touch_controls.prefab",
+                        "synced_nodes": "#06bbd505 #489701ce #6488c449 #721bf799 #85cfa91b #9b37cf33 #b16660ad #b8c9d66d #c34dcce6",
+                        "synced_revision": "177a4c23268348da"
+                      }
+                    },
+                    {
+                      "class": "UiRectComponent",
+                      "fields": {
+                        "anchor_max": [1.0, 1.0],
+                        "anchor_min": [0.0, 0.0],
+                        "offset_max": [0.0, 0.0],
+                        "offset_min": [0.0, 0.0]
+                      }
+                    },
+                    {
+                      "class": "UiTouchControlsComponent",
+                      "fields": {}
+                    }
+                  ],
+                  "fields": {
+                    "name": "TouchControls",
+                    "sibling_order": 6
+                  },
+                  "id": "#de34c95f",
+                  "key": "TouchControls"
                 }
               ],
               "class": "Object",
@@ -6640,7 +7127,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "scale": [0.79371446, 0.79371446]
+                "scale": [0.7277778, 0.7277778]
               }
             },
             {
@@ -6685,6 +7172,7 @@
             {
               "class": "UiCanvasComponent",
               "fields": {
+                "match": 1.0,
                 "reference_resolution": [640.0, 360.0]
               }
             }

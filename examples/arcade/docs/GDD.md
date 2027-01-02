@@ -36,7 +36,7 @@ One stick and two buttons for each player. Any mix of up to four of these can pl
 | Walk, and look that way | W A S D | Arrows | Left stick, D-pad | Stick at the lower left |
 | Throw; hold to go on | Space | Right Ctrl | South, right trigger | Large button |
 | Use a potion | E | Right Shift | East | Small button |
-| Join, in the hero selection | Space | Right Ctrl | South | Tap |
+| Join, in the hero selection | Space | Right Ctrl | South | The same button, smaller |
 | Pause | Escape | Escape | Start | Pause button |
 
 - A hero **stands still while throwing** and turns with the stick, as in the original: whoever
@@ -295,20 +295,22 @@ Music: title, three for the dungeon (one for each three levels), the King, game 
 
 ## 9. Done when
 
-- [ ] One to four players, in any mix of keyboard and gamepads, can join, play and leave, each
+- [x] One to four players, in any mix of keyboard and gamepads, can join, play and leave, each
       moving only their own hero.
-- [ ] All nine levels can be finished one after the other, alone and with four.
-- [ ] No building ever has more monsters alive than its limit, and none sends any once destroyed.
-- [ ] No monster is ever seen behind a wall, in the dark or in a gray area.
-- [ ] What was never seen is black, what was seen is gray and blurred, also on raised floors.
-- [ ] Light and shadows stop at walls and doors, and change when a door opens.
-- [ ] Heroes and monsters use the ramps; both can be on a raised floor and under its edge at once.
-- [ ] No level can become impossible, whatever order keys and doors are used in.
-- [ ] Each strain is told from the others at a glance.
-- [ ] Points come only from what is picked up, and are shown under the name at once.
-- [ ] Light and view shrink in the last minute of the torch, and a new torch brings them back.
-- [ ] The points on the result screen add up; the ten best are still there after a restart.
-- [ ] With 80 monsters on screen and four heroes the game keeps 60 frames a second.
+- [ ] All nine levels can be finished one after the other, alone and with four. *Each was walked by the test player alone, without
+      monsters, and its stairs lead to the next. To do by people: with monsters, and with four.*
+- [x] No building ever has more monsters alive than its limit, and none sends any once destroyed.
+- [x] No monster is ever seen behind a wall, in the dark or in a gray area.
+- [x] What was never seen is black, what was seen is gray and blurred, also on raised floors.
+- [x] Light and shadows stop at walls and doors, and change when a door opens.
+- [x] Heroes and monsters use the ramps; both can be on a raised floor and under its edge at once.
+- [x] No level can become impossible, whatever order keys and doors are used in.
+- [x] Each strain is told from the others at a glance.
+- [x] Points come only from what is picked up, and are shown under the name at once.
+- [x] Light and view shrink in the last minute of the torch, and a new torch brings them back.
+- [x] The points on the result screen add up; the ten best are still there after a restart.
+- [ ] With 80 monsters on screen and four heroes the game keeps 60 frames a second. *The scripts keep to their time (`horde`);
+      the picture is to be measured on a real graphics card.*
 
 ## 10. Decisions
 

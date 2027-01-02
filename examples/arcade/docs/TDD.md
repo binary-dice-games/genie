@@ -241,7 +241,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
 9. ~~Menus, hero selection, scores, saving.~~ Done: the scene `menu`. *You judge the menus, and whether names are easy to enter.*
 10. ~~Sounds and music.~~ Done. *You listen to it.*
 11. ~~**Levels 4 to 9**, the King.~~ Done: the scenes `level_4` to `level_9`. *You judge how hard they are.*
-12. Touch controls, built game, finished checklist.
+12. ~~Touch controls, built game, finished checklist.~~ Done; what is open stands in section 9 of the GDD. *You play it with four, and on a real
+    graphics card.*
 
 ## 10. Testing
 

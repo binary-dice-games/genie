@@ -446,7 +446,7 @@ endif()
 # its stairs, fights, and is hunted; a party opens doors, loses a hero and goes on below;
 # and all kinds of monsters, 80 at once;
 # and what they drop gives points until the torch is dead; and one finds powers, chests, gates and spikes;
-# and two go through the menus; and one runs through each level from its start to its stairs.
+# and two go through the menus, and one with fingers on a phone; and one runs through each level from its start to its stairs.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   add_test(NAME example_arcade_plans
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/check_levels.py)
@@ -456,8 +456,8 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
       VERBATIM)
   add_dependencies(genie_arcade_assets genie_asset_processor)
-  foreach(game join dark stairs fight hunt party below strains horde torch traps menu level_1 level_2 level_3
-          level_4 level_5 level_6 level_7 level_8 level_9)
+  foreach(game join dark stairs fight hunt party below strains horde torch traps menu touch level_1 level_2
+          level_3 level_4 level_5 level_6 level_7 level_8 level_9)
     add_test(NAME example_arcade_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/arcade ${game})

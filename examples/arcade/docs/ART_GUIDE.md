@@ -174,7 +174,7 @@ All of it on one page: the scene `art`.
 | `textures/dungeon/own_color.png` and `own_normal.png`: faces of walls, columns, platforms, ramps, stairs | the same |
 | `textures/buildings/`: four buildings in four states | the same |
 | `textures/things/own_color.png`: food, two potions, whetstone, shield, quiver, boots, lantern, star, map, key, coins, treasure; axe and sword in four quarter turns; gravestone, crown, player ring, a torch to pick up | the same |
-| Touch controls, app icon | the same, with step 9 |
+| `textures/touch/`: stick and round button for touch screens | the same |
 | All sounds and music | `tools/make_audio.py` |
 | `audio/sfx/` and `audio/music/`, all computed, nothing recorded | `tools/make_audio.py` |
 

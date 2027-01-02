@@ -11,6 +11,7 @@ writes  art/own/barbarian.png                        the knight's sheet, recolor
         assets/textures/buildings/buildings_color.png
         assets/textures/things/own_color.png         pickups, weapons, gravestone, crown, ring
         assets/textures/things/gate_color.png        a gate of bars, from closed to open, and a single bar
+        assets/textures/touch/                       the controls for touch screens
 Needs Pillow.
 """
 import math
@@ -540,9 +541,31 @@ def things():
     sheet.save(sheet_path('assets', 'textures', 'things', 'own_color.png'))
 
 
+# ── Controls for touch screens: round, the game shows through ──
+
+def disc(size, rim, rim_alpha, inside, alpha):
+    """A dark line, a light rim, and an inside one sees the game through."""
+    image = Image.new('RGBA', (size, size))
+    middle = (size - 1) / 2
+    for y in range(size):
+        for x in range(size):
+            depth = size / 2 - math.hypot(x - middle, y - middle)
+            if depth >= 0:
+                color, opacity = ('k', rim_alpha) if depth < 1 else (rim, rim_alpha) if depth < 3 else (inside, alpha)
+                image.putpixel((x, y), rgb(color)[:3] + (opacity,))
+    return image
+
+
+def touch():
+    for name, picture in (('base', disc(84, 'd', 150, 'k', 80)), ('knob', disc(36, 'W', 220, 'd', 180)),
+                          ('button', disc(64, 'd', 170, 'k', 110)), ('button-pressed', disc(64, 'W', 230, 'B', 190))):
+        picture.save(sheet_path('assets', 'textures', 'touch', name + '_color.png'))
+
+
 if __name__ == '__main__':
     barbarian()
     dungeon()
     buildings()
     things()
     gate()
+    touch()

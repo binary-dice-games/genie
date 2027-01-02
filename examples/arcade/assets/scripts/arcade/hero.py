@@ -88,7 +88,9 @@ class Hero(Behaviour):
         length = math.sqrt(x * x + y * y)
         if length > 1:              # two keys at once are not faster than one
             x, y = x / length, y / length
-        speed = self.numbers['speed'] * CELL
+        throws = genie.input.action_pressed('Throw', self.player)
+        stands = throws and self.armed      # who throws does not run away, but can turn
+        speed = 0.0 if stands else self.numbers['speed'] * CELL
         vx, vy = party_camera.hold(self.object, x * speed, y * speed)
         self.object.rigidbody.set_linear_velocity(vx, vy)
         if length > 0:
@@ -102,12 +104,12 @@ class Hero(Behaviour):
             self.ready = False
             self.use_potion()
 
-        if not genie.input.action_pressed('Throw', self.player):
+        if not throws:
             self.armed = True
         elif self.armed and self.wait <= 0:
             self.throw()
         if self.wait <= 0:
-            self.show('walk' if length > 0 else 'idle')
+            self.show('walk' if length > 0 and not stands else 'idle')
 
     def shine(self):
         """Its lamp is the torch of the party: as that dies, light and view shrink."""

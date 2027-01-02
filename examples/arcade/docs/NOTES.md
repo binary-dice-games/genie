@@ -495,6 +495,34 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     nothing showed it. Since then we bake from a copy of what is pushed.
 - **Try:** *Holds* `spare-torch` for an orc of the barracks: one more reason to fight it.
 
+## Step 12: fingers, the built game, and the checklist
+
+- **Goal:** play it on a phone, ship it, and go through "Done when" and the list in `examples/CLAUDE.md`.
+- **Did:**
+  - *Prefab* `touch_controls`: a *UI Touch Controls* with a floating stick for `Player/Move` and a button each for `Player/Throw`,
+    `Player/Potion` and `Player/Pause`. An instance in `level_ui`, behind the result and the pause; another one in the hero selection,
+    with a smaller stick and button, without potion and pause, but with a *Back* button, which so is seen on touch screens only.
+  - *Art* in `tools/make_art.py`: `textures/touch/`. The pictures on the buttons are those the game has.
+  - `"platforms"` in `genie.project`: a phone fills its screen, and a touch screen has no cursor.
+  - *Hero* stands still while throwing, and can turn (GDD, decision 1).
+- **By hand:** open `level_ui`, *Create > UI > Touch Controls* on it, set each *Action*, drag the images in; *Create Prefab* from it. Start the
+  game with `--platform=android --width=874 --height=360`: the mouse is one finger. *File > Build*, then start
+  `genie --project=examples/arcade/build --mode=game`.
+
+![The hero selection on a wide phone](images/32_touch_heroes.png)
+![One finger walks, the other throws](images/33_touch_level.png)
+
+- **Why:** the controls stand for the actions of the input map, so no script had to learn about fingers.
+- **Check:** `tests/play.py ... touch`: joins, chooses, walks with one finger and throws with another, pauses. The build has all 178 files in one
+  package of 5 MB, without warnings. A copy of it outside the repository ran all 22 tests, which now fail on a warning in the log, too.
+- **Learned:**
+  - **A wide screen shows what is anchored to the wrong side.** *Quit* was cut off and the four places stood at the left. *Canvas > Match* 1 scales
+    by the height alone, and the places are anchored to the middle now.
+  - **A test found a decision we had forgotten.** The hero walked while throwing since step 4, though the GDD says he stands. Nobody had noticed.
+    Go through the decisions after each step, not at the end.
+  - **Who waits for the next throw stands, too.** So the test player throws in short bursts, as a person would.
+- **Try:** *Time Between Throws* of the hero, while the game runs: since gap 30 it counts at once.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -531,6 +559,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 28 | One source for several sounds | `source.sound_name = 'b.wav'; source.play()` plays the sound the source played first, always. With `set_sound_name(name=...)` a new one is heard, but not while the old one still sounds: that begins again | A project with tones of 300, 900 and 1500 Hz, recorded. The cause: `audio_source::resolved_sound()` keeps what it once found, and `audio_manager::start_or_update_source()` only rewinds. Platformer, chess and billiards set it like this; in a recording of the platformer, each jump sounds like a landing | closed in `main` while we reported it (`187af1df`): `play()` takes the new sound |
 | 29 | Sounds of things that are gone at once | A sound is cut off when its object is destroyed; `genie.audio` has music for scripts, but no single sound, neither with a place nor without. No pitch either, so each variant is a file | The same recording: 0.2 of a second were heard of one | closed: `main` brought `genie.audio.play_sound()`; we added `play_sound_at()`, and a pitch for both |
 | 30 | Trying a value of a script while the game runs | A Param changed in a running game (Inspector or MCP `set_fields`) is stored in the component, but the running script keeps the old value; no message, and `docs/scripting.md` does not say so | *Nobody Is Hurt* of a level switched on by `set_fields`: `get_object` showed it on, the knight still died. `script_runtime.cpp` reads the params only when it makes the instance | closed in the engine: the value counts from the next tick, and `on_param_changed(name)` tells the script |
+| 31 | A finger and a gamepad in one party | *UI Touch Controls* hide while a gamepad is the device used last. So as soon as another player presses a button, they are gone for a frame, and the finger on the stick loses its hold: the hero stands until the finger is lifted and put down again | One finger held the stick, then gamepad 1 pressed South: the hero's speed went from 80 to 0 and stayed. Then read `show_touch_controls()` in `src/game_ui/ui_manager_touch.cpp` | open: for you to decide. Proposal: controls with *Show* `Touch` stay while a local player has the device `touch`; those from the settings, too. Alone with a finger everything works |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

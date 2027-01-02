@@ -1,5 +1,7 @@
 {
-  "fields": {},
+  "fields": {
+    "description": "Shown while another scene loads: one word on black."
+  },
   "genie_scene": 1,
   "layers": [
     {
