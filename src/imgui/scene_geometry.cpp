@@ -390,7 +390,9 @@ void scene_walk::add_layer(key_t name, layer& lyr) {
   view_rect_ = lyr.cull_rect(lv_, view_rect_);
   std::vector<mesh_cell_ref> cells = lyr.query(view_rect_);
   tile_vis_.clear();
-  expand_tilemap_cells(lyr, cells, view_rect_, tile_vis_, face_view_of(lv_), &volumes);
+  face_view faces = face_view_of(lv_);
+  faces.screen = lv_;
+  expand_tilemap_cells(lyr, cells, view_rect_, tile_vis_, faces, &volumes);
   if (gs_.particle_manager)
     add_emitter_cells(lyr, *gs_.particle_manager, lv_, cells);
   add_text_cells(lyr, lv_, seen_rect, cells);
@@ -777,6 +779,7 @@ void scene_walk::add_walls(
 void scene_walk::add_whole_map(object& obj, tilemap_component& map, const view_2d& lv) {
   face_view shown = face_view_of(lv);
   shown.solid = geometry_.solid_map == &map;
+  shown.screen = lv;
   std::optional<map_cull> cull;
   if (!volumes_->empty())
     shown.cull = &cull.emplace(volumes_->for_map(map));

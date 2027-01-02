@@ -236,6 +236,8 @@ void expand_tilemap_cells(
       if (!map || !map->sort_per_tile())
         continue;
       face_view view = faces;
+      if (view.screen && view.screen->level_height > 0.0f)
+        view.screen->lift += placed_height(*obj);
       std::optional<map_cull> cull;
       if (volumes && !volumes->empty())
         view.cull = &cull.emplace(volumes->for_map(*map));
@@ -738,6 +740,31 @@ std::pair<tile_face, tile_face> side_faces(view_heading heading) {
   return {kLeft[h], kLeft[(h + 2) % 4]};
 }
 
+/// @brief Whether @p w is drawn wholly outside `face_view::screen`. Never for a
+///        building, whose picture may reach past its box.
+bool off_screen(const wall_draw& w, const face_view& view) {
+  if (!view.screen || w.building)
+    return false;
+  const view_2d draw = view.screen->facing_north();
+  std::array<vec2, 4> ground{w.left, w.right, w.left, w.right};
+  if (w.shape)
+    ground = {w.origin, w.origin + vec2{w.size.x, 0.0f}, w.origin + w.size, w.origin + vec2{0.0f, w.size.y}};
+  else if (w.flat())
+    ground = w.ground;
+  bool left = true, right = true, above = true, below = true;
+  for (const vec2 p : ground) {
+    const vec2 at = view.screen->turn(p);
+    for (const float height : {w.bottom, w.top}) {
+      const vec2 clip = draw.to_clip_raised(at, {at.x, at.y - height});
+      left = left && clip.x < -1.0f;
+      right = right && clip.x > 1.0f;
+      above = above && clip.y < -1.0f;
+      below = below && clip.y > 1.0f;
+    }
+  }
+  return left || right || above || below;
+}
+
 /// @brief Whether built face @p w is turned away from the eye (a side face
 ///        under perspective) or reaches in front of `near_row`.
 bool face_hidden(const wall_draw& w, const face_view& view, const view_2d& turned, float eye_x) {
@@ -920,13 +947,14 @@ std::vector<wall_draw> find_walls(
             continue;
         }
         auto w = make_wall(map, frame, (*images)(ids[i] & kTileIdMask), cell, at);
-        if (w && !face_hidden(*w, view, turned, eye_x))
+        if (w && !face_hidden(*w, view, turned, eye_x) && !off_screen(*w, view))
           out.push_back(*w);
       }
     }
   }
   const auto add = [&](const wall_draw& w) {
-    if (!(view.cull && view.cull->alpha(w.judged(), w.at) <= 0.0f) && !face_hidden(w, view, turned, eye_x))
+    if (!(view.cull && view.cull->alpha(w.judged(), w.at) <= 0.0f) && !face_hidden(w, view, turned, eye_x) &&
+        !off_screen(w, view))
       out.push_back(w);
   };
   if (!buildings.empty())
@@ -1076,7 +1104,7 @@ std::vector<wall_draw> filter_walls(const std::vector<wall_draw>& all, const std
   std::vector<wall_draw> out;
   for (const wall_draw& w : all)
     if ((w.shape || (view.faces & face_bit(w.at.face))) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x) &&
-        !(view.cull && view.cull->alpha(w.judged(), w.at) <= 0.0f))
+        !(view.cull && view.cull->alpha(w.judged(), w.at) <= 0.0f) && !off_screen(w, view))
       out.push_back(w);
   return out;
 }
