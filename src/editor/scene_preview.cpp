@@ -3,6 +3,7 @@
 #include "src/editor/scene_preview.hpp"
 
 #include "src/editor/png_tag.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -100,6 +101,14 @@ void add_tilemap(bounds_builder& out, object& obj, const tilemap_component& map,
     picture.add(out, ground, low);
     if (at.face != tile_face::floor) // walls, ramps and blocks reach the level above
       picture.add(out, ground, low + level_height);
+  }
+  for (const placed_building& b : map.buildings(map.cached_tileset()).all()) {
+    rect local = grid.cell_bounds(b.at);
+    local.max = grid.cell_bounds({b.at.x + b.size[0] - 1, b.at.y + b.size[1] - 1}).max;
+    const rect ground = map.draw_transform().transform_rect(local);
+    const float low = base + static_cast<float>(b.level) * level_height;
+    picture.add(out, ground, low);
+    picture.add(out, ground, low + static_cast<float>(b.size[2]) * level_height);
   }
 }
 

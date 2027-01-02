@@ -261,6 +261,9 @@ an object and a block on the same screen columns:
 A card that cuts into a block has no right order; collision normally keeps
 bodies out.
 
+Buildings (`spec/75_buildings/DESIGN.md` section 4) are boxes of several cells
+and use the same rules; between them the order of cells is replaced by sorting.
+
 ### 4.3 Cost
 
 Emission is as today for cubes. Round shapes have a fixed number of segments.

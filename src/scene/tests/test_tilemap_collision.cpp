@@ -4,15 +4,19 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/baked/baked_atlas.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
+
+#include <algorithm>
 
 using namespace bdg::bison;
 
 namespace genie = bdg::genie;
 
 using genie::tile_coord;
+using genie::tile_face;
 
 namespace {
 
@@ -218,4 +222,113 @@ TEST_F(TilemapCollision, RampGuardsLineItsSidesAndLeaveItsEndsOpen) {
   const uint64_t before = genie::tilemap_level_collision_revision(*map, {0, 0});
   map->set_tiles({{20, 3}}, {2}, std::nullopt, {genie::tile_face::ramp_east, 0}); // the chunk east
   EXPECT_NE(genie::tilemap_level_collision_revision(*map, {0, 0}), before);
+}
+
+// ── Buildings (spec/75_buildings/DESIGN.md section 5) ───────────────────────
+
+namespace {
+
+/// "house" (tile 1) is 3 x 2 x 2 with a doorway: its front's middle cell is open.
+/// "glass" (tile 2) is a 1 x 1 x 1 that stops no light.
+std::shared_ptr<genie::tileset_asset> building_set() {
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  const auto add = [&](int32_t id, const char* name, std::array<int32_t, 3> box) {
+    genie::tile_group g;
+    g.id = id;
+    g.name = name;
+    g.kind = genie::tile_group_kind::Building;
+    g.box = box;
+    g.variants = {{id}};
+    def.groups.push_back(g);
+    genie::tile_def t;
+    t.id = t.group = id;
+    def.tiles.push_back(t);
+  };
+  add(1, "house", {3, 2, 2});
+  def.groups[0].solid = {"###", "#.#"};
+  def.tiles[0].properties["occluder"] = std::string{"Full"};
+  add(2, "glass", {1, 1, 1});
+  def.next_group_id = def.next_tile_id = 3;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  return ts;
+}
+
+/// Whether one of @p polys on @p level (rectangles) holds the middle of a cell.
+bool solid(const std::vector<genie::building_footprint>& polys, int32_t level, float x, float y) {
+  return std::any_of(polys.begin(), polys.end(), [&](const auto& f) {
+    return f.level == level && x + 0.5f > f.polygon[0].x && y + 0.5f > f.polygon[0].y && x + 0.5f < f.polygon[2].x &&
+        y + 0.5f < f.polygon[2].y;
+  });
+}
+
+} // namespace
+
+TEST_F(TilemapCollision, ABuildingIsSolidWhereItsPatternSaysSo) {
+  auto ts = building_set();
+  map->use_assets(ts, nullptr);
+  // The open cell, by quarter turns to the right.
+  const tile_coord open[] = {{1, 1}, {0, 1}, {1, 0}, {1, 1}};
+  for (int turns = 0; turns < 4; ++turns) {
+    map->set_tiles({{14, 2}}, {1}, std::nullopt, {genie::building_face(static_cast<uint8_t>(turns)), 1});
+    const auto polys = genie::tilemap_chunk_building_collision(*map, *ts, {0, 0});
+    const int32_t w = turns % 2 ? 2 : 3, d = turns % 2 ? 3 : 2;
+    for (int32_t level = 0; level < 4; ++level)
+      for (int32_t y = -1; y <= d; ++y)
+        for (int32_t x = -1; x <= w; ++x) {
+          const bool inside = x >= 0 && y >= 0 && x < w && y < d && (level == 1 || level == 2);
+          const bool hole = level == 1 && x == open[turns].x && y == open[turns].y;
+          EXPECT_EQ(solid(polys, level, 14.0f + static_cast<float>(x), 2.0f + static_cast<float>(y)), inside && !hole)
+              << turns << ": " << x << "," << y << "," << level;
+        }
+    EXPECT_TRUE(genie::tilemap_chunk_building_collision(*map, *ts, {1, 0}).empty()) << "only its anchor's chunk";
+    map->set_tiles({{14, 2}}, {0}, std::nullopt, {genie::building_face(static_cast<uint8_t>(turns)), 1});
+  }
+  EXPECT_TRUE(genie::tilemap_chunk_building_collision(*map, *ts, {0, 0}).empty());
+}
+
+TEST_F(TilemapCollision, TheChunksOfBuildingsAreKnownAndChangeWithThem) {
+  auto ts = building_set();
+  map->use_assets(ts, nullptr);
+  EXPECT_TRUE(genie::tilemap_collision_chunks(*map).empty());
+  map->set_tiles({{20, 0}}, {1}, std::nullopt, {tile_face::building_south, -1});
+  ASSERT_EQ(genie::tilemap_collision_chunks(*map), (std::vector<tile_coord>{{1, 0}}));
+  ASSERT_EQ(genie::tilemap_level_collision_chunks(*map), (std::vector<tile_coord>{{1, 0}}));
+  const uint64_t flat = genie::tilemap_collision_revision(*map, {1, 0});
+  const uint64_t levels = genie::tilemap_level_collision_revision(*map, {1, 0});
+  map->set_tiles({{25, 0}}, {1}, std::nullopt, {tile_face::building_south, -1});
+  EXPECT_NE(genie::tilemap_collision_revision(*map, {1, 0}), flat);
+  EXPECT_NE(genie::tilemap_level_collision_revision(*map, {1, 0}), levels);
+}
+
+TEST_F(TilemapCollision, ABuildingFillsTheRowsOfASideView) {
+  auto ts = building_set();
+  map->use_assets(ts, nullptr);
+  map->set_tiles({{1, 4}}, {1}, std::nullopt, {tile_face::building_south, 0});
+  const auto slices = genie::tilemap_slice_collision(*map, *ts);
+  ASSERT_EQ(slices.size(), 2u);
+  EXPECT_EQ(slices[0].row, 4);
+  ASSERT_EQ(slices[0].polygons.size(), 1u);
+  EXPECT_EQ(slices[0].polygons[0][0], (genie::vec2{1.0f, -2.0f}));
+  EXPECT_EQ(slices[0].polygons[0][2], (genie::vec2{4.0f, 0.0f}));
+  EXPECT_EQ(slices[1].polygons.size(), 3u) << "two door posts and what is over them";
+}
+
+TEST_F(TilemapCollision, ABuildingStopsLightIfItsTileDoes) {
+  auto ts = building_set();
+  map->use_assets(ts, nullptr);
+  map->set_tiles({{1, 4}}, {1}, std::nullopt, {tile_face::building_south, 0});
+  map->set_tiles({{8, 4}}, {2}, std::nullopt, {tile_face::building_south, 0});
+  const auto outline = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
+  float area = 0.0f;
+  for (const auto& p : outline.shapes)
+    area += (p[2].x - p[0].x) * (p[2].y - p[0].y);
+  EXPECT_FLOAT_EQ(area, 5.0f) << "without the doorway, and no glass";
+  EXPECT_EQ(genie::tilemap_slice_occluders(*map, *ts).size(), 2u);
+  // Light on the ground passes under what stands on the level above.
+  map->set_tiles({{1, 4}}, {0}, std::nullopt, {tile_face::building_south, 0});
+  map->set_tiles({{1, 4}}, {1}, std::nullopt, {tile_face::building_south, 1});
+  EXPECT_TRUE(genie::tilemap_chunk_occluders(*map, *ts, {0, 0}).shapes.empty());
 }

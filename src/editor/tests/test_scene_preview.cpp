@@ -3,6 +3,7 @@
 /// @brief What a scene's preview shows and how it is recorded (docs/worlds.md).
 #include <gtest/gtest.h>
 
+#include "src/assets/tileset_asset.hpp"
 #include "src/editor/scene_preview.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -72,6 +73,41 @@ TEST(ScenePreview, ContentBoundsCoverAMapOfBlocksAlone) {
   ASSERT_TRUE(r);
   EXPECT_NEAR(r->max.x - r->min.x, 4.0f * cell.x, 0.01f);
   EXPECT_GE(r->max.y - r->min.y, 2.0f * cell.y);
+}
+
+TEST(ScenePreview, ContentBoundsIncludeBuildings) {
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto ground = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  genie::tile_group house;
+  house.id = 1;
+  house.name = "house";
+  house.kind = genie::tile_group_kind::Building;
+  house.box = {3, 2, 4};
+  house.variants = {{1}};
+  def.groups.push_back(house);
+  genie::tile_def tile;
+  tile.id = tile.group = 1;
+  def.tiles.push_back(tile);
+  def.next_group_id = def.next_tile_id = 2;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  auto obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->use_assets(ts, nullptr);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  ground->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::building_west, 0});
+  ground->mark_dirty(*obj);
+  const genie::vec2 cell = map->grid(ts.get()).cell_size();
+  const auto r = genie::scene_content_bounds(*sc, genie::world_plane::floor);
+  ASSERT_TRUE(r);
+  EXPECT_NEAR(r->max.x - r->min.x, 2.0f * cell.x, 0.01f) << "turned west";
+  EXPECT_NEAR(r->max.y, 4.0f * cell.y, 0.01f);
+  EXPECT_LE(r->min.y, -3.0f * cell.y + 0.01f) << "four levels up";
 }
 
 TEST(ScenePreview, ContentBoundsTurnWithTheView) {

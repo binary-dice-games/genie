@@ -11,6 +11,7 @@
 #include "src/math/vec2.hpp"
 #include "src/scene/mesh_slicing.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -19,7 +20,9 @@ namespace bdg::genie {
 class asset_manager;
 class object;
 class sprite_component;
+class tilemap_component;
 struct view_2d;
+struct wall_draw;
 
 /// @brief The image a sprite shows and the quad it shows it on. Pointers are
 ///        valid for the frame.
@@ -63,6 +66,30 @@ struct shown_sprite_image {
  */
 shown_sprite_image shown_image(
     const object& owner, sprite_component& sprite, asset_manager* assets, const view_2d* view = nullptr);
+
+/// @brief What a building shows in a view (spec/75_buildings/DESIGN.md
+///        sections 3.4 and 3.5). Pointers are valid for the frame.
+struct shown_building {
+  enum class what : uint8_t {
+    blocks,  ///< No picture exists: its box in the group's color.
+    nothing, ///< It has one that is not loaded yet.
+    picture,
+  };
+  what shows = what::blocks;
+  // The rest is set for a picture.
+  const atlas_image_entry* entry = nullptr;
+  int32_t image = -1;    ///< `entry`'s number in the atlas.
+  rect uv{};             ///< As drawn: mirrored, `min.x` is the right edge.
+  bool mirrored = false;
+  vec2 foot{};           ///< World ground point the card stands on.
+  float height = 0.0f;   ///< World height of the card's foot above the map's ground.
+  rect card{};           ///< In world units from the foot, screen right and down.
+};
+
+/// @brief The picture of the building @p w (`wall_draw::building`) of @p map in
+///        @p view, or what stands in for it. The only place that knows which
+///        picture a view takes and where it goes.
+shown_building building_image(const tilemap_component& map, const wall_draw& w, const view_2d& view);
 
 /// @brief The bounds, in @p sprite's local space, of everything it may show
 ///        in any view, or `std::nullopt` when that is its own quad.

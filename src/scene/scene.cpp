@@ -392,12 +392,19 @@ void register_scene() {
                             "and every tilemap's cells lie on this grid (spec/56_scene_grid)."),
           attr<Category>("Space"), attr<Order>(12)});
   proto->addField(
+      "isometric_cell_width"_rkey,
+      field{int32_t{0}, attr<DisplayName>("Isometric Cell Width"),
+          attr<Description>("For isometric art on whole pixels: the width of one cell's diamond in pixels, a "
+                            "multiple of 4, e.g. 128 for 128x64 art. Replaces Cell Size, which becomes this width "
+                            "divided by 1.4142. 0 uses Cell Size (spec/75_buildings)."),
+          attr<Category>("Space"), attr<Order>(13)});
+  proto->addField(
       "gravity"_rkey,
       field{float{980.0f}, attr<DisplayName>("Gravity"),
           attr<Description>("The downward acceleration in world units per second squared. Vertical plane: of "
                             "every rigid body (times its Gravity Scale). Floor plane: of a FloorAgentComponent "
                             "falling off a ledge to the floor below (spec/54_tilemap_levels); 0 drops it at once."),
-          attr<Category>("Space"), attr<Order>(13)});
+          attr<Category>("Space"), attr<Order>(14)});
   proto->addField(
       "nav_grid_cell_size"_rkey,
       field{

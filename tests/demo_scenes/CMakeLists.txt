@@ -5,7 +5,7 @@
 set(GENIE_DEMO_SCENES hub sprites lighting particles animation physics triggers audio input navigation
     scripting shapes prefabs camera text_ui video tilemap tilemap_platformer tilemap_volume
     tilemap_volume_perspective tilemap_isometric tilemap_perspective view_directions
-    tilemap_ambient_occlusion tilemap_blocks
+    tilemap_ambient_occlusion tilemap_blocks tilemap_buildings
     persistence world_village world_forest world_shore cull_volumes)
 foreach(scene IN LISTS GENIE_DEMO_SCENES)
   add_test(NAME demo_scene_${scene}

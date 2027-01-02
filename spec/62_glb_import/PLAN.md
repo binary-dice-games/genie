@@ -16,7 +16,7 @@ result when done.
 **Tests:** an animation whose pieces are empty in some frames, in
 `test_texture_atlas_toolchain.cpp` and `test_tileset_toolchain.cpp`.
 
-## Step 2: block stamps, data and placement [DONE]
+## Step 2: block stamps, data and placement [DONE, REMOVED BY SPEC 75]
 
 **Goal:** a block stamp can be baked, loaded and placed by code (section 5).
 
@@ -30,7 +30,7 @@ and MCP `paint_tiles`.
 placement of every face, region, level and anchor; whole-block lookup; script
 method; MCP painting with undo.
 
-## Step 3: painting blocks in the editor [DONE]
+## Step 3: painting blocks in the editor [DONE, REMOVED BY SPEC 75]
 
 **Goal:** a block is chosen, previewed, painted and erased like any stamp.
 

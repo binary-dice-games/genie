@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/scene_grid.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/scene/layer.hpp"
 
 #include <algorithm>
@@ -32,7 +33,8 @@ using scene_ptr = std::shared_ptr<scene>;
  *    collection pattern as `object::"children"`.
  *  - `"name"` (`std::string`) -- for lookup/debugging.
  *  - `"physics_plane"` (`key_t`, `"Floor"` or `"Vertical"`) and
- *    `"cell_size"` (`float`, default `32.0`): every scene is the 3D scene
+ *    `"cell_size"` (`float`, default `32.0`; `"isometric_cell_width"`, `int32`,
+ *    sets it from the width of an isometric diamond): every scene is the 3D scene
  *    grid (spec/56_scene_grid/DESIGN.md 3.1, 3.6).
  *  - `"nav_grid_cell_size"` (`float`, default `32.0`),
  *    `"nav_jump_height"`/`"nav_jump_distance"` (`float`, default `0.0`,
@@ -57,10 +59,24 @@ class scene : public bison::cloneable_dynamic<scene> {
   }
   /// @brief `"cell_size"`: the edge of the scene grid's cubic cell, in
   ///        world units (32 when not positive). A level is one cell tall
-  ///        (spec/56_scene_grid/DESIGN.md 3.1).
+  ///        (spec/56_scene_grid/DESIGN.md 3.1). With `isometric_cell_width()`
+  ///        set it follows from that instead.
   float cell_size() const {
+    if (const int32_t width = isometric_cell_width(); width > 0)
+      return static_cast<float>(width) * view_2d::kDiagonal;
     const float h = get_as<float>(bison::key_t{"cell_size"}, 32.0f);
     return h > 0.0f ? h : 32.0f;
+  }
+
+  /**
+   * @brief `"isometric_cell_width"`: how wide one cell's diamond is in an
+   *        isometric view, in world units (pixels at zoom 1), or 0 when
+   *        `"cell_size"` counts. Rounded to a multiple of 4, so that cell
+   *        corners are whole pixels apart (spec/75_buildings/DESIGN.md 3.6).
+   */
+  int32_t isometric_cell_width() const {
+    const int32_t width = get_as<int32_t>(bison::key_t{"isometric_cell_width"}, 0);
+    return width > 0 ? std::max((width + 2) / 4 * 4, 4) : 0;
   }
 
   /// @brief `"gravity"`, in world units per second squared, not negative: of

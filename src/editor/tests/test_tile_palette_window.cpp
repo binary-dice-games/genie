@@ -3,6 +3,7 @@
 #include "tests/bake_fixture.hpp"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -55,12 +56,14 @@ class TilePaletteWindowTest : public test::GenieSessionTest {
       bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset", R"({"atlas": "textures/t.atlas",
         "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                    {"id": 3, "name": "well", "kind": "Stamp", "variants": [[5]]},
-                   {"id": 4, "name": "house", "kind": "Stamp", "size": [2, 1], "variants": [[6, 7], [8, 0]]}],
+                   {"id": 4, "name": "house", "kind": "Stamp", "size": [2, 1], "variants": [[6, 7], [8, 0]]},
+                   {"id": 5, "name": "tower", "kind": "Building", "box": [2, 3, 4], "variants": [[9], [10]]}],
         "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2},
                   {"id": 3, "image": "g2", "group": 1}, {"id": 5, "image": "well", "group": 3},
                   {"id": 6, "image": "h0", "group": 4, "stamp_cell": [0, 0]},
                   {"id": 7, "image": "h1", "group": 4, "stamp_cell": [1, 0]},
-                  {"id": 8, "image": "h2", "group": 4, "stamp_cell": [0, 0]}]})");
+                  {"id": 8, "image": "h2", "group": 4, "stamp_cell": [0, 0]},
+                  {"id": 9, "image": "tower", "group": 5}, {"id": 10, "image": "tower-2", "group": 5}]})");
     });
     ctx_->asset_manager->load("tilesets/t.tileset", "TilesetAsset"_key);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -324,6 +327,83 @@ TEST_F(TilePaletteWindowTest, RampDirectionAndEdges) {
   em.notify_view_changed();
   ctx_->event_manager->dispatch({genie::editor_manager::kViewChannel});
   EXPECT_EQ(widget("vbox.body.ramp_rise")->get_as<int32_t>("value"_key, 0), 2);
+}
+
+// ── Buildings (spec/75_buildings/DESIGN.md section 6) ────────────────────────
+
+TEST_F(TilePaletteWindowTest, BuildingsAreChosenVariedAndTurned) {
+  instantiate_window();
+  select(map_id_);
+  auto& em = *ctx_->editor_manager;
+  EXPECT_TRUE(widget("vbox.body.buildings")->get_as<bool>("visible"_key, false));
+  EXPECT_FALSE(widget("vbox.body.buildings.turn")->get_as<bool>("visible"_key, true));
+  EXPECT_FALSE(widget("vbox.body.tiles.t9")) << "its tiles are no single tiles";
+  EXPECT_EQ(widget("vbox.body.buildings.list.b5")->get_as<std::string>("tooltip"_key, ""),
+      "tower: 2 x 3 cells, 4 levels\nNo pictures: drawn as blocks");
+
+  fire("vbox.body.buildings.list.b5", "clicked"_key);
+  EXPECT_EQ(em.current_tile_brush(), (genie::tile_brush{genie::tile_brush::kind_t::building, 5, -1}));
+  EXPECT_EQ(em.current_tile_tool(), genie::tile_tool::brush);
+  EXPECT_TRUE(widget("vbox.body.buildings.list.b5")->get_as<bool>("checked"_key, false));
+  EXPECT_TRUE(widget("vbox.body.buildings.turn")->get_as<bool>("visible"_key, false));
+
+  fire("vbox.body.buildings.turn.right", "clicked"_key);
+  EXPECT_EQ(em.current_tile_brush().turns, 1);
+  EXPECT_EQ(widget("vbox.body.buildings.turn.facing")->get_as<std::string>("text"_key, ""), "Front: West");
+  EXPECT_TRUE(widget("vbox.body.buildings.list.b5")->get_as<bool>("checked"_key, false));
+  dynamic variant;
+  variant["value"_key] = int32_t{2};
+  fire("vbox.body.variant", "changed"_key, variant);
+  EXPECT_EQ(em.current_tile_brush().variant, 1);
+  EXPECT_EQ(em.current_tile_brush().turns, 1) << "another look, turned alike";
+  fire("vbox.body.buildings.turn.left", "clicked"_key);
+  fire("vbox.body.buildings.turn.left", "clicked"_key);
+  EXPECT_EQ(em.current_tile_brush().turns, 3);
+}
+
+TEST_F(TilePaletteWindowTest, ANewBuildingGoesIntoTheTilesetsSource) {
+  const auto src = std::filesystem::temp_directory_path() / "genie_palette_new_building";
+  std::filesystem::remove_all(src);
+  std::filesystem::create_directories(src / "tilesets");
+  const auto meta = src / "tilesets/t.meta";
+  const std::string before = R"({"toolchain": "tileset", "terrains": [{"name": "grass"}]})";
+  std::ofstream(meta) << before;
+  ctx_->asset_manager->set_source_dir(src);
+  const auto read = [&] {
+    std::ifstream in(meta);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  };
+  instantiate_window();
+  select(map_id_);
+  fire("vbox.body.buildings.tools.add", "clicked"_key);
+  ASSERT_TRUE(widget("vbox.body.buildings.form")->get_as<bool>("visible"_key, false));
+  const auto change = [&](const std::string& path, auto value) {
+    dynamic payload;
+    payload["value"_key] = value;
+    fire("vbox.body.buildings.form." + path, "changed"_key, std::move(payload));
+  };
+  change("width", int32_t{3});
+  change("depth", int32_t{2});
+  change("levels", int32_t{4});
+  // A name in use is refused, with a reason.
+  change("name", std::string{"tower"});
+  fire("vbox.body.buildings.form.create", "clicked"_key);
+  EXPECT_EQ(read(), before);
+  EXPECT_TRUE(widget("vbox.body.buildings.note")->get_as<bool>("visible"_key, false));
+  EXPECT_TRUE(widget("vbox.body.buildings.form")->get_as<bool>("visible"_key, false));
+
+  change("name", std::string{"inn"});
+  fire("vbox.body.buildings.form.create", "clicked"_key);
+  EXPECT_FALSE(widget("vbox.body.buildings.form")->get_as<bool>("visible"_key, true));
+  const auto doc = nlohmann::json::parse(read());
+  ASSERT_EQ(doc["buildings"].size(), 1U);
+  EXPECT_EQ(doc["buildings"][0]["name"], "inn");
+  EXPECT_EQ(doc["buildings"][0]["box"], nlohmann::json({3, 2, 4}));
+  EXPECT_EQ(doc["buildings"][0]["color"].size(), 4U);
+  EXPECT_EQ(doc["terrains"].size(), 1U);
+  with_context([&](genie::context& gs) { EXPECT_TRUE(gs.editor_manager->undo(gs)); });
+  EXPECT_EQ(read(), before);
+  std::filesystem::remove_all(src);
 }
 
 // ── Blocks mode (spec/71_block_shapes/DESIGN.md section 7) ───────────────────

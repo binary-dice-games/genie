@@ -9,6 +9,8 @@
 #include "src/editor/editor_command.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/imgui/viewport_editor.hpp"
+#include "src/scene/building_index.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/server/scene_manager.hpp"
@@ -39,7 +41,8 @@ namespace {
 /// Largest preview, in blocks.
 constexpr size_t kMaxGhosts = 1024;
 
-/// A quad where it is on screen.
+} // namespace
+
 std::array<ImVec2, 4> on_screen(const view_2d& view, const std::array<vec2, 4>& ground, const std::array<float, 4>& z) {
   const view_2d north = view.facing_north();
   std::array<ImVec2, 4> out;
@@ -50,7 +53,6 @@ std::array<ImVec2, 4> on_screen(const view_2d& view, const std::array<vec2, 4>& 
   return out;
 }
 
-/// Twice the area of @p p, positive when its corners run clockwise.
 float area_of(const std::array<ImVec2, 4>& p) {
   float area = 0.0f;
   for (size_t i = 0; i < 4; ++i)
@@ -69,12 +71,44 @@ bool inside(const std::array<ImVec2, 4>& p, vec2 at) {
   return !(left && right);
 }
 
+namespace {
+
 /// The part of the map under a screen point.
 struct map_hit {
   wall_draw wall;
   vec3 normal;                   ///< Outward: ground axes and up.
+  tile_coord cell{};             ///< The hit cell of a building's box.
+  int32_t level = 0;             ///< Its level.
   std::optional<tile_face> side; ///< The slot the shape shows there.
 };
+
+/// The cell and level of building @p b whose side facing @p normal, or top, is
+/// at @p screen.
+std::pair<tile_coord, int32_t> building_cell(const tile_target& t, const view_2d& view, vec2 screen,
+    const wall_draw& w, const block_quad& q) {
+  const placed_building& b = *w.building;
+  const auto kept = [&](tile_coord c) {
+    return tile_coord{std::clamp(c.x, b.at.x, b.at.x + b.size[0] - 1), std::clamp(c.y, b.at.y, b.at.y + b.size[1] - 1)};
+  };
+  if (std::abs(q.normal.z) > 0.5f)
+    return {kept(level_cell(t, view, screen, b.level + b.size[2])), b.level + b.size[2] - 1};
+  // The bands of its levels, each cut into cells along the side.
+  const bool along_x = std::abs(q.normal.y) > std::abs(q.normal.x);
+  const int32_t cells = along_x ? b.size[0] : b.size[1];
+  const vec2 lo{std::min({q.ground[0].x, q.ground[1].x, q.ground[2].x}),
+      std::min({q.ground[0].y, q.ground[1].y, q.ground[2].y})};
+  const vec2 step = along_x ? vec2{std::abs(w.size.x), 0.0f} : vec2{0.0f, std::abs(w.size.y)};
+  for (int32_t z = 0; z < b.size[2]; ++z)
+    for (int32_t i = 0; i < cells; ++i) {
+      const vec2 from = lo + step * static_cast<float>(i), to = from + step;
+      const float bottom = w.bottom + static_cast<float>(z) * w.unit;
+      if (!inside(on_screen(view, {from, to, to, from}, {bottom + w.unit, bottom + w.unit, bottom, bottom}), screen))
+        continue;
+      const vec2 behind = (from + to) * 0.5f - vec2{q.normal.x, q.normal.y} * (w.unit * 0.25f);
+      return {kept(t.map->world_to_cell(t.ts, behind)), b.level + z};
+    }
+  return {b.at, b.level};
+}
 
 /// What of @p t is drawn at @p screen, tiles or solid blocks (@p solid). The
 /// ground floor is left out: nothing is hit there.
@@ -85,7 +119,7 @@ std::optional<map_hit> hit_map(context& gs, const tile_target& t, const view_2d&
   std::vector<wall_ref> refs;
   constexpr int32_t kReach = 48;
   for (const face_ref& at : filled) {
-    if (at.is_default())
+    if (at.is_default() || is_building(at.face))
       continue;
     const tile_coord a = level_cell(t, view, screen, at.level), b = level_cell(t, view, screen, at.level + 1);
     const tile_coord lo{std::min(a.x, b.x) - 1, std::min(a.y, b.y) - 1};
@@ -95,30 +129,46 @@ std::optional<map_hit> hit_map(context& gs, const tile_target& t, const view_2d&
         if (t.map->get_tile({x, y}, std::nullopt, at))
           refs.push_back({{x, y}, at});
   }
+  // A picture may leave its cells on any side.
+  for (const placed_building& b : t.map->buildings(t.ts).all())
+    refs.push_back({b.at, b.face()});
   std::optional<slice_cut> cut;
   if (const auto sc = gs.scene_manager ? gs.scene_manager->find(t.ref.scene_name) : nullptr)
     cut = make_slice_cut(gs, *sc);
   const auto faces = face_view_of(view).faces;
   std::vector<map_hit> hits;
   for (wall_draw& w : walls_at(*t.map, refs, 0.0, solid)) {
-    if (cut && cut->hides() && face_sliced_out(*cut, *t.map, t.ts, w.cell, w.at))
+    if (cut && cut->hides() && face_sliced_out(*cut, *t.map, t.ts, w.judged(), w.at))
       continue;
     std::optional<map_hit> found;
-    if (w.shape) {
+    if (w.building) {
+      const shown_building picture = solid ? shown_building{} : building_image(*t.map, w, view);
+      if (picture.shows == shown_building::what::picture) {
+        if (building_picture_hit(gs, *t.map, picture, view, screen))
+          found = map_hit{w, {0.0f, 0.0f, 1.0f}, w.building->at, w.building->level, std::nullopt};
+      } else {
+        for (const block_quad& q : block_quads(w, view.heading))
+          if (const auto p = on_screen(view, q.ground, q.heights); area_of(p) > 1e-2f && inside(p, screen)) {
+            const auto [cell, level] = building_cell(t, view, screen, w, q);
+            found = map_hit{w, q.normal, cell, level, std::nullopt};
+          }
+      }
+    } else if (w.shape) {
       if (solid) {
         w.slots.fill(-1);
         w.color = std::max<uint8_t>(w.color, 1);
       }
       for (const block_quad& q : block_quads(w, view.heading))
         if (const auto p = on_screen(view, q.ground, q.heights); area_of(p) > 1e-2f && inside(p, screen))
-          found = map_hit{w, q.normal, q.side};
+          found = map_hit{w, q.normal, w.cell, w.at.level, q.side};
     } else if (w.flat()) {
       if (inside(on_screen(view, w.ground, w.heights), screen))
-        found = map_hit{w, {0.0f, 0.0f, 1.0f}, std::nullopt};
+        found = map_hit{w, {0.0f, 0.0f, 1.0f}, w.cell, w.at.level, std::nullopt};
     } else if ((faces & face_bit(w.at.face)) && face_in_sight(view, view.turn(w.left), view.turn(w.right), w.bottom, w.top)) {
       if (inside(on_screen(view, {w.left, w.right, w.right, w.left}, {w.top, w.top, w.bottom, w.bottom}), screen)) {
         const tile_coord out = ramp_rise_step(ramp_toward(w.at.face));
-        found = map_hit{w, {static_cast<float>(out.x), static_cast<float>(out.y), 0.0f}, std::nullopt};
+        found = map_hit{
+            w, {static_cast<float>(out.x), static_cast<float>(out.y), 0.0f}, w.cell, w.at.level, std::nullopt};
       }
     }
     if (found)
@@ -144,24 +194,51 @@ struct block_spot {
   tile_face side = tile_face::south; ///< Of a thin wall.
 };
 
-/// The cell of the plane a side view paints on: a column of the active slice
-/// and a level.
-block_spot side_spot(context& gs, const tile_target& t, const view_2d& view, vec2 screen) {
+} // namespace
+
+std::pair<tile_coord, int32_t> side_cell(context& gs, const tile_target& t, const view_2d& view, vec2 screen) {
   const int32_t slice = gs.editor_manager->tile_slice(slice_axis(view.pitch, view.heading));
   const transform2d world = t.map->world_transform();
   const vec2 size = t.map->grid(t.ts).cell_size();
   const vec2 cell{size.x * std::abs(world.m00), size.y * std::abs(world.m11)};
   const float row = facing_row(view, {world.tx, world.ty}, cell, slice);
   const vec2 on_plane = view.point_on_row(screen, row);
-  block_spot out;
-  out.cell = t.map->world_to_cell(t.ts, view.unturn({on_plane.x, row}));
+  tile_coord cell_there = t.map->world_to_cell(t.ts, view.unturn({on_plane.x, row}));
   if (wall_run_step(view.heading).x)
-    out.cell.y = slice;
+    cell_there.y = slice;
   else
-    out.cell.x = slice;
-  out.level = static_cast<int32_t>(std::floor(on_plane.y / std::max(level_height(t, 1), 1e-3f)));
-  out.side = wall_slot(out.cell, view.heading).face;
-  return out;
+    cell_there.x = slice;
+  return {cell_there, static_cast<int32_t>(std::floor(on_plane.y / std::max(level_height(t, 1), 1e-3f)))};
+}
+
+std::optional<std::pair<tile_coord, int32_t>> block_under(
+    context& gs, const tile_target& t, const view_2d& view, vec2 screen) {
+  if (view.pitch == view_pitch::side) {
+    const auto at = side_cell(gs, t, view, screen);
+    return has_block(*t.map, at.first, at.second) ? std::optional(at) : std::nullopt;
+  }
+  const auto hit = hit_map(gs, t, view, screen, !gs.editor_manager->show_block_tiles());
+  if (!hit || hit->wall.building)
+    return std::nullopt;
+  // A floor is the top of the block below it.
+  const int32_t level = hit->level - (hit->wall.at.face == tile_face::floor && !has_block(*t.map, hit->cell, hit->level));
+  return has_block(*t.map, hit->cell, level) ? std::optional(std::pair{hit->cell, level}) : std::nullopt;
+}
+
+const placed_building* building_under(
+    context& gs, const tile_target& t, const view_2d& view, vec2 screen, bool solid) {
+  if (t.map->buildings(t.ts).empty())
+    return nullptr;
+  const auto hit = hit_map(gs, t, view, screen, solid);
+  return hit ? hit->wall.building : nullptr;
+}
+
+namespace {
+
+/// The spot of side_cell().
+block_spot side_spot(context& gs, const tile_target& t, const view_2d& view, vec2 screen) {
+  const auto [cell, level] = side_cell(gs, t, view, screen);
+  return {cell, level, wall_slot(cell, view.heading).face};
 }
 
 /// The spot under the pointer: where the next block goes, or with @p there the
@@ -176,8 +253,8 @@ block_spot spot_under(context& gs, const tile_target& t, const view_2d& view, ve
   if (em.current_block_brush().on_surface)
     if (const auto hit = hit_map(gs, t, view, screen, !em.show_block_tiles())) {
       const vec3 n = hit->normal;
-      out.cell = hit->wall.cell;
-      out.level = hit->wall.at.level;
+      out.cell = hit->cell;
+      out.level = hit->level;
       const float level = std::max(std::abs(n.x), std::abs(n.y));
       if (there) {
         // A floor is the top of the block below it.
@@ -316,9 +393,12 @@ void handle_block_tool(
   const tile_coord along = wall_run_step(quarter_heading(view.heading));
   std::vector<block_write> writes;
   std::set<std::tuple<int32_t, int32_t, int32_t>> seen;
+  const building_index& buildings = t.map->buildings(t.ts);
   const auto add = [&](tile_coord c, int32_t level, tile_face side) {
     for (int32_t h = 0; h < (there ? 1 : brush.height); ++h) {
       if (!seen.insert({c.x, c.y, level + h}).second)
+        continue;
+      if (!there && buildings.at(c, level + h)) // it owns its cells
         continue;
       block_write w{c, level + h, {}, erase};
       if (erase || brush.recolor) {
@@ -465,6 +545,8 @@ bool handle_slot_tool(gizmo_drag_state& state, context& gs, const tile_target& t
   if (!state.slot_stroke &&
       (!ImGui::IsItemHovered() || view.pitch == view_pitch::side || t.map->block_levels().empty() ||
           !t.map->takes_structure(t.ts)))
+    return false;
+  if (brush.kind == tile_brush::kind_t::building && tool != tile_tool::erase && tool != tile_tool::pick)
     return false;
   // Stamps and rectangles cover areas: they paint surfaces.
   if (tool == tile_tool::rect || (brush.kind == tile_brush::kind_t::stamp && tool == tile_tool::brush))

@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tilemap_collision.cpp
 #include "src/scene/tilemap_collision.hpp"
+#include "src/scene/building_index.hpp"
 
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
@@ -410,7 +411,61 @@ std::vector<block_footprint> tilemap_chunk_block_collision(
   return out;
 }
 
+std::vector<building_footprint> tilemap_chunk_building_collision(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk) {
+  std::vector<building_footprint> out;
+  const building_index& buildings = map.buildings(&ts);
+  const building_index::chunk_part* part = buildings.in_chunk(chunk);
+  if (!part)
+    return out;
+  const vec2 size = map.grid(&ts).cell_size();
+  for (const uint32_t i : part->buildings) {
+    const placed_building& b = buildings.all()[i];
+    for (int32_t level = b.level; level < b.level + b.size[2]; ++level)
+      for (const auto& r : b.solid_rects(level)) {
+        const vec2 lo{static_cast<float>(r[0]) * size.x, static_cast<float>(r[1]) * size.y};
+        const vec2 hi{static_cast<float>(r[2]) * size.x, static_cast<float>(r[3]) * size.y};
+        out.push_back({{lo, {hi.x, lo.y}, hi, {lo.x, hi.y}}, level});
+      }
+  }
+  return out;
+}
+
 namespace {
+
+/// @brief Appends the buildings @p takes accepts to the rows of a side view:
+///        rectangles of local x and height, y down.
+template <typename Takes, typename Emit>
+void building_silhouettes(const building_index& buildings, vec2 size, const Takes& takes, const Emit& emit) {
+  for (const placed_building& b : buildings.all()) {
+    if (!takes(b))
+      continue;
+    for (int32_t y = b.at.y; y < b.at.y + b.size[1]; ++y) {
+      const auto add = [&](int32_t from, int32_t to, int32_t bottom, int32_t top) {
+        const float left = static_cast<float>(from) * size.x, right = static_cast<float>(to) * size.x;
+        const float low = -static_cast<float>(bottom) * size.y, high = -static_cast<float>(top) * size.y;
+        emit(y, collision_polygon{{left, high}, {right, high}, {right, low}, {left, low}});
+      };
+      const int32_t end = b.at.x + b.size[0], roof = b.level + b.size[2];
+      bool whole = true;
+      for (int32_t x = b.at.x; x < end; ++x)
+        whole = whole && b.solid_at({x, y}, b.level);
+      if (whole) {
+        add(b.at.x, end, b.level, roof);
+        continue;
+      }
+      for (int32_t x = b.at.x; x < end; ++x) {
+        const int32_t from = x;
+        while (x < end && b.solid_at({x, y}, b.level))
+          ++x;
+        if (x > from)
+          add(from, x, b.level, b.level + 1);
+      }
+      if (b.size[2] > 1)
+        add(b.at.x, end, b.level + 1, roof);
+    }
+  }
+}
 
 /// @brief The outlines of the blocks (thin walls aside) that @p takes accepts,
 ///        as polygons of each row's vertical plane: local x and height, y down.
@@ -515,6 +570,13 @@ std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& ma
     outline.shapes = std::move(polygons);
     rows[row].outlines.push_back(std::move(outline));
   }
+  building_silhouettes(map.buildings(&ts), size,
+      [&](const placed_building& b) { return ts.occluder(b.tile) != tile_occluder::None; },
+      [&](int32_t row, collision_polygon poly) {
+        tile_occluder_outline outline;
+        outline.shapes.push_back(std::move(poly));
+        rows[row].outlines.push_back(std::move(outline));
+      });
   for (auto& [row, slice] : rows) {
     slice.row = row;
     out.push_back(std::move(slice));
@@ -596,6 +658,8 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
        }))
     for (collision_polygon& poly : polygons)
       rows[row].polygons.push_back(std::move(poly));
+  building_silhouettes(map.buildings(&ts), size, [](const placed_building&) { return true; },
+      [&](int32_t row, collision_polygon poly) { rows[row].polygons.push_back(std::move(poly)); });
   for (const int32_t level : map.block_levels())
     map.for_each_chunk(
         [&](tile_coord chunk, const int32_t* ids) {
@@ -670,6 +734,8 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
       {tile_face::south, tile_face::west, tile_face::north, tile_face::east, tile_face::block})
     for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
       append_unique(out, seen, chunk);
+  for (const placed_building& b : map.buildings().all()) // of any level: they may reach this one
+    append_unique(out, seen, tile_grid::chunk_of(b.at));
   return out;
 }
 
@@ -701,6 +767,9 @@ uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chu
     for (tile_face face :
         {tile_face::south, tile_face::west, tile_face::north, tile_face::east, tile_face::block})
       rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, {face, 0});
+  if (const building_index::chunk_part* part = map.buildings().in_chunk(chunk))
+    for (const uint32_t i : part->buildings)
+      rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, map.buildings().all()[i].face());
   return rev;
 }
 

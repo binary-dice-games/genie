@@ -18,6 +18,9 @@ using ojson = nlohmann::ordered_json;
 
 // ── Enum <-> string ──────────────────────────────────────────────────────────
 
+/// Names of `building_shadow`, in order.
+constexpr const char* kBuildingShadows[] = {"Picture", "Box", "None"};
+
 namespace tileset_json {
 
 bool check_orientation(const json& grid, std::string& error) {
@@ -46,6 +49,10 @@ const char* property_type_name(tile_property_type t) {
     return "float_list";
   }
   return "bool";
+}
+
+const char* group_kind_name(tile_group_kind kind) {
+  return kind == tile_group_kind::Terrain ? "Terrain" : kind == tile_group_kind::Stamp ? "Stamp" : "Building";
 }
 
 std::optional<tile_property_type> parse_property_type(const std::string& s) {
@@ -197,6 +204,8 @@ bool read_group(const json& d, tile_group& g, std::string& error) {
       g.kind = tile_group_kind::Terrain;
     else if (*kind == "Stamp" || *kind == "Unique")
       g.kind = tile_group_kind::Stamp;
+    else if (*kind == "Building")
+      g.kind = tile_group_kind::Building;
     else {
       error = "group \"" + g.name + "\" has unknown kind \"" + *kind + "\"";
       return false;
@@ -214,16 +223,35 @@ bool read_group(const json& d, tile_group& g, std::string& error) {
     error = "group \"" + g.name + "\" size/anchor must be two integers";
     return false;
   }
-  if (const json* depth = member(d, "block_depth")) {
-    const auto rows = read_int(depth);
-    if (!rows) {
-      error = "group \"" + g.name + "\" block_depth must be an integer";
+  if (const json* box = member(d, "box")) {
+    const auto edges = read_ints(box);
+    if (!edges || edges->size() != 3) {
+      error = "group \"" + g.name + "\" box must be three integers";
       return false;
     }
-    g.block_depth = *rows;
+    std::copy(edges->begin(), edges->end(), g.box.begin());
+  }
+  if (const json* solid = member(d, "solid")) {
+    g.solid.clear();
+    for (const auto& row : solid->is_array() ? *solid : json::array({0})) {
+      if (!row.is_string()) {
+        error = "group \"" + g.name + "\" solid must be a list of strings";
+        return false;
+      }
+      g.solid.push_back(row.get<std::string>());
+    }
+  }
+  if (const json* shadow = member(d, "shadow")) {
+    const std::string value = read_string(shadow).value_or("");
+    const auto* known = std::find(std::begin(kBuildingShadows), std::end(kBuildingShadows), value);
+    if (known == std::end(kBuildingShadows)) {
+      error = "group \"" + g.name + "\" shadow must be \"Picture\", \"Box\" or \"None\"";
+      return false;
+    }
+    g.shadow = static_cast<building_shadow>(known - std::begin(kBuildingShadows));
   }
   if (!member(d, "anchor") && member(d, "size"))
-    g.anchor = {0, (g.block_depth ? g.block_depth : g.size[1]) - 1};
+    g.anchor = {0, g.size[1] - 1};
   if (const json* variants = member(d, "variants")) {
     if (!variants->is_array()) {
       error = "group \"" + g.name + "\" variants must be an array";
@@ -260,6 +288,10 @@ bool read_tile(const json& d, tile_def& t, std::string& error) {
     t.id = *id;
   if (auto image = read_string(member(d, "image")))
     t.image = *image;
+  if (auto image = read_string(member(d, "image_top")))
+    t.image_top = *image;
+  if (auto image = read_string(member(d, "image_side")))
+    t.image_side = *image;
   if (auto anim = read_string(member(d, "animation")))
     t.animation = *anim;
   if (auto rate = read_float(member(d, "frame_rate")))
@@ -372,9 +404,9 @@ json params_json(const dynamic& p, std::initializer_list<const char*> names) {
 
 extern const std::initializer_list<const char*> kGroupKeys{
     "id", "name", "kind", "color", "size", "anchor", "variants", "variant_weights",
-    "block_depth"};
+    "box", "solid", "shadow"};
 extern const std::initializer_list<const char*> kTileKeys{
-    "id", "image", "animation", "frame_rate", "group", "corners", "stamp_cell", "weight"};
+    "id", "image", "image_top", "image_side", "animation", "frame_rate", "group", "corners", "stamp_cell", "weight"};
 
 /// @brief Adds missing built-ins (front) and coerces every property value
 ///        to its schema type.
@@ -409,7 +441,7 @@ bool normalize(tileset_definition& def, std::string& error) {
   };
   for (auto& g : def.groups) {
     fix(g.properties);
-    if (g.kind == tile_group_kind::Terrain) {
+    if (g.kind != tile_group_kind::Stamp) {
       g.size = {1, 1};
       g.anchor = {0, 0};
     }
@@ -509,6 +541,14 @@ bool parse_tileset(const std::string& text, tileset_definition& out, std::string
       }
       def.grid.tile_size = {(*v)[0], (*v)[1]};
     }
+    if (const json* width = member(*grid, "isometric_width")) {
+      const auto v = read_int(width);
+      if (!v) {
+        error = "grid isometric_width must be an integer";
+        return false;
+      }
+      def.grid.isometric_width = *v;
+    }
   }
   auto each = [&](const char* name, auto&& fn) {
     const json* list = member(root, name);
@@ -568,6 +608,8 @@ std::string serialize_tileset(const tileset_definition& def) {
   root["atlas"] = def.atlas;
   ojson grid;
   grid["tile_size"] = {def.grid.tile_size.x, def.grid.tile_size.y};
+  if (def.grid.isometric_width)
+    grid["isometric_width"] = def.grid.isometric_width;
   root["grid"] = grid;
   ojson schema = ojson::array();
   for (const auto& p : def.schema) {
@@ -583,7 +625,7 @@ std::string serialize_tileset(const tileset_definition& def) {
     ojson j;
     j["id"] = g.id;
     j["name"] = g.name;
-    j["kind"] = g.kind == tile_group_kind::Terrain ? "Terrain" : "Stamp";
+    j["kind"] = group_kind_name(g.kind);
     j["color"] = g.color;
     if (g.kind == tile_group_kind::Stamp) {
       j["size"] = g.size;
@@ -591,8 +633,15 @@ std::string serialize_tileset(const tileset_definition& def) {
       j["variants"] = g.variants;
       if (!g.variant_weights.empty())
         j["variant_weights"] = g.variant_weights;
-      if (g.block_depth)
-        j["block_depth"] = g.block_depth;
+    }
+    if (g.kind == tile_group_kind::Building) {
+      j["box"] = g.box;
+      if (!g.solid.empty())
+        j["solid"] = g.solid;
+      j["shadow"] = kBuildingShadows[static_cast<size_t>(g.shadow)];
+      j["variants"] = g.variants;
+      if (!g.variant_weights.empty())
+        j["variant_weights"] = g.variant_weights;
     }
     if (!g.properties.empty())
       j["properties"] = properties_json(g.properties);
@@ -604,10 +653,14 @@ std::string serialize_tileset(const tileset_definition& def) {
     ojson j;
     j["id"] = t.id;
     j["image"] = t.image;
-    if (!t.animation.empty()) {
+    if (!t.image_top.empty())
+      j["image_top"] = t.image_top;
+    if (!t.image_side.empty())
+      j["image_side"] = t.image_side;
+    if (!t.animation.empty())
       j["animation"] = t.animation;
+    if (!t.animation.empty() || t.frame_rate != 8.0f) // a building's image may be an animation
       j["frame_rate"] = t.frame_rate;
-    }
     if (t.group)
       j["group"] = t.group;
     if (!t.corners.empty())
@@ -637,6 +690,10 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
   }
   if (!(def.grid.tile_size.x > 0) || !(def.grid.tile_size.y > 0)) {
     error = "grid tile_size must be positive";
+    return false;
+  }
+  if (def.grid.isometric_width < 0 || def.grid.isometric_width % 4) {
+    error = "grid isometric_width must be a multiple of 4";
     return false;
   }
   std::unordered_map<int32_t, const tile_group*> groups;
@@ -729,26 +786,45 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
     const std::string owner = "group \"" + g.name + "\"";
     if (!check_props(g.properties, owner))
       return false;
-    if (g.kind != tile_group_kind::Stamp)
+    if (g.kind == tile_group_kind::Terrain)
       continue;
+    if (!g.variant_weights.empty() && g.variant_weights.size() != g.variants.size()) {
+      error = owner + " variant_weights must match its variants";
+      return false;
+    }
+    if (g.kind == tile_group_kind::Building) {
+      if (std::any_of(g.box.begin(), g.box.end(), [](int32_t n) { return n < 1 || n > kMaxBuildingEdge; })) {
+        error = owner + " box must be 1 to " + std::to_string(kMaxBuildingEdge) + " cells along each edge";
+        return false;
+      }
+      const auto bad_row = [&](const std::string& row) {
+        return row.size() != static_cast<size_t>(g.box[0]) || row.find_first_not_of("#.") != std::string::npos;
+      };
+      if (!g.solid.empty() &&
+          (g.solid.size() != static_cast<size_t>(g.box[1]) || std::any_of(g.solid.begin(), g.solid.end(), bad_row))) {
+        error = owner + " solid must have " + std::to_string(g.box[1]) + " rows of " + std::to_string(g.box[0]) +
+            " characters, '#' or '.'";
+        return false;
+      }
+      if (g.variants.empty()) {
+        error = owner + " has no variant";
+        return false;
+      }
+      for (const auto& layout : g.variants) {
+        const auto it = layout.size() == 1 ? tiles.find(layout[0]) : tiles.end();
+        if (it == tiles.end() || it->second->group != g.id) {
+          error = owner + " variants must be one tile of the building each";
+          return false;
+        }
+      }
+      continue;
+    }
     if (g.size[0] <= 0 || g.size[1] <= 0) {
       error = owner + " size must be positive";
       return false;
     }
     if (g.anchor[0] < 0 || g.anchor[1] < 0 || g.anchor[0] >= g.size[0] || g.anchor[1] >= g.size[1]) {
       error = owner + " anchor is outside the stamp";
-      return false;
-    }
-    if (g.block_depth < 0 || (g.block_depth && (g.block_depth >= g.size[0] || g.block_depth >= g.size[1]))) {
-      error = owner + " block_depth must be smaller than its columns and rows";
-      return false;
-    }
-    if (g.block_depth && (g.anchor[0] >= g.size[0] - g.block_depth || g.anchor[1] >= g.block_depth)) {
-      error = owner + " anchor must be a cell of the block's top";
-      return false;
-    }
-    if (!g.variant_weights.empty() && g.variant_weights.size() != g.variants.size()) {
-      error = owner + " variant_weights must match its variants";
       return false;
     }
     for (const auto& layout : g.variants) {
@@ -762,11 +838,6 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
         auto it = tiles.find(layout[i]);
         int32_t col = static_cast<int32_t>(i) % g.size[0];
         int32_t row = static_cast<int32_t>(i) / g.size[0];
-        if (row < g.block_depth && col >= g.size[0] - g.block_depth) {
-          error = owner + " has a piece at " + std::to_string(col) + "," + std::to_string(row) +
-              ", which is on no face of the block";
-          return false;
-        }
         if (it == tiles.end() || it->second->group != g.id || it->second->stamp_cell[0] != col ||
             it->second->stamp_cell[1] != row) {
           error = owner + " variant cell " + std::to_string(col) + "," + std::to_string(row) +
@@ -836,6 +907,7 @@ std::vector<uint8_t> encode_tileset(const tileset_definition& def) {
   (*root)[key_t{"atlas"}] = def.atlas;
   auto grid = node();
   (*grid)[key_t{"tile_size"}] = std::vector<float>{def.grid.tile_size.x, def.grid.tile_size.y};
+  (*grid)[key_t{"isometric_width"}] = def.grid.isometric_width;
   (*root)[key_t{"grid"}] = grid;
   (*root)[key_t{"next_tile_id"}] = def.next_tile_id;
   (*root)[key_t{"next_group_id"}] = def.next_group_id;
@@ -861,13 +933,17 @@ std::vector<uint8_t> encode_tileset(const tileset_definition& def) {
       return item;
     });
     (*n)[key_t{"variant_weights"}] = g.variant_weights;
-    (*n)[key_t{"block_depth"}] = g.block_depth;
+    (*n)[key_t{"box"}] = std::vector<int32_t>(g.box.begin(), g.box.end());
+    (*n)[key_t{"solid"}] = make_string_list(g.solid);
+    (*n)[key_t{"shadow"}] = static_cast<int32_t>(g.shadow);
     return n;
   });
   (*root)[key_t{"tiles"}] = make_list(def.tiles, [](const tile_def& t) {
     auto n = node();
     (*n)[key_t{"id"}] = t.id;
     (*n)[key_t{"image"}] = t.image;
+    (*n)[key_t{"image_top"}] = t.image_top;
+    (*n)[key_t{"image_side"}] = t.image_side;
     (*n)[key_t{"animation"}] = t.animation;
     (*n)[key_t{"frame_rate"}] = t.frame_rate;
     (*n)[key_t{"group"}] = t.group;
@@ -895,6 +971,7 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
     if (ts.size() != 2)
       malformed("\"tile_size\"");
     def.grid.tile_size = {ts[0], ts[1]};
+    def.grid.isometric_width = get<int32_t>(grid, "isometric_width");
     def.next_tile_id = get<int32_t>(root, "next_tile_id");
     def.next_group_id = get<int32_t>(root, "next_group_id");
     read_list(root, "schema", [&](const dynamic& n) {
@@ -908,7 +985,7 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
       tile_group g;
       g.id = get<int32_t>(n, "id");
       g.name = get<std::string>(n, "name");
-      g.kind = static_cast<tile_group_kind>(enum_of(n, "kind", 2));
+      g.kind = static_cast<tile_group_kind>(enum_of(n, "kind", 3));
       const auto color = get<std::vector<float>>(n, "color");
       if (color.size() != 4)
         malformed("\"color\"");
@@ -918,13 +995,20 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
       g.anchor = pair_of(n, "anchor");
       read_list(n, "variants", [&](const dynamic& v) { g.variants.push_back(get<std::vector<int32_t>>(v, "layout")); });
       g.variant_weights = get<std::vector<float>>(n, "variant_weights");
-      g.block_depth = get<int32_t>(n, "block_depth");
+      const auto box = get<std::vector<int32_t>>(n, "box");
+      if (box.size() != 3)
+        malformed("\"box\"");
+      std::copy(box.begin(), box.end(), g.box.begin());
+      g.solid = read_string_list(n, "solid");
+      g.shadow = static_cast<building_shadow>(enum_of(n, "shadow", 3));
       def.groups.push_back(std::move(g));
     });
     read_list(root, "tiles", [&](const dynamic& n) {
       tile_def t;
       t.id = get<int32_t>(n, "id");
       t.image = get<std::string>(n, "image");
+      t.image_top = get<std::string>(n, "image_top");
+      t.image_side = get<std::string>(n, "image_side");
       t.animation = get<std::string>(n, "animation");
       t.frame_rate = get<float>(n, "frame_rate");
       t.group = get<int32_t>(n, "group");

@@ -3,16 +3,20 @@
 /// @brief MCP tools `paint_tiles` (spec/30_tilemaps/DESIGN.md section 5.5),
 ///        and the block tools `get_tilemap`, `get_tilemap_cells`,
 ///        `paint_blocks`, `paint_block_faces`, `list_block_shapes` and
-///        `export_block_guides` (spec/71_block_shapes/DESIGN.md section 8).
+///        `export_block_guides` (spec/71_block_shapes/DESIGN.md section 8),
+///        and `place_buildings`, `remove_buildings` and
+///        `export_building_guides` (spec/75_buildings/DESIGN.md section 7.3).
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/editor/block_tools.hpp"
+#include "src/editor/building_tools.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -106,8 +110,7 @@ view_heading heading_facing(tile_face face) {
 }
 
 /// @brief `paint_tiles` on a wall face: the exact 'tile', a terrain 'group''s
-///        full tile, a stamp 'group' rising from 'level', a block stamp on
-///        'level' whatever the face, or 'erase'; one undo step.
+///        full tile, a stamp 'group' rising from 'level', or 'erase'; one undo step.
 json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, tilemap_component& map,
     const tileset_asset& ts, const std::vector<tile_coord>& cells, face_ref at, const std::string& page) {
   const view_heading heading = heading_facing(at.face);
@@ -159,7 +162,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     for (tile_coord c : cells)
       writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
   } else if (group) {
-    if (is_floor_like(at.face) && !group->block_depth)
+    if (is_floor_like(at.face))
       throw tool_error("invalid_argument", "stamps cannot be painted on a raised floor or a ramp");
     for (tile_coord c : cells)
       for (wall_write w : place_wall_stamp(ts, c, heading, group->id, a.value("variant", -1), map.seed())) {
@@ -172,8 +175,10 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   } else {
     throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
   }
-  if (erase && !a.value("single_piece", false))
-    writes = with_whole_blocks(map, ts, std::move(writes));
+  const size_t covered = std::erase_if(writes, [&](const wall_write& w) { // what a building covers it owns
+    const placed_building* b = w.value ? map.buildings(&ts, page).at(w.cell, w.at.level) : nullptr;
+    return b && !(w.at.face == tile_face::floor && w.at.level == b->level);
+  });
 
   // A floor or ramp replaces the cell's other floor and ramps on its level
   // (spec/54_tilemap_levels DESIGN 3.1): clear them first, as undoable steps.
@@ -221,7 +226,10 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   }
   if (grouped)
     tc.em.end_group();
-  return {{"id", ref.object_id.id}, {"changed", changed}, {"unresolved", json::array()}};
+  json out = {{"id", ref.object_id.id}, {"changed", changed}, {"unresolved", json::array()}};
+  if (covered)
+    out["inside_buildings"] = covered;
+  return out;
 }
 
 /// @brief The tilemap a call names, and the page of it.
@@ -295,8 +303,9 @@ json paint_tiles(tool_context& tc, const json& a) {
   const tile_group* stamp = a.contains("group") && !a.value("erase", false) && !a.contains("tile")
       ? ts->group(a["group"].get<int32_t>())
       : nullptr;
-  const bool block = stamp && stamp->block_depth;
-  if (!at->is_default() || a.contains("depth") || block) {
+  if (stamp && stamp->kind == tile_group_kind::Building)
+    throw tool_error("invalid_argument", "'" + stamp->name + "' is a building", "place it with place_buildings");
+  if (!at->is_default() || a.contains("depth")) {
     if (!map->takes_structure(ts.get()))
       throw tool_error("wrong_state", "this map takes floors of level 0 only (subdivided, or a tile sprite)");
     return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
@@ -406,10 +415,16 @@ json paint_blocks(tool_context& tc, const json& a) {
 
   const page_guard restore{*map, page};
   surface_tiles old;
+  size_t covered = 0;
+  const building_index buildings = map->buildings(find_tileset(tc, *map).get(), page);
   for (int32_t z = level; z < level + height; ++z)
     for (const tile_coord c : cells) {
       if ((erase || recolor) && !has_block(*map, c, z))
         continue;
+      if (!erase && buildings.at(c, z)) { // it owns its cells
+        ++covered;
+        continue;
+      }
       block_write w{c, z, block, erase};
       if (recolor) {
         w.block = map->block_at(c, z);
@@ -424,7 +439,10 @@ json paint_blocks(tool_context& tc, const json& a) {
   const auto changed = commit_surface_writes(tc.ctx, ref, page, old);
   if (!changed)
     throw tool_error("wrong_state", "the layer is locked; unlock it first");
-  return {{"id", ref.object_id.id}, {"changed", *changed}};
+  json out = {{"id", ref.object_id.id}, {"changed", *changed}};
+  if (covered)
+    out["inside_buildings"] = covered;
+  return out;
 }
 
 /// @brief The name tools use for block side @p side: its top is `floor`.
@@ -476,6 +494,15 @@ struct block_filter {
                 : !cells || cells->count({c.x, c.y});
   }
   bool picks_blocks() const { return shape || color; }
+  /// @brief Whether a cell of @p b is one of them.
+  bool touches(const placed_building& b) const {
+    for (int32_t z = b.level; z < b.level + b.size[2]; ++z)
+      for (int32_t y = b.at.y; has_level(z) && y < b.at.y + b.size[1]; ++y)
+        for (int32_t x = b.at.x; x < b.at.x + b.size[0]; ++x)
+          if (has_cell({x, y}))
+            return true;
+    return false;
+  }
   bool has_block(const block_ref& b) const {
     return (!shape || (b.thin() ? *shape == 0 : b.shape == *shape)) && (!color || b.color == *color);
   }
@@ -548,6 +575,15 @@ const char* block_color_name(const color3& c) {
   return "red";
 }
 
+/// @brief A building of a map as tools list it.
+json building_json(const placed_building& b) {
+  json out = {{"name", b.group->name}, {"x", b.at.x}, {"y", b.at.y}, {"level", b.level},
+      {"facing", building_facing_name(b.turns)}, {"size", b.size}};
+  if (b.group->variants.size() > 1)
+    out["variant"] = b.variant();
+  return out;
+}
+
 json get_tilemap(tool_context& tc, const json& a) {
   const map_target target = require_map(tc, a);
   const object_ref& ref = target.ref;
@@ -595,8 +631,11 @@ json get_tilemap(tool_context& tc, const json& a) {
     color_list.push_back({{"color", index}, {"hex", sketch_color_hex(c)}, {"name", block_color_name(palette[i])},
         {"blocks", colors.count(index) ? colors[index] : 0}});
   }
+  std::map<std::string, int64_t> buildings;
+  for (const placed_building& b : map->buildings(ts.get(), page).all())
+    ++buildings[b.group->name];
   const vec2 cell = map->cell_size(ts.get());
-  return {{"id", ref.object_id.id}, {"tileset", map->tileset_path()}, {"tileset_loaded", ts != nullptr},
+  return {{"id", ref.object_id.id}, {"buildings", buildings}, {"tileset", map->tileset_path()}, {"tileset_loaded", ts != nullptr},
       {"cell_size", {cell.x, cell.y}}, {"takes_blocks", map->takes_structure(ts.get())}, {"page", page},
       {"pages", map->page_names()}, {"levels", std::move(level_list)}, {"block_colors", std::move(color_list)}};
 }
@@ -697,6 +736,13 @@ json get_tilemap_cells(tool_context& tc, const json& a) {
       }
   json out = {{"id", ref.object_id.id}, {"page", page}, {"cells", std::move(entries)}, {"tile_names", std::move(names)},
       {"total", total}};
+  if (!offset && !filter.picks_blocks() && !unpainted) {
+    json buildings = json::array();
+    for (const placed_building& b : map->buildings(find_tileset(tc, *map).get(), page).all())
+      if (filter.touches(b))
+        buildings.push_back(building_json(b));
+    out["buildings"] = std::move(buildings);
+  }
   if (offset + limit < total)
     out["next_offset"] = offset + limit;
   return out;
@@ -879,6 +925,167 @@ json export_guides(tool_context& tc, const json& a) {
   return {{"path", dir.generic_string()}, {"files", export_block_guides(dir, size).size()}};
 }
 
+/// @brief Remembers in @p old what @p writes change on the active page, then applies them.
+void write_surfaces(tilemap_component& map, const std::vector<wall_write>& writes, surface_tiles& old) {
+  for (const wall_write& w : writes)
+    old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y},
+        map.get_tile(w.cell, std::nullopt, w.at));
+  apply_writes(map, writes);
+}
+
+json place_buildings(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  tilemap_component* const map = target.map;
+  const auto ts = require_tileset(tc, *map);
+  if (!map->takes_structure(ts.get()))
+    throw tool_error("wrong_state", "this map takes no buildings (subdivided, or a tile sprite)");
+  if (!a.contains("buildings") || !a["buildings"].is_array() || a["buildings"].empty())
+    throw tool_error("invalid_argument", "'buildings' must be a list of {name, x, y, ...}");
+  // All are read before any is placed, so that a wrong one changes nothing.
+  std::vector<placed_building> wanted;
+  for (const json& b : a["buildings"]) {
+    const std::string name = b.value("name", std::string{});
+    const tile_group* group = find_building(*ts, name);
+    if (!group)
+      throw tool_error("not_found", "the tileset has no building '" + name + "'",
+          "list its buildings with get_asset");
+    if (!b.contains("x") || !b.contains("y"))
+      throw tool_error("invalid_argument", "each building needs 'x' and 'y'");
+    const auto turns = parse_building_facing(b.value("facing", std::string{"South"}));
+    if (!turns)
+      throw tool_error("invalid_argument", "'facing' must be South, West, North or East");
+    const tile_coord at{b["x"].get<int32_t>(), b["y"].get<int32_t>()};
+    wanted.push_back(make_building(
+        *group, at, b.value("level", 0), *turns, pick_variant(*group, b.value("variant", -1), at, map->seed())));
+  }
+  const page_guard restore{*map, target.page};
+  surface_tiles old;
+  json placed = json::array(), refused = json::array();
+  for (const placed_building& b : wanted) {
+    const building_index& there = map->buildings(ts.get());
+    if (building_blocked(there, b)) {
+      json entry = building_json(b);
+      for (const placed_building& other : there.all())
+        if (other.at.x < b.at.x + b.size[0] && b.at.x < other.at.x + other.size[0] && other.at.y < b.at.y + b.size[1] &&
+            b.at.y < other.at.y + other.size[1] && other.level < b.level + b.size[2] &&
+            b.level < other.level + other.size[2]) {
+          entry["blocked_by"] = building_json(other);
+          break;
+        }
+      refused.push_back(std::move(entry));
+      continue;
+    }
+    write_surfaces(*map, building_writes(*map, b), old);
+    placed.push_back(building_json(b));
+  }
+  if (!commit_surface_writes(tc.ctx, target.ref, target.page, old))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
+  return {{"id", target.ref.object_id.id}, {"placed", std::move(placed)}, {"refused", std::move(refused)}};
+}
+
+json remove_buildings(tool_context& tc, const json& a) {
+  const map_target target = require_map(tc, a);
+  const auto ts = require_tileset(tc, *target.map);
+  const block_filter filter{a};
+  const std::string name = a.value("name", std::string{});
+  if (!filter.rect && !filter.cells && name.empty())
+    throw tool_error("invalid_argument", "give 'rect', 'cells' or 'name'");
+  const page_guard restore{*target.map, target.page};
+  std::vector<wall_write> writes;
+  json removed = json::array();
+  for (const placed_building& b : target.map->buildings(ts.get()).all())
+    if ((name.empty() || b.group->name == name) && filter.touches(b)) {
+      writes.push_back({b.at, b.face(), 0});
+      removed.push_back(building_json(b));
+    }
+  surface_tiles old;
+  write_surfaces(*target.map, writes, old);
+  if (!commit_surface_writes(tc.ctx, target.ref, target.page, old))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
+  return {{"id", target.ref.object_id.id}, {"removed", std::move(removed)}};
+}
+
+json export_guides_of_buildings(tool_context& tc, const json& a) {
+  const std::string path = a.value("tileset", std::string{});
+  const auto ts = tc.ctx.asset_manager ? std::dynamic_pointer_cast<tileset_asset>(
+                                             tc.ctx.asset_manager->load_sync(path, "TilesetAsset"_key))
+                                       : nullptr;
+  if (!ts || ts->state() != "loaded"_key)
+    throw tool_error("not_found", "tileset '" + path + "' could not be loaded");
+  const std::string name = a.value("name", std::string{});
+  if (!name.empty() && !find_building(*ts, name))
+    throw tool_error("not_found", "the tileset has no building '" + name + "'", "list its buildings with get_asset");
+  const auto dir = (tc.ctx.project_dir.empty() ? tc.ctx.resource_dir : tc.ctx.project_dir) / "reference_tiles";
+  json files = json::array();
+  for (const auto& file : export_building_guides(dir, ts->definition(), name))
+    files.push_back(file.generic_string());
+  return {{"path", (dir / "buildings").generic_string()}, {"files", std::move(files)}};
+}
+
+void register_building_tools(tool_registry& reg) {
+  const json scene = {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}};
+  const json label = {{"type", "string"}, {"description", "Text shown as the undo entry (\"AI: <label>\")."}};
+  const json revision = {
+      {"type", "integer"}, {"description", "Fail with stale_state if the scene changed since this revision."}};
+  tool_def place;
+  place.name = "place_buildings";
+  place.description =
+      "Place buildings of a tilemap's tileset (boxes of cells drawn with one picture per direction; get_asset lists "
+      "them with their box [cells along x, along y, levels] as they stand facing South). 'x', 'y' is the north-west "
+      "cell each covers, on 'level'. Facing West or East swaps its width and depth. It replaces the blocks and walls "
+      "in its box; the ground under it stays. Where another building is in the way it is refused and nothing of it "
+      "changes: 'refused' lists those with 'blocked_by'. One undo step.";
+  place.input_schema = obj_schema(
+      {{"scene", scene}, {"object", kObjectAddr},
+          {"buildings",
+              {{"type", "array"},
+                  {"items",
+                      obj_schema({{"name", {{"type", "string"}}}, {"x", {{"type", "integer"}}},
+                                     {"y", {{"type", "integer"}}},
+                                     {"level", {{"type", "integer"}, {"description", "Lowest level, default 0."}}},
+                                     {"facing", {{"type", "string"}, {"enum", json::array({"South", "West", "North", "East"})},
+                                                    {"description", "Where its front looks, default South."}}},
+                                     {"variant", {{"type", "integer"}, {"description", "Default random."}}}},
+                          {"name", "x", "y"})}}},
+          {"page", {{"type", "string"}, {"description", "Page to change; default the shown one."}}}, {"label", label},
+          {"expected_revision", revision}},
+      {"object", "buildings"});
+  place.kind = tool_kind::edit;
+  place.default_label = "Place buildings";
+  place.fn = place_buildings;
+  reg.add(std::move(place));
+
+  tool_def remove;
+  remove.name = "remove_buildings";
+  remove.description =
+      "Remove whole buildings from a tilemap: those with a cell in 'rect' or 'cells' (on 'level' up to 'height' "
+      "levels, if given), and called 'name', if given. Returns them. One undo step.";
+  const json filter = filter_props();
+  json props = {{"name", {{"type", "string"}}}, {"label", label}, {"expected_revision", revision}};
+  for (const char* key : {"scene", "object", "rect", "cells", "level", "height", "page"})
+    props[key] = filter[key];
+  remove.input_schema = obj_schema(std::move(props), {"object"});
+  remove.kind = tool_kind::edit;
+  remove.default_label = "Remove buildings";
+  remove.fn = remove_buildings;
+  reg.add(std::move(remove));
+
+  tool_def guides;
+  guides.name = "export_building_guides";
+  guides.description =
+      "Write the outline of a tileset's buildings as PNGs at art scale to paint over, one per direction, into the "
+      "project's reference_tiles/buildings folder. A picture of that size fits its building without a pivot. "
+      "'<name>-down-left.png' and the other diagonals are for isometric views (a tileset with an isometric_width), "
+      "'<name>-down.png' and the other straight ones for top views. Returns the files.";
+  guides.input_schema = obj_schema(
+      {{"tileset", {{"type", "string"}, {"description", "Path of the tileset asset."}}},
+          {"name", {{"type", "string"}, {"description", "Only this building; default all."}}}},
+      {"tileset"});
+  guides.kind = tool_kind::editor;
+  guides.fn = export_guides_of_buildings;
+  reg.add(std::move(guides));
+}
+
 void register_block_tools(tool_registry& reg) {
   tool_def d;
   d.name = "paint_blocks";
@@ -923,7 +1130,8 @@ void register_block_tools(tool_registry& reg) {
   summary.description =
       "What a tilemap (an object with a TilemapComponent) holds: its tileset, cell size and pages, and per level the "
       "bounds [x0, y0, x1, y1], the blocks by shape, the painted faces by side and how many visible faces are still "
-      "unpainted; and the block colors with hex, name and number of blocks. Read it before painting; "
+      "unpainted; the buildings by name; and the block colors with hex, name and number of blocks. Read it before "
+      "painting; "
       "get_tilemap_cells gives the cells. +x is east, +y south, levels go up.";
   json page_props = filter_props();
   summary.input_schema = obj_schema(
@@ -939,7 +1147,8 @@ void register_block_tools(tool_registry& reg) {
       "[x0, y0, x1, y1] (inclusive) on 'level', the block's shape and color (turns, flipped and collision only when "
       "not the default), 'tiles', the tile id on each side the block shows (0: unpainted, its color shows), and "
       "'covered', the sides nobody sees because a block stands against them. 'floor' is a floor tile that is not the "
-      "top of a block. 'tile_names' names the ids. Long results are cut at 'limit': go on from 'next_offset'.";
+      "top of a block. 'tile_names' names the ids. 'buildings' lists the buildings with a cell there: name, "
+      "north-west cell, lowest level, facing and size. Long results are cut at 'limit': go on from 'next_offset'.";
   json query_props = filter_props();
   query_props["unpainted"] = {
       {"type", "boolean"}, {"description", "Only blocks with a visible side that has no tile."}};
@@ -1003,12 +1212,13 @@ void register_block_tools(tool_registry& reg) {
 
 void register_tilemap_tools(tool_registry& reg) {
   register_block_tools(reg);
+  register_building_tools(reg);
   tool_def d;
   d.name = "paint_tiles";
   d.description =
       "Paint a tilemap (an object with a TilemapComponent): a terrain 'group' (random variants and automatic "
-      "transitions), a stamp 'group' (placed with its anchor at each cell; a block stamp, one with a block_depth, "
-      "stands on 'level' and covers three sides), an exact 'tile' by id or name, or 'erase' (get_asset lists a tileset's groups and tiles). "
+      "transitions), a stamp 'group' (placed with its anchor at each cell), "
+      "an exact 'tile' by id or name, or 'erase' (get_asset lists a tileset's groups and tiles). "
       "Cells are a 'rect' [x0, y0, x1, y1] (inclusive) or 'cells' [[x, y], ...]. Returns the number of changed "
       "cells and the cells without an exact transition tile. One undo step.";
   json props = {
@@ -1025,7 +1235,7 @@ void register_tilemap_tools(tool_registry& reg) {
       {"depth", {{"type", "integer"},
            {"description", "Orthogonal maps, side view: cells are [column, level] on the 'face' (default south) of this "
                            "depth row; terrain gets transitions."}}},
-      {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp or block."}}},
+      {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},
       {"page", {{"type", "string"}, {"description", "Page to paint; default the shown one (\"\": default page)."}}},

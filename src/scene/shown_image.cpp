@@ -2,13 +2,18 @@
 /// @file shown_image.cpp
 #include "src/scene/shown_image.hpp"
 
+#include "src/assets/tileset_asset.hpp"
 #include "src/math/facing.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/scene/block_shape.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace bdg::genie {
@@ -88,6 +93,81 @@ shown_sprite_image shown_image(
     slot = direction_slot(owner.world_facing(), turn, mirrored);
   }
   return shown_at(sprite, source, slot);
+}
+
+shown_building building_image(const tilemap_component& map, const wall_draw& w, const view_2d& view) {
+  shown_building out;
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  const tile_def* tile = ts && w.building ? ts->tile(w.building->tile) : nullptr;
+  if (!atlas || !tile || (tile->image.empty() && tile->image_top.empty() && tile->image_side.empty()))
+    return out;
+  if (atlas->state() != "loaded"_key) {
+    if (atlas->state() != "failed"_key)
+      out.shows = shown_building::what::nothing;
+    return out;
+  }
+  // On a mirrored map the front looks the other way.
+  int front = static_cast<int>(w.building->front());
+  const transform2d world = map.draw_transform();
+  if (world.m00 < 0.0f && front % 8 == 4)
+    front = (front + 8) % kDirectionSlots;
+  if (world.m11 < 0.0f && front % 8 == 0)
+    front = (front + 8) % kDirectionSlots;
+  const auto slot = static_cast<size_t>(direction_slot(static_cast<facing>(front), view_turn(view.heading)));
+  const tileset_asset::building_pictures* pictures = &ts->pictures_of(*tile, *atlas, view.pitch);
+  // From the side, a top picture's lower part is the front.
+  const bool lower_part = view.pitch == view_pitch::side && pictures->first[slot] < 0;
+  if (lower_part)
+    pictures = &ts->pictures_of(*tile, *atlas, view_pitch::top);
+  if (pictures->first[slot] < 0)
+    return out;
+  out.shows = shown_building::what::picture;
+  out.image = pictures->first[slot] + tile_frame_at(*tile, pictures->count, w.time, map.loop());
+  out.entry = &atlas->image(out.image);
+  out.mirrored = (pictures->mirrored >> slot & 1) != 0;
+  out.height = w.bottom;
+
+  // The ground under the box, in view space.
+  const vec2 far_corner{w.origin.x + w.size.x * static_cast<float>(w.shape->cells[0]),
+      w.origin.y + w.size.y * static_cast<float>(w.shape->cells[1])};
+  rect ground;
+  vec2 near_corner{0.0f, -INFINITY};
+  for (const vec2 corner : {w.origin, vec2{far_corner.x, w.origin.y}, far_corner, vec2{w.origin.x, far_corner.y}}) {
+    const vec2 p = view.turn_vector(corner);
+    ground.min = near_corner.y == -INFINITY ? p : vec2{std::min(ground.min.x, p.x), std::min(ground.min.y, p.y)};
+    ground.max = near_corner.y == -INFINITY ? p : vec2{std::max(ground.max.x, p.x), std::max(ground.max.y, p.y)};
+    if (p.y > near_corner.y)
+      near_corner = p;
+  }
+  const float middle = (ground.min.x + ground.max.x) * 0.5f;
+  const tileset_grid& grid = ts->definition().grid;
+  const bool isometric = view.pitch == view_pitch::isometric;
+  const vec2 foot{isometric ? near_corner.x : middle, near_corner.y};
+  out.foot = view.unturn_vector(foot);
+  const float cell = std::abs(w.size.x);
+  const float unit = isometric ? cell * std::sqrt(2.0f) / static_cast<float>(grid.isometric_width)
+                               : cell / std::max(grid.tile_size.x, 1.0f);
+
+  const vec2 size = out.entry->pixel_size;
+  vec2 pivot{out.entry->pivot.x * size.x, out.entry->pivot.y * size.y};
+  if (out.mirrored)
+    pivot.x = size.x - pivot.x;
+  if (out.entry->pivot == vec2{0.5f, 0.5f}) // it has none: it fills its box
+    pivot = {std::floor(size.x * 0.5f + (foot.x - middle) / unit + 0.01f), size.y};
+  float top = 0.0f, bottom = size.y;
+  if (lower_part) {
+    top = std::max(pivot.y - static_cast<float>(w.building->size[2]) * cell / unit, 0.0f);
+    bottom = std::clamp(pivot.y, top, size.y);
+  }
+  out.card = {{-pivot.x * unit, (top - pivot.y) * unit}, {(size.x - pivot.x) * unit, (bottom - pivot.y) * unit}};
+  out.uv = out.entry->uv;
+  const float rows = size.y > 0.0f ? (out.uv.max.y - out.uv.min.y) / size.y : 0.0f;
+  out.uv.max.y = out.uv.min.y + rows * bottom;
+  out.uv.min.y += rows * top;
+  if (out.mirrored)
+    std::swap(out.uv.min.x, out.uv.max.x);
+  return out;
 }
 
 std::optional<rect> shown_bounds(sprite_component& sprite) {

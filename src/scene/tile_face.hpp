@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/facing.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/vec2.hpp"
@@ -39,7 +40,32 @@ enum class tile_face : uint8_t {
   /// The shape filling the cell (spec/71_block_shapes DESIGN 3.5): its ids are
   /// packed `block_ref`s, not tiles. Never listed by `faces()`.
   block,
+  /// A building (spec/75_buildings/DESIGN.md 3.2), named by the side its front
+  /// looks to: the tile of its variant, in the north-west of the cells it
+  /// covers, on its lowest level. Never listed by `faces()`.
+  building_south,
+  building_west,
+  building_north,
+  building_east,
 };
+
+/// @brief Whether @p face holds buildings.
+constexpr bool is_building(tile_face face) {
+  return face >= tile_face::building_south;
+}
+/// @brief The face of a building whose front, looking south, was turned
+///        @p turns quarters to the right as seen from above.
+constexpr tile_face building_face(int turns) {
+  return static_cast<tile_face>(static_cast<int>(tile_face::building_south) + (turns & 3));
+}
+/// @brief Inverse of building_face(); 0 for another face.
+constexpr uint8_t building_turns(tile_face face) {
+  return is_building(face) ? static_cast<uint8_t>(static_cast<int>(face) - static_cast<int>(tile_face::building_south)) : 0;
+}
+/// @brief Where the front of a building turned @p turns quarters looks.
+constexpr facing building_front(int turns) {
+  return static_cast<facing>((kDirectionSlots - (turns & 3) * (kDirectionSlots / 4)) % kDirectionSlots);
+}
 
 /// @brief Whether @p face is one of the four ramps.
 constexpr bool is_ramp(tile_face face) {
@@ -89,7 +115,8 @@ struct face_ref {
 };
 
 /// @brief "floor", "south", "west", "north", "east", "ramp_south",
-///        "ramp_west", "ramp_north" or "ramp_east".
+///        "ramp_west", "ramp_north" or "ramp_east"; "block" and
+///        "building_south" and so on for the faces that hold no tiles.
 const char* tile_face_name(tile_face face);
 /// @brief Inverse of `tile_face_name()`, also reading "bottom" as the floor;
 ///        nullopt for another string.

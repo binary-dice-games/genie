@@ -6,9 +6,12 @@
  */
 #include "src/scene/block_shape.hpp"
 
+#include "src/bison/bison_sync.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <string_view>
@@ -173,6 +176,11 @@ form solid(face_list faces, outline foot = square(), float radius = 0.0f) {
 
 form box(float height, outline foot = square()) {
   return solid(prism(foot, height), foot);
+}
+
+form box_form(int32_t w, int32_t d, int32_t h) {
+  const auto x = static_cast<float>(w), y = static_cast<float>(d);
+  return box(static_cast<float>(h), {{0, 0}, {x, 0}, {x, y}, {0, y}});
 }
 
 form upright_cylinder(float r, int segments, float crop) {
@@ -838,6 +846,25 @@ const block_shape& thin_wall_panel(uint8_t sides, tile_face side) {
   const int turn = std::clamp(static_cast<int>(side) - 1, 0, 3);
   const bool before = sides >> ((turn + 1) % 4) & 1, after = sides >> ((turn + 3) % 4) & 1;
   return all[static_cast<size_t>(turn * 4 + (before ? 1 : 0) + (after ? 2 : 0))];
+}
+
+const block_shape& building_shape(int32_t w, int32_t d, int32_t h) {
+  using box = std::array<int32_t, 3>;
+  static bison::synchronized<std::map<box, std::unique_ptr<const block_shape>>> known;
+  auto shapes = known.wlock();
+  std::unique_ptr<const block_shape>& kept = (*shapes)[{w, d, h}];
+  if (!kept) {
+    auto s = std::make_unique<block_shape>(finished({kBuildingShape, "building", "Building", ""}, box_form(w, d, h), 0, false));
+    for (block_face& f : s->parts[0]) {
+      f.side.reset();
+      f.on = 0;
+    }
+    s->covers = s->shows = 0;
+    s->cells = {w, d};
+    s->walkable = false;
+    kept = std::move(s);
+  }
+  return *kept;
 }
 
 uint16_t ramp_shape_id() {

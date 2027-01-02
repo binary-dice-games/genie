@@ -218,7 +218,10 @@ std::optional<size_t> commit_surface_writes(
       steps.push_back(s);
   const bool blocks = !steps.empty();
   steps.insert(steps.end(), surfaces.begin(), surfaces.end());
-  const bool grouped = gs.editor_manager->begin_group(blocks ? "Paint blocks" : "Paint walls");
+  const bool buildings = std::any_of(surfaces.begin(), surfaces.end(),
+      [](const auto& s) { return is_building(static_cast<tile_face>(s.first.second)); });
+  const bool grouped =
+      gs.editor_manager->begin_group(buildings ? "Paint buildings" : blocks ? "Paint blocks" : "Paint walls");
   bool done = true;
   for (const auto& [surface, c] : steps) {
     const auto params = [&, &where = surface, &cells = c.cells](const std::vector<int32_t>& ids) {

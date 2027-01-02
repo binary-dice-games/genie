@@ -32,7 +32,7 @@ class tileset_definition_toolchain : public toolchain {
   }
 
   uint32_t output_version() const override {
-    return 1;
+    return baked::kTilesetFormatVersion;
   }
 
   bool supports_thumbnail() const override {

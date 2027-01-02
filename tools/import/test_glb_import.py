@@ -151,11 +151,25 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual((canvas.width, canvas.height), (52, 36))  # 24 + 2 either side
         self.assertEqual(canvas.pivot, (26, 34))
 
-    def test_a_cube_fills_one_cell(self):
-        cube = glb.turned(CUBE, glb.yaw_of("down-left"))
-        self.assertEqual(glb.plan_block(cube, glb.Projection("isometric", True), 1), (1, 1, 1))
-        self.assertEqual(glb.plan_block(cube * [1, 1, 2.2], glb.Projection("isometric"), 1), (1, 1, 2))
-        self.assertEqual(glb.plan_block(cube * [1, 1, 2.2], glb.Projection("isometric", True), 1), (1, 1, 3))
+    def test_a_building_stands_on_the_near_corner_of_its_box(self):
+        # 3 x 2 cells and a little over one level, 32 pixels per diamond.
+        house = CUBE * [2.6, 1.9, 1.1]
+        box = glb.building_box(house, 1)
+        self.assertEqual(box, [3, 2, 2])
+        isometric = glb.Projection("isometric", True)
+        for direction, across in (("down-left", 1), ("down-right", -1), ("up-right", 1), ("up-left", -1)):
+            canvas, pivot = glb.plan_building(house, isometric, glb.yaw_of(direction), box, 1, 32 * math.sqrt(0.5))
+            self.assertAlmostEqual(pivot[0] - canvas.pivot[0], across * 8, msg=direction)
+            self.assertAlmostEqual(pivot[1] - canvas.pivot[1], 20, msg=direction)
+            self.assertLess(pivot[1], canvas.height)
+        # A corner half a pixel off moves the picture, not the corner.
+        canvas, pivot = glb.plan_building(house, isometric, glb.yaw_of("down-left"), box, 1, 12 * math.sqrt(0.5))
+        self.assertAlmostEqual(canvas.pivot[1] % 1, 0.5)
+        self.assertEqual(pivot[1] % 1, 0)
+        top = glb.Projection("top", True)
+        for direction, down in (("down", 16), ("right", 24), ("up", 16), ("left", 24)):
+            canvas, pivot = glb.plan_building(house, top, glb.yaw_of(direction), box, 1, 16)
+            self.assertEqual((pivot[0] - canvas.pivot[0], pivot[1] - canvas.pivot[1]), (0, down), direction)
 
     def test_extremes_keep_the_bounds(self):
         points = np.random.default_rng(1).normal(size=(500, 3))
@@ -195,38 +209,6 @@ class PixelTest(unittest.TestCase):
         out = source.placed(glb.Canvas(2, 2, (1, 1)), glb.Canvas(4, 3, (2, 2)))
         self.assertEqual(out.cover[..., 0].tolist(), [[0, 0, 0, 0], [0, 1, 1, 0], [0, 1, 1, 0]])
         np.testing.assert_allclose(out.color[2, 2], (0, 1, 0))
-
-    def test_block_sheet_takes_a_picture_apart_into_the_faces_of_its_box(self):
-        width, depth, height, cell = 2, 1, 1, 32
-        pivot = (60, 60)
-        picture = flat((100, 120), (0, 0, 0), cover=0.0)
-        colors = {"top": (0, 0, 1), "south": (0, 1, 0), "east": (1, 0, 0)}
-        for y, x in itertools.product(range(100), range(120)):  # what a camera sees of the box
-            u, v = (x + 0.5 - pivot[0]) / cell / glb.ROOT_HALF, (y + 0.5 - pivot[1]) / cell / glb.ROOT_HALF
-
-            def ground(z):  # the point of the plane at height z under the pixel
-                total = 2 * (v + z / glb.ROOT_HALF)
-                return (total + u) / 2, (total - u) / 2
-
-            a, b = ground(height)
-            if abs(a) <= width / 2 and abs(b) <= depth / 2:
-                face = "top"
-            else:  # on a side: x or y is known, the height follows
-                h_south = -glb.ROOT_HALF * (v - (u + depth) / 2)  # y = depth / 2, x = u + y
-                h_east = -glb.ROOT_HALF * (v - (width - u) / 2)  # x = width / 2, y = x - u
-                if abs(u + depth / 2) <= width / 2 and 0 <= h_south <= height:
-                    face = "south"
-                elif abs(width / 2 - u) <= depth / 2 and 0 <= h_east <= height:
-                    face = "east"
-                else:
-                    continue
-            picture.cover[y, x], picture.color[y, x] = 1, colors[face]
-        sheet = glb.block_sheet(picture, pivot, cell, (width, depth, height), 16)
-        self.assertEqual(sheet.cover.shape, (32, 48, 1))
-        for (row, col), face in {(0, 0): "top", (0, 1): "top", (1, 0): "south", (1, 1): "south", (1, 2): "east"}.items():
-            inner = sheet.color[row * 16 + 2:row * 16 + 14, col * 16 + 2:col * 16 + 14]
-            np.testing.assert_allclose(inner, np.broadcast_to(colors[face], inner.shape), err_msg=f"{face} {row},{col}")
-        self.assertEqual(sheet.cover[:16, 32:].sum(), 0)  # on no face
 
 
 class RigTest(unittest.TestCase):
@@ -364,27 +346,12 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return out
 
-    def test_a_cube_becomes_a_block_stamp_with_a_colour_per_face(self):
-        written = self.run_import(match_grid=True, bake="albedo")
-        self.assertIn("tilesets/cube.meta", written)
-        sheet = self.pixels("textures/cube-tiles/cube_color.png")
-        self.assertEqual(sheet.shape, (64, 64, 4))
-        normals = self.pixels("textures/cube-tiles/cube_normal.png").astype(int)
-        # Facing south: front to the left, the model's left hand side to the right.
-        for (x, y), color, normal in (((16, 16), TOP, (0, -0.5, 1)), ((16, 48), FRONT, (-1, 1, 1)),
-                                      ((48, 48), RIGHT, (1, 1, 1))):
-            np.testing.assert_array_equal(sheet[y, x], [*(255 * c for c in color), 255])
-            signs = (normals[y, x] - 128) / 127.5
-            for axis, expected in enumerate(normal):
-                self.assertGreaterEqual(signs[axis] * np.sign(expected) + (expected == 0), 0.3 if expected else 0.9)
-        self.assertEqual(sheet[:32, 32:, 3].max(), 0)
-        for part in (sheet[:32, :32], sheet[32:, :32], sheet[32:, 32:]):
-            self.assertGreater((part[..., 3] > 0).mean(), 0.93)  # the cube fills its cell
-        meta = self.json("tilesets/cube.meta")
-        self.assertEqual(meta["stamps"], [{"name": "cube", "block_depth": 1, "anchor": [0, 0]}])
-        out = self.bake()
-        if out:
-            self.assertTrue(os.path.exists(os.path.join(out, "tilesets/cube.tileset")))
+    def test_the_isometric_view_gives_a_sprite_only(self):
+        written = self.run_import(bake="albedo", supersample=2)
+        self.assertIn("prefabs/cube.prefab", written)
+        self.assertFalse(os.path.exists(self.path("tilesets")))
+        with self.assertRaisesRegex(glb.ImportError_, "--output building"):
+            self.run_import(output="tileset", force=True)
 
     def test_sprite_canvas_pivot_and_depth(self):
         self.run_import(output="sprite", views=("side",), bake="albedo", cells_per_meter=2)
@@ -404,22 +371,22 @@ class RenderTest(unittest.TestCase):
 
     def test_animations_become_stamps_and_sprite_animations(self):
         clips = [("Hop", [(0, (0, 0, 0)), (0.5, (0, 1, 0)), (1, (0, 0, 0))]), ("Go_up", [(0, (0, 0, 0)), (1, (0, 1, 0))])]
-        self.run_import(clips, fps=2, supersample=2, tile_size=16, bake="albedo", directions=1)
+        self.run_import(clips, views=("side",), fps=2, supersample=2, tile_size=16, bake="albedo", directions=1)
         images = {f[:-4] for f in os.listdir(self.path("textures/cube")) if "_color" in f}
-        self.assertEqual(images, {"cube_color", *(f"cube_color_{a}-down-left_{n:02}" for a, count in
+        self.assertEqual(images, {"cube_color", *(f"cube_color_{a}-down_{n:02}" for a, count in
                                                   (("hop", 2), ("go-up", 3)) for n in range(1, count + 1))})
         stamps = self.json("tilesets/cube.meta")["stamps"]
-        self.assertEqual([s["name"] for s in stamps], ["cube-hop-down-left", "cube-go-up-down-left"])
-        # Both clips share one canvas and one box, two cells tall.
-        self.assertEqual(self.pixels("textures/cube-tiles/cube-hop-down-left_color_hop_01.png").shape, (48, 32, 4))
+        self.assertEqual([s["name"] for s in stamps], ["cube-hop-down", "cube-go-up-down"])
+        # Both clips share one canvas, two cells tall.
+        self.assertEqual(self.pixels("textures/cube-tiles/cube-hop-down_color_hop_01.png").shape, (32, 16, 4))
         prefab = self.json("prefabs/cube.prefab")["root"]
-        self.assertEqual(prefab["components"][2]["fields"]["animation"], "hop-down-left")
+        self.assertEqual(prefab["components"][2]["fields"]["animation"], "hop")
         self.bake()
 
         # Importing again drops what is gone and keeps an edited .info.
         info = self.json("prefabs/cube.info")
         glb.write_json(self.path("prefabs/cube.info"), {**info, "description": "mine"})
-        self.run_import(clips, fps=2, supersample=2, bake="albedo", directions=1, animations=["Go_up"])
+        self.run_import(clips, views=("side",), fps=2, supersample=2, bake="albedo", directions=1, animations=["Go_up"])
         self.assertFalse([f for f in os.listdir(self.path("textures/cube")) if "hop" in f])
         self.assertEqual(self.json("prefabs/cube.info")["description"], "mine")
 
@@ -432,6 +399,52 @@ class RenderTest(unittest.TestCase):
         above = self.pixels("textures/cube-overhead-tiles/cube-overhead_color.png")
         self.assertEqual(above.shape, (16, 16, 4))
         np.testing.assert_array_equal(above[8, 8], [0, 0, 255, 255])
+
+    def test_a_building_has_a_box_and_a_picture_per_direction(self):
+        written = self.run_import(output="building", views=("isometric", "top"), tile_size=16, cells_per_meter=2,
+                                  bake="albedo")
+        self.assertIn("tilesets/cube.meta", written)
+        meta = self.json("tilesets/cube.meta")
+        self.assertEqual(meta["grid"], {"tile_size": [16, 16], "isometric_width": 32})
+        self.assertEqual(meta["buildings"], [{"name": "cube", "box": [2, 2, 2],
+                                              "images": [{"isometric": "cube-isometric", "top": "cube-top"}]}])
+        pivots = {p["image"]: p["pivot_px"] for p in self.json("textures/cube-tiles.meta")["pivots"]}
+        self.assertEqual(len(pivots), 8)
+        fronts = {"down-left": (-4, -12), "down-right": (4, -12)}
+        for direction, (x, y) in fronts.items():
+            image = self.pixels(f"textures/cube-tiles/cube-isometric-{direction}_color.png")
+            px, py = (int(v) for v in pivots[f"cube-isometric-{direction}"])
+            np.testing.assert_array_equal(image[py + y, px + x, :3], [0, 255, 0], direction)  # the front
+            opaque = np.argwhere(image[..., 3] > 0)
+            self.assertEqual(opaque[:, 0].max(), py - 1, "the near corner is the lowest pixel")
+            self.assertEqual(np.ptp(opaque[:, 1]) + 1, 64, "two diamonds")
+        top = self.pixels("textures/cube-tiles/cube-top-down_color.png")
+        px, py = (int(v) for v in pivots["cube-top-down"])
+        opaque = np.argwhere(top[..., 3] > 0)
+        self.assertEqual((opaque.min(0).tolist(), opaque.max(0).tolist()), ([py - 64, px - 16], [py - 1, px + 15]))
+        np.testing.assert_array_equal(top[py - 16, px], [0, 255, 0, 255])
+        out = self.bake()
+        if out:
+            self.assertTrue(os.path.exists(os.path.join(out, "tilesets/cube.tileset")))
+
+        # Again: nothing changes, and what was added to the entry stays.
+        meta["buildings"][0]["solid"] = ["##", "#."]
+        meta["buildings"].append({"name": "shed", "box": [1, 1, 1]})
+        glb.write_json(self.path("tilesets/cube.meta"), meta)
+        self.run_import(output="building", views=("isometric", "top"), tile_size=16, cells_per_meter=2, bake="albedo")
+        self.assertEqual(self.json("tilesets/cube.meta"), meta)
+        np.testing.assert_array_equal(self.pixels("textures/cube-tiles/cube-top-down_color.png"), top)
+
+    def test_a_building_plays_one_animation(self):
+        clips = [("Hop", [(0, (0, 0, 0)), (0.5, (0, 1, 0)), (1, (0, 0, 0))]), ("Go", [(0, (0, 0, 0)), (1, (0, 1, 0))])]
+        options = {"output": "building", "fps": 2, "supersample": 2, "tile_size": 16, "directions": 1}
+        with self.assertRaisesRegex(glb.ImportError_, "one animation"):
+            self.run_import(clips, **options)
+        self.run_import(clips, animations=["Hop"], **options)
+        self.assertEqual(self.json("tilesets/cube.meta")["buildings"][0]["box"], [1, 1, 2])
+        images = {f for f in os.listdir(self.path("textures/cube-tiles")) if "_color" in f}
+        self.assertEqual(images, {f"cube_color_hop-down-left_{n:02}.png" for n in (1, 2)})
+        self.bake()
 
     def test_baked_light_and_shadow(self):
         self.run_import(output="sprite", bake="lit", shadow=True, samples=4)
@@ -451,7 +464,9 @@ class RenderTest(unittest.TestCase):
 
     def test_errors_write_nothing(self):
         for options in ({"animations": ["Walk"]}, {"cells_per_meter": 1000}, {"tile_size": 7}, {"height": 0},
-                        {"bake": "lit", "lights": "model"}):
+                        {"bake": "lit", "lights": "model"}, {"output": "building", "directions": 8},
+                        {"output": "building", "views": ("overhead",)}, {"output": "building", "isometric_width": 30},
+                        {"output": "building", "cells_per_meter": 33}):
             with self.assertRaises(glb.ImportError_, msg=str(options)):
                 self.run_import(**options)
             self.assertFalse(os.path.exists(self.assets), options)

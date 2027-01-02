@@ -11,6 +11,7 @@
 #include "src/baked/tileset_definition.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_command.hpp"
+#include "src/editor/building_tools.hpp"
 #include "src/editor/tileset_meta.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -2355,6 +2356,34 @@ TEST_F(InspectorTilesetTest, ATilesetWithoutAGeneratorMetaCannotBePainted) {
       [&](nlohmann::ordered_json& meta) {
         return genie::tileset_meta::set_tile_property(meta, tile, "collision", std::string{"Full"});
       }));
+}
+
+TEST_F(InspectorTilesetTest, ANewBuildingJoinsAHandMadeDefinition) {
+  select_tileset();
+  std::ofstream(meta_) << R"({"toolchain": "tileset_definition", "sources": [{"role": "definition", "path": "set.tileset.json"}]})";
+  const auto source = src_ / "tilesets/set.tileset.json";
+  std::ofstream(source) << R"({"format": 1, "atlas": "textures/none.atlas",
+      "groups": [{"id": 1, "name": "grass", "kind": "Terrain"}],
+      "tiles": [{"id": 1, "image": "grass", "group": 1}], "next_tile_id": 3, "next_group_id": 3})";
+  std::string error;
+  const auto make = [&](const char* name, std::array<int32_t, 3> box) {
+    return genie::make_new_building_command(*ctx_, "tilesets/set.tileset", {.name = name, .box = box}, error);
+  };
+  for (const auto& [name, box] : std::vector<std::pair<const char*, std::array<int32_t, 3>>>{
+           {"", {1, 1, 1}}, {"a/b", {1, 1, 1}}, {"grass", {1, 1, 1}}, {"inn", {0, 1, 1}}, {"inn", {1, 1, 999}}}) {
+    EXPECT_FALSE(make(name, box)) << name;
+    EXPECT_FALSE(error.empty()) << name;
+  }
+  auto cmd = make("inn", {3, 2, 4});
+  ASSERT_TRUE(cmd) << error;
+  ASSERT_TRUE(ctx_->editor_manager->execute(*ctx_, std::move(cmd)));
+  const auto doc = read_json(source);
+  ASSERT_EQ(doc["groups"].size(), 2U);
+  EXPECT_EQ(doc["groups"][1]["kind"], "Building");
+  EXPECT_EQ(doc["groups"][1]["box"], nlohmann::ordered_json({3, 2, 4}));
+  EXPECT_EQ(doc["tiles"][1]["image"], "inn");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(read_json(source)["groups"].size(), 1U);
 }
 
 TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {

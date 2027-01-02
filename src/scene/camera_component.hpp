@@ -176,6 +176,7 @@ class camera_component : public component {
   struct pixel_view {
     vec2 position;
     float zoom;
+    float height = 0.0f; ///< The camera's height; moved only in a side view.
   };
 
   /**
@@ -187,8 +188,14 @@ class camera_component : public component {
    *        that `(world - position) * zoom + viewport / 2` maps every integer
    *        world coordinate onto an integer screen pixel. Pure; also handles
    *        odd viewport sizes.
+   * @param look  The view's `heading`, `pitch` and `lift` (minus the camera's
+   *        height); the rest is not read. In a turned or isometric view the
+   *        world origin lands on an integer pixel, and with it every cell
+   *        corner whose offset on the screen is whole
+   *        (`scene::isometric_cell_width()`, spec/75_buildings 3.6).
    */
-  static pixel_view snap_to_pixels(vec2 position, float zoom, float viewport_w, float viewport_h);
+  static pixel_view snap_to_pixels(
+      vec2 position, float zoom, float viewport_w, float viewport_h, const view_2d& look = {});
 
   /**
    * @brief `snap_to_pixels()` for a view that stands for a @p reference_w x
@@ -200,7 +207,7 @@ class camera_component : public component {
    * @param zoom  the unsnapped zoom for @p viewport_h.
    */
   static pixel_view snap_to_reference(
-      vec2 position, float zoom, float viewport_h, float reference_w, float reference_h);
+      vec2 position, float zoom, float viewport_h, float reference_w, float reference_h, const view_2d& look = {});
 
  private:
   std::atomic<uint64_t> history_generation_{0};

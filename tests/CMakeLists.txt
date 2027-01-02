@@ -312,6 +312,15 @@ if(TARGET genie AND NOT EMSCRIPTEN)
                        ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
 
+  add_executable(test_isometric_pixels test_isometric_pixels.cpp)
+  target_include_directories(test_isometric_pixels PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_isometric_pixels PRIVATE gtest gtest_main)
+  target_compile_definitions(test_isometric_pixels PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_isometric_pixels genie genie_asset_processor)
+  gtest_discover_tests(test_isometric_pixels PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_isometric_pixels PROPERTIES FOLDER tests)
+
   add_executable(test_demo_visibility test_demo_visibility.cpp)
   target_include_directories(test_demo_visibility PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
   target_link_libraries(test_demo_visibility PRIVATE gtest gtest_main stb_image)

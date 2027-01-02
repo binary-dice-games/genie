@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,7 @@ class scene;
 
 class asset_manager;
 class atlas_asset;
+class building_index;
 class object;
 class tilemap_ao_cache;
 
@@ -165,9 +167,19 @@ class tilemap_component : public component {
   /// @brief The levels with a block (spec/71_block_shapes), ascending.
   std::vector<int32_t> block_levels(const page_ref& page = std::nullopt) const;
 
-  /// @brief `faces()`, and a `tile_face::block` entry per level with blocks:
-  ///        every surface that holds something.
+  /// @brief `faces()`, a `tile_face::block` entry per level with blocks and
+  ///        the faces and levels with buildings: every surface that holds
+  ///        something.
   std::vector<face_ref> filled(const page_ref& page = std::nullopt) const;
+
+  /**
+   * @brief The page's buildings (spec/75_buildings/DESIGN.md section 3.2), kept
+   *        until one of them or the tileset changes.
+   * @param tileset  Gives their boxes; omitted, the cached one. Without a
+   *                 loaded tileset there are none.
+   * @return Valid until the next call for the same page.
+   */
+  const building_index& buildings(const tileset_asset* tileset = nullptr, const page_ref& page = std::nullopt) const;
 
   /// @brief Changes whenever a tile of the active page's chunk @p chunk
   ///        does, and differs between pages; 0 for an absent chunk. Not
@@ -183,7 +195,8 @@ class tilemap_component : public component {
   }
 
   /// @brief Inclusive bounds `{x0, y0, x1, y1}` of non-empty cells, or
-  ///        `std::nullopt` for an empty page.
+  ///        `std::nullopt` for an empty page. Of a building face, the cells
+  ///        its buildings cover.
   std::optional<std::array<int32_t, 4>> bounds(const page_ref& page = std::nullopt, face_ref at = {}) const;
 
   // ── Faces (spec/57_one_tilemap_model DESIGN 3.2) ───────────────────────
@@ -669,7 +682,11 @@ class tilemap_component : public component {
     /// dropped).
     std::vector<face_ref> faces;
     std::vector<int32_t> block_levels; ///< `block_levels()`, kept with `faces`.
+    std::vector<face_ref> buildings; ///< Faces and levels with buildings, kept with `faces`.
     bool faces_valid = false;
+    uint64_t buildings_revision = 0; ///< Changes with any building of the page.
+    std::shared_ptr<const building_index> building_cells; ///< `buildings()`, for `building_stamp`.
+    std::tuple<const void*, int32_t, uint64_t> building_stamp; ///< Tileset, its revision, `buildings_revision`.
   };
 
   const std::string& resolve(const page_ref& page) const {

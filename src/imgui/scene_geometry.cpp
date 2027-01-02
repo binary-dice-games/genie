@@ -18,6 +18,7 @@
 #include "src/scene/sort_order.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/video_component.hpp"
@@ -502,12 +503,12 @@ void scene_walk::add_map_casters(
     built.walls = visible_walls(*map, chunks, tile_time_);
     const map_cull cull = volumes.for_map(*map);
     for (const wall_draw& wall : built.walls) {
-      if (wall.flat())
+      if (wall.flat() || (wall.building && wall.building->group->shadow == building_shadow::None))
         continue;
-      const float shown = cull.alpha(wall.cell, wall.at);
+      const float shown = cull.alpha(wall.judged(), wall.at);
       if (shown <= 0.0f)
         continue;
-      if (cut_hides() && face_sliced_out(*geometry_.cut, *map, ts, wall.cell, wall.at))
+      if (cut_hides() && face_sliced_out(*geometry_.cut, *map, ts, wall.judged(), wall.at))
         continue;
       if (wall.shape) {
         const vec2 centre = lv_.turn(wall.origin + wall.size * 0.5f);
@@ -535,6 +536,27 @@ void scene_walk::add_map_casters(
             shadows_->casters.push_back(caster);
           }
           continue;
+        }
+        if (wall.building && wall.building->group->shadow == building_shadow::Picture && geometry_.solid_map != map) {
+          const shown_building picture = building_image(*map, wall, lv_);
+          if (picture.shows == shown_building::what::nothing)
+            continue;
+          if (picture.shows == shown_building::what::picture) {
+            const vec2 near = wall.origin;
+            const vec2 far = near + vec2{wall.size.x * static_cast<float>(wall.shape->cells[0]),
+                                        wall.size.y * static_cast<float>(wall.shape->cells[1])};
+            const std::array<vec2, 4> footprint{
+                lv_.turn(near), lv_.turn({far.x, near.y}), lv_.turn(far), lv_.turn({near.x, far.y})};
+            const ImTextureID albedo =
+                resolve_atlas_page_texture(r_, *atlas, atlas_path, atlas_channel::Albedo, picture.entry->page, s_);
+            shadow_caster caster;
+            if (albedo && make_picture_shadow_caster(footprint, lv_.turn(picture.foot), picture.card, picture.height,
+                              lv_.ground_squash(), picture.uv, &obj, part, albedo, caster)) {
+              caster.alpha = alpha * shown;
+              shadows_->casters.push_back(caster);
+            }
+            continue;
+          }
         }
         block_quads(caster_quads_, wall, lv_.heading, /*all=*/false, /*seen=*/0xff);
         for (const block_quad& q : caster_quads_) {

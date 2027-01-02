@@ -102,6 +102,18 @@ struct block_footprint {
 std::vector<block_footprint> tilemap_chunk_block_collision(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
 
+/// @brief What a building stands on, on one of its levels, in the floor plane.
+struct building_footprint {
+  collision_polygon polygon;
+  int32_t level = 0;
+};
+
+/// @brief The solid parts of the buildings anchored in chunk @p chunk, as
+///        rectangles on every level they cover (spec/75_buildings/DESIGN.md
+///        section 5). They may reach past the chunk.
+std::vector<building_footprint> tilemap_chunk_building_collision(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk);
+
 /// @brief Whether the block in @p cell, no thin wall nor Ramp, is solid. False
 ///        without one.
 bool tilemap_block_solid(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell, int32_t level);

@@ -293,6 +293,7 @@ struct game_camera {
   float horizon = 0.0f;                       ///< World units.
   bool cull_nearer = false;                   ///< Side view: hide rows in front.
   float height = 0.0f;                        ///< The camera's height, world units.
+  bool whole_pixels = false;                  ///< `view_2d::whole_pixels`.
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),

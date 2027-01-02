@@ -79,7 +79,8 @@ bool set_tile_weight(ojson& meta, const tile_def& tile, float weight) {
 
 bool set_group_property(ojson& meta, const tile_group& group, const std::string& name,
     const std::optional<tile_property_value>& value) {
-  const char* list = group.kind == tile_group_kind::Terrain ? "terrains" : "stamps";
+  const char* list = group.kind == tile_group_kind::Terrain ? "terrains"
+      : group.kind == tile_group_kind::Stamp ? "stamps" : "buildings";
   if (!meta.contains(list) || !meta[list].is_array())
     return false;
   for (auto& decl : meta[list]) {
@@ -196,10 +197,10 @@ bool apply_meta(const ojson& meta, tileset_definition& def, std::string& error) 
       }
     }
   }
-  for (const char* list : {"terrains", "stamps"}) {
+  for (const char* list : {"terrains", "stamps", "buildings"}) {
     if (!meta.contains(list) || !meta[list].is_array())
       continue;
-    const std::string kind = std::string{list} == "terrains" ? "Terrain" : "Stamp";
+    const std::string kind = std::string{list} == "terrains" ? "Terrain" : std::string{list} == "stamps" ? "Stamp" : "Building";
     for (const auto& decl : meta[list]) {
       for (auto& group : doc["groups"]) {
         if (group.value("name", std::string{}) != decl.value("name", std::string{}) ||
