@@ -1,9 +1,9 @@
 """What stands over the game: each player's hero, health, points and things, the torch, the keys of the party,
-the title of a level, and its result."""
-import math
+and the title of a level."""
 import genie
 from genie import Behaviour
 import scripts.arcade.run as run
+from scripts.arcade.result import clock
 
 YELLOW, RED = [0.996, 0.906, 0.38, 1.0], [0.894, 0.231, 0.267, 1.0]
 SOON = 30                           # seconds
@@ -22,7 +22,6 @@ class Hud(Behaviour):
         self.subscribe('time_changed', self.on_time)
         self.subscribe('keys_changed', lambda e: self.write('Keys', str(e['params']['keys'])))
         self.subscribe('level_begins', self.on_begins)
-        self.subscribe('level_result', self.on_result)
 
     def on_start(self):
         for player in range(1, 5):
@@ -49,7 +48,7 @@ class Hud(Behaviour):
         hero = event['params']
         player = str(hero['player'])
         self.health[hero['player']] = hero['health']
-        self.write('Player' + player, player + ' ' + hero['kind'].upper() + ' ' + str(hero['health']))
+        self.write('Player' + player, player + ' ' + hero['kind'].upper())
         bar = self.find('Bar' + player)
         bar.visible = True
         bar.get_component('UiProgressBarComponent').value = float(hero['health'])
@@ -79,32 +78,8 @@ class Hud(Behaviour):
         self.write('Title', event['params']['title'])
         self.find('Curtain').visible = self.find('Title').visible = True
 
-    def on_result(self, event):
-        """What each has found, in this level and in all, and what the torch gains."""
-        self.write('ResultText', event['params']['text'])
-        place = 0
-        for player in sorted(run.players.keys()):
-            hero = run.players[player]
-            place += 1
-            row = str(place)
-            self.write('ResultHero' + row, str(player) + ' ' + hero['kind'].upper())
-            self.write('ResultHere' + row, '+' + str(hero['points'] - hero['before']))
-            self.write('ResultAll' + row, str(hero['points']))
-            self.find('ResultHero' + row).text.color = self.find('Player' + str(player)).text.color
-        for row in range(place + 1, 5):
-            for name in ('ResultHero', 'ResultHere', 'ResultAll'):
-                self.write(name + str(row), '')
-        more = event['params']['more']
-        self.write('ResultTorch', clock(math.ceil(run.torch)) + ' + ' + clock(int(more)) if more > 0 else '')
-        self.find('ResultTorchIcon').visible = more > 0
-        self.find('Result').visible = True
-
     def find(self, name):
         return self.object.find_child(name)
 
     def write(self, name, text):
         self.find(name).text.text = text
-
-
-def clock(seconds):
-    return str(seconds // 60) + ':' + ('0' if seconds % 60 < 10 else '') + str(seconds % 60)

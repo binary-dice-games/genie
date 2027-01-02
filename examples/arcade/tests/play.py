@@ -1,7 +1,7 @@
 """Plays the game like several people: simulated gamepads and keys, sent through the
 MCP server (docs/mcp.md, `send_input`), and looks where the heroes are.
 
-    python3 play.py <genie app> <project folder> <join|dark|stairs|fight|hunt|party|below|strains|horde|torch|traps> [renderer]
+    python3 play.py <genie app> <project folder> <game, see below> [renderer]
 
 join    lets four devices join and walk;
 dark    looks at a room before, while and after a hero is in it, lights a cold torch, climbs the platform, drops off;
@@ -13,7 +13,9 @@ below   three take the stairs, one of them fallen;
 strains looks at monsters of all sizes and colors;
 horde   stands among 80 monsters;
 torch   collects points and time until the torch dies;
-traps   finds powers and potions, breaks crates, opens chests and gates, stands on spikes.
+traps   finds powers and potions, breaks crates, opens chests and gates, stands on spikes;
+menu    chooses heroes, pauses, leaves, continues and gives up;
+level_1 runs to the stairs of a level (also level_2; level_3 enters a name for the scores, too).
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this computer cannot open the
 renderer. ctest runs them (tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
@@ -91,7 +93,7 @@ class Game:
                                          '--scene=scenes/%s.scene' % scene, '--width=640', '--height=360',
                                          '--renderer=' + renderer, '--mcp_port=%d' % self.port],
                                         cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
-        self.until(lambda: self.find('Choose') or self.find('Start'), 'the scene', 60)
+        self.until(lambda: self.find('Choose') or self.find('Start') or self.find('TitlePanel'), 'the scene', 60)
         time.sleep(0.5)
 
     def close(self):
@@ -204,8 +206,11 @@ class Game:
         return [o for o in self.all(name) if 'target' in o['fields'].get('tags', '')]
 
     def health(self, player):
-        text = self.field('Player%d' % player, 'TextComponent', 'text')
-        return int(text.split()[-1])
+        for found in self.all('Bar%d' % player):        # the bars of a gate have such names, too
+            bar = found['components'].get('UiProgressBarComponent')
+            if bar:
+                return int(bar['value'])
+        raise Failure('player %d has no health bar' % player)
 
     def glow(self, number):
         """How bright a torch burns."""
@@ -385,8 +390,7 @@ def hunt(game):
     game.look('hunt_2_fallen', 22, 9, 26, 13)
     check(game.field('ResultText', 'TextComponent', 'text') == 'GAME OVER', 'he was the last: the game is over')
     go_on(game, 1)
-    game.until(lambda: game.find('Door') and game.find('Hero1'), 'a new run')
-    check(game.health(1) == 100, 'a new run begins at the first level, with all his health')
+    game.until(lambda: game.find('TitlePanel'), 'the title')
 
 
 def joins(game, number, *press):
@@ -556,11 +560,9 @@ def torch(game):
     check(text('Points1') == points, 'the points are still shown')
     game.look('torch_3_dead', 0, 0, 30, 14)
 
-    def again():
-        return game.find('Door') and game.find('Hero1') and left() > 60
     go_on(game, 1)
-    game.until(again, 'a new run', 15)
-    check(text('Points1') == '0', 'which begins without points and with a fresh torch')
+    game.until(lambda: game.find('TitlePanel'), 'the title')
+    check(not shown(game, 'ScoresPanel') or not text('ScoreNames'), 'a level that is only for trying leaves no score')
 
 
 def strains(game):
@@ -762,16 +764,21 @@ def done(game, level, text, gains):
     def text_of(name):
         return game.field(name, 'TextComponent', 'text')
     game.until(lambda: shown(game, 'Result'), 'the result', 3)
+    game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 1800}, {'type': 'release_all'})
+    check(shown(game, 'Result'), 'who still throws does not skip it')
     check(text_of('ResultText') == text, 'it says ' + text)
     check(text_of('ResultHero1') == '1 KNIGHT' and not text_of('ResultHero2'), 'one line for each who plays')
-    check(text_of('ResultAll1') == text_of('Points1') and text_of('ResultHere1') == '+' + text_of('Points1'),
+    here = '+' + text_of('Points1') if gains else None      # after the last level his name is asked for there
+    check(text_of('ResultAll1') == text_of('Points1') and here in (None, text_of('ResultHere1')),
           'with his points (%s)' % text_of('ResultAll1'))
     check(text_of('ResultTorch').endswith(gains), 'and what the torch gains (%s)' % text_of('ResultTorch'))
     game.look(level + '_done', 0, 0, 40, 20)
-    points, health = text_of('Points1'), game.health(1)
+    return text_of('Points1'), game.health(1)
+
+
+def next_level(game):
     go_on(game, 1)
     game.until(lambda: game.find('Title') and shown(game, 'Title'), 'the next level')
-    return points, health
 
 
 def level_1(game):
@@ -785,6 +792,7 @@ def level_1(game):
     game.walk(1, (33, 14), (33, 24), throw=True)
     push(game, 1, 1, 0, 900)
     points, health = done(game, 'level_1', 'LEVEL DONE', ' + 1:00')
+    next_level(game)
     check(game.field('Title', 'TextComponent', 'text') == '2 - GOBLIN MARKET', 'the second level follows')
     check(game.field('Points1', 'TextComponent', 'text') == points and game.health(1) == health, 'he keeps what he has')
 
@@ -800,6 +808,7 @@ def level_2(game):
     game.walk(1, (34, 26), (36.5, 30), throw=True)
     push(game, 1, 1, 0, 900)
     done(game, 'level_2', 'LEVEL DONE', ' + 1:15')
+    next_level(game)
     check(game.field('Title', 'TextComponent', 'text') == '3 - THE BALCONY', 'the third level follows')
 
 
@@ -823,12 +832,115 @@ def level_3(game):
     check(keys(game) == 0 and height() == 0, 'the key opens the door to the stairs')
     game.walk(1, (26, 38), (33, 40), (36.5, 40), throw=True)
     push(game, 1, 1, 0, 900)
-    done(game, 'level_3', 'YOU DID IT', '')
-    check(game.field('Title', 'TextComponent', 'text') == '1 - THE CELLAR', 'after the last level a new run begins')
-    check(game.field('Points1', 'TextComponent', 'text') == '0', 'without points')
+    points, _ = done(game, 'level_3', 'YOU DID IT', '')
+
+    check(game.field('ResultHint', 'TextComponent', 'text') == 'ENTER YOUR NAME', 'he is among the best')
+    time.sleep(1.3)
+    for y in (1, -1, 0):                        # one letter on, one back, and A as it is
+        if y:
+            game.send(pad(1, 'left_stick_y', value=y, hold=True), {'type': 'wait', 'ms': 90}, {'type': 'release_all'})
+        game.look('level_3_name', 0, 0, 40, 20)
+        game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 120}, {'type': 'release_all'},
+                  {'type': 'wait', 'ms': 120})
+    game.until(lambda: game.find('ScoresPanel') and shown(game, 'ScoresPanel'), 'the table of the best')
+    time.sleep(0.5)
+    game.look('scores', 0, 0, 28, 16)
+    best = [game.field(name, 'TextComponent', 'text') for name in
+            ('ScoreNames', 'ScoreHeroes', 'ScoreLevels', 'ScorePoints')]
+    check(best == ['B9A', 'KNIGHT', '1', points], 'with his name (%s)' % best)
 
 
-SCENES = {'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
+def menu(game):
+    """From the title to a level and back, with gamepads only."""
+    def press(player, control):
+        game.send(pad(player, control, hold=True), {'type': 'wait', 'ms': 120}, {'type': 'release_all'},
+                  {'type': 'wait', 'ms': 150})
+
+    def text(name, within=None):
+        if within:
+            found = [game.call('get_object', object=c['id']) for c in game.call('find_objects', name=name)['objects']]
+            return next(o for o in found if '/%s/' % within in o['path'])['components']['TextComponent']['text']
+        return game.field(name, 'TextComponent', 'text')
+
+    def open_panel(name):
+        game.until(lambda: game.find(name) and shown(game, name), name)
+        time.sleep(0.3)
+
+    open_panel('TitlePanel')
+    time.sleep(1)
+    game.look('menu_title', 0, 0, 28, 16)
+    press(1, 'button_south')                    # New Game has the focus
+    open_panel('HeroesPanel')
+    press(1, 'button_south')
+    press(2, 'button_south')
+    press(1, 'dpad_right')
+    press(2, 'dpad_left')
+    press(1, 'button_south')
+    check([text('Name', 'Place1'), text('Name', 'Place2')] == ['MAGE', 'KNIGHT'], 'each chooses a hero')
+    check(text('Hint', 'Place1') == 'READY!' and text('Hint', 'Place3') == 'THROW TO\nJOIN', 'the first is ready')
+    time.sleep(1.5)
+    check(shown(game, 'HeroesPanel'), 'and waits for the second')
+    game.look('menu_heroes', 0, 0, 28, 16)
+    press(2, 'button_south')
+    game.until(lambda: game.find('Hero1') and game.find('Hero2'), 'the first level')
+    check(text('Player1') == '1 MAGE' and text('Player2') == '2 KNIGHT', 'the heroes they chose')
+    game.until(lambda: not shown(game, 'Title'), 'the title to go')
+    time.sleep(0.3)
+    game.look('menu_level', 0, 0, 28, 16)
+
+    press(2, 'button_start')
+    open_panel('PausePanel')
+    left = text('Time')
+    time.sleep(1.5)
+    game.look('menu_pause', 0, 0, 28, 16)
+    check(text('Time') == left, 'the torch does not burn in a pause')
+    press(1, 'dpad_down')
+    press(1, 'button_south')
+    open_panel('SettingsPanel')
+    game.look('menu_settings', 0, 0, 28, 16)
+    for control in ('dpad_down', 'dpad_down', 'dpad_right'):
+        press(1, control)                       # Brightness, a step up
+    time.sleep(0.3)
+    exposure = game.field('Camera', 'CameraComponent', 'exposure')
+    check(1.0 < exposure < 1.3, 'the slider makes the level brighter (%.2f)' % exposure)
+    press(1, 'button_east')
+    press(1, 'button_east')
+    game.until(lambda: not shown(game, 'PausePanel'), 'the game to go on')
+    check(text('Time') <= left, 'back twice, and the game goes on')
+
+    press(1, 'button_start')
+    open_panel('PausePanel')
+    for _ in range(3):
+        press(1, 'dpad_down')                   # to the last button
+    press(1, 'button_south')
+    open_panel('TitlePanel')
+    press(1, 'dpad_down')
+    press(1, 'button_south')                    # Continue
+    open_panel('HeroesPanel')
+    check(text('HeroesText') == 'LEVEL 1', 'the run can be continued')
+    press(2, 'button_south')                    # with one of the two
+    check(text('Name', 'Place1') == 'MAGE', 'with the hero of the first place')
+    press(2, 'button_south')
+    game.until(lambda: game.find('Hero1'), 'the level again')
+    check(not game.find('Hero2'), 'who did not join again is not there')
+    game.until(lambda: not shown(game, 'Title'), 'the title to go')
+
+    press(2, 'button_start')
+    open_panel('PausePanel')
+    press(2, 'dpad_down')
+    press(2, 'dpad_down')
+    press(2, 'button_south')                    # Give Up
+    open_panel('Result')
+    check(text('ResultText') == 'GAME OVER' and text('ResultHint') == 'THROW TO GO ON', 'without points no name')
+    time.sleep(1.2)
+    press(2, 'button_south')
+    open_panel('ScoresPanel')
+    game.look('menu_scores', 0, 0, 28, 16)
+    button = game.call('get_object', object=game.find('Continue'))['components']['UiButtonComponent']
+    check(not button['interactable'], 'a lost run cannot be continued')
+
+
+SCENES = {'menu': 'menu', 'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
           'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
           'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
@@ -839,7 +951,7 @@ def main():
     try:
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
          'strains': strains, 'horde': horde, 'torch': torch,
-         'traps': traps, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3}[what](game)
+         'traps': traps, 'menu': menu, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3}[what](game)
         wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line]
         check(not wrong, 'no errors in the log ' + ' '.join(wrong))
     except Failure as failure:

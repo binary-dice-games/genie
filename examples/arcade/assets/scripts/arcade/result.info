@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The end of a level: points and torch; at the end of the run, the letters for the table of scores.",
+  "tags": [
+    "script"
+  ],
+  "authored_by": "ai"
+}

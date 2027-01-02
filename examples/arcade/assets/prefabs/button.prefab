@@ -1,0 +1,108 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [],
+        "class": "Object",
+        "components": [
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "TextComponent",
+            "fields": {
+              "align": "Center",
+              "font_name": "fonts/tiny.otf",
+              "font_size": 16.0,
+              "shadow_color": [0.0, 0.0, 0.0, 0.8],
+              "shadow_offset": [1.0, 1.0],
+              "text": "BUTTON",
+              "vertical_align": "Middle"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, -1.0],
+              "offset_min": [0.0, -1.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "Caption"
+        },
+        "key": "#3afe1ce4",
+        "node": "#d1dd1757"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "A button: publishes clicked_ and its name."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Button",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/arcade/button.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "draw_mode": "Sliced",
+          "emissive": 1.0,
+          "image": "textures/ui.atlas#button-blue"
+        }
+      },
+      {
+        "class": "UiButtonComponent",
+        "fields": {
+          "disabled_image": "textures/ui.atlas#button-gray",
+          "hover_image": "textures/ui.atlas#button-orange",
+          "pressed_image": "textures/ui.atlas#button-down-orange",
+          "selected_image": "textures/ui.atlas#button-orange"
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "offset_max": [70.0, 12.0],
+          "offset_min": [-70.0, -12.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "Button"
+    },
+    "node": "#228f7b3a"
+  }
+}

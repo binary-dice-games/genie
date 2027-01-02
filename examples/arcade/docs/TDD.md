@@ -65,8 +65,7 @@ barbarian goes to `art/own/` for the importer; the sheets that an atlas takes di
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
 | `loading.scene` | Shown until the next scene is loaded (setting `loading.scene`) | Screen (camera, one word) |
-| `menu.scene` | Title, scores, settings, credits | World (a piece of dungeon), UI |
-| `heroes.scene` | Joining and choosing | World, UI |
+| `menu.scene` | Title, joining and choosing, scores, settings: one panel each | World (a piece of dungeon), UI |
 | `level_1.scene` ... `level_9.scene` | One level each | World, UI |
 | `art.scene`, `dark_room.scene`, `fight.scene` | For us: all art on one page; light and sight to walk through; two huts to fight | World, UI |
 | `party.scene`, `below.scene` | For us: keys, four kinds of doors, and stairs from one to the other | World, UI |
@@ -102,7 +101,8 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | `crate` | Rigidbody `Kinematic` on the layer `Building`, Nav Blocking. Also the pot | `Crate` | `target` until it is broken |
 | `chest` | Rigidbody `Static`. Of wood or iron | `Chest` | `chest` |
 | `spikes`, `lever`, `torch`, `stairs` | Trigger; torch and stairs a Light | one each | |
-| `level_ui`, `player_panel`, `button` | Game UI components | `Hud`, `Panel`, `GameMenu` | |
+| `level_ui` | HUD, title, result, pause | `Hud`, `Result`, `GameMenu` | |
+| `settings_panel`, `player_panel`, `button` | Game UI components; the settings are in the menu and in every level | `button`: `Button` | |
 
 - **Shader `strain`:** the sprite with its hue turned, its saturation scaled and mixed with white for a hit. Three
   parameters, one shader for all strains (measured).
@@ -115,7 +115,7 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 
 | Script | Class | Responsibility | Talks to |
 |---|---|---|---|
-| `run.py` | no behaviour | The run: who plays, with what controls, health, points, power-ups; how long the torch burns and, from that, `light()`; level reached; in `genie.storage` the ten best. Its values outlive a scene | |
+| `run.py` | no behaviour | The run: who plays, with what controls, health, points, power-ups; how long the torch burns and, from that, `light()`; level reached; keeps the run in `genie.storage`. Its values outlive a scene | |
 | `data.py` | no behaviour | Tables of GDD section 5: heroes, monsters, strains, buildings, pickups | |
 | `level.py` | `Level` | Burns the torch; keys, points, who is down or through; level done, game over. The only one that changes them | publishes |
 | `hero.py` | `Hero` | Walking, throwing, health, potion; its light and view shrink with `run.light()` | `Level` |
@@ -124,11 +124,15 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | `pickup.py` | `Pickup` | Floats, blinks, and offers itself to who touches it. The hero answers if he has a use for it | `Hero` |
 | `shot.py`, `door.py`, `gate.py`, `lever.py`, `crate.py`, `chest.py`, `spikes.py`, `stairs.py`, `torch.py` | one each | What their names say | `Level` |
 | `party_camera.py` | `PartyCamera` | Follows the middle of the heroes; its `hold()` stops a hero who would leave the picture | |
-| `hud.py`, `menu.py`, `choose.py` | `Hud`, `GameMenu`, `Choose` | Screens | listen |
+| `hud.py`, `game_menu.py`, `main_menu.py` | `Hud`, `GameMenu`, `MainMenu` | What stands over a level; its pause; the title and its panels | listen |
+| `heroes.py` | `Heroes` | Hero selection; begins or continues a run | `run` |
+| `result.py` | `Result` | The end of a level or run; letters for the scores | `Level`, by `result_seen` |
+| `scores.py`, `brightness.py` | no behaviour | The ten best in `genie.storage`; the brightness of the settings | |
+| `button.py`, `stroll.py` | `Button`, `Stroll` | Publishes `clicked_<its name>`; a hero walks by behind the title | |
 
 Events on `genie.events`: `points_changed`, `hero_health`, `hero_down`, `hero_below`, `picked_up`, `keys_changed`,
 `door_opened`, `hero_things`, `message`, `time_changed`, `torches_out`, `building_destroyed`, `shake`, `lever_pulled`, `gate_opened`,
-`chest_opened`, `crate_broken`, `food_destroyed`, `level_done`. The HUD only listens.
+`chest_opened`, `crate_broken`, `food_destroyed`, `level_done`, `level_begins`, `level_result`, `result_seen`, `give_up`. The HUD only listens.
 
 **How a monster finds its way:** it thinks every 0.3 s, each at another moment, and walks in between. Nearest hero on the same
 floor with a clear line: straight on. Otherwise a path from `genie.nav.request_path`, which also knows ramps and drops. Farther than 20 cells from all
@@ -138,7 +142,7 @@ two cells wide. A way of one cell is closed: paths use squares of half a cell, a
 ## 7. Input, collision, UI, audio, saving
 
 **Input.** One action map, `Player` (*Move*, *Throw*, *Potion*, *Pause*), for four
-[local players](../../../docs/input.md#local-players) with a device each. In `heroes.scene`, `allow_joining('Player/Throw', 4)`; the
+[local players](../../../docs/input.md#local-players) with a device each. In the hero selection and in every level, `allow_joining('Player/Throw', 4)`; the
 events then say which player. The two halves of the keyboard are bindings of this map with the schemes `left` and `right`.
 
 | | Hero | Monster | Building, wall, door | Hero's shot | Monster's shot |
@@ -150,7 +154,8 @@ events then say which player. The two halves of the keyboard are bindings of thi
 - Shots fly at 240 units a second. Measured at that speed: they climb ramps, fall off an edge within 0.11 s and stop at a platform's side.
 - **UI:** anchors for 16:9; the kit's font. Four `player_panel` at the top.
 - **Audio:** a listener on the camera, *Audio Source* with distance for monsters and torches, buses *Music* and *Effects*.
-- **Saving:** `genie.storage`: settings, the ten best, and the run after each level. A lost run is deleted.
+- **Saving:** `genie.storage`: settings, the ten best, and the run as it is at the beginning of each level. A lost run is deleted.
+  Scenes that are only for trying (no *Title*) keep neither scores nor the run.
 
 ## 8. Risks and engine gaps
 
@@ -179,7 +184,8 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 23 | A body that changes between `Dynamic` and `Kinematic` while playing | *Body Type* of a living body could be set, but nothing happened | It applies to the next step, and the body keeps its motion |
 | 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` came before there was a script, and was lost | Such events [wait](../../../docs/scripting.md) until `on_start` has run, as messages do |
 | 25 | Doors that stand in the perspective of their wall | A side door was one upright picture: away from the middle of the screen it stood straight, while its wall slanted | Your idea, a trapezoid: a sprite has a [*Ground Depth*](../../../docs/perspective.md), its length on the ground, and the perspective slants it like a wall. It stays a sprite, with its art and its animation. On the way the engine also learned to order the blocks of several maps right |
-| 26 | Health bars, a black curtain: areas of one color | A Sprite without an *Image* is not drawn, and nothing says so. The docs promise plain widgets in *Create > UI* made of such sprites | **Open.** Proposal: draw it as an area in its *Color*, as the docs say |
+| 26 | Health bars, a black curtain: areas of one color | A Sprite without an *Image* is not drawn, and nothing says so. The docs promise plain widgets in *Create > UI* made of such sprites | **Closed.** It is drawn as an area in its *Color* |
+| 27 | A test for a lost gamepad | `send_input` simulates gamepads but cannot unplug one | **Open.** Proposal: an event `{"type": "disconnect", "device": "gamepad1"}`, and `connect` |
 
 **Open, for later**
 
@@ -226,9 +232,9 @@ Note how the light passes over the low walls of the room: that is why rooms with
    `party` and `below`. *You try it with several players.*
 6. ~~**All monsters, strains, buildings;** 80 at once, measured.~~ Done: the scenes `strains` and `horde`.
 7. ~~**Pickups, chests, traps, levers.**~~ Done: the scenes `torch` and `traps`.
-8. ~~**Levels 1 to 3**, HUD, result.~~ Done: the scenes `level_1` to `level_3`; only the health bars and the black behind the
-   title wait for gap 26. *First playable version, for your review.*
-9. Menus, hero selection, scores, saving.
+8. ~~**Levels 1 to 3**, HUD, result.~~ Done: the scenes `level_1` to `level_3`.
+   *First playable version, for your review.*
+9. ~~Menus, hero selection, scores, saving.~~ Done: the scene `menu`. *You judge the menus, and whether names are easy to enter.*
 10. Sounds and music.
 11. **Levels 4 to 9**, the King.
 12. Touch controls, built game, finished checklist.

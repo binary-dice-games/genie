@@ -243,7 +243,7 @@ others: food when he is whole, a fourth blue potion, a power he has three times.
 - **More players, more enemies:** each player after the first raises the limit of every building by 2.
   Health and damage stay as they are.
 - **Won:** the last stairs. **Over:** the torch is dead, or all heroes have fallen. Both lead to the score table.
-- The party is saved after each level. *Continue* goes on from there; a lost run cannot be continued.
+- The party is saved at the beginning of each level. *Continue* goes on from there; a lost run cannot be continued.
 
 ## 7. Screens and UI
 
@@ -269,7 +269,8 @@ others: food when he is whole, a fourth blue potion, a power he has three times.
 - **Level done:** for each hero the points of this level and in all, and the time the torch gains. *Throw* goes on to the next level, or ten seconds do.
 - **Game over / You did it:** the score; who is among the best ten enters three letters with the stick.
 - **Scores:** the ten best heroes: letters, hero, level reached, points.
-- **Pause:** Resume, Settings, Give Up. **Settings:** music and effects volume, brightness, fullscreen.
+- **Continue:** the same selection, with the heroes of the saved run: who joins first is player 1. Who does not join again is out.
+- **Pause:** Resume, Settings, Give Up (ends the run), Main Menu (it can be continued from the beginning of the level). A lost gamepad pauses, too. **Settings:** music and effects volume, brightness, fullscreen.
 
 ## 8. Audio and feedback
 

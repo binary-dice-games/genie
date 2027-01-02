@@ -380,17 +380,52 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     - `Title`: a Text, size 32, in the middle, *Visible* off.
     - `Bar1` to `Bar4`: *UI Progress Bar*, *Max* 100, with the children `Fill` in the player's color and `Lost` in white as *Delayed Fill*.
     - `Curtain`: black, stretched over the whole canvas.
-  - *Project Settings*, *Startup Scene*: `scenes/level_1.scene`.
+  - *Project Settings*, *Startup Scene*: `scenes/level_1.scene` (the menu since step 9).
 - **Why:** who stood on the stairs pressed *Throw* a moment ago. So the result listens only after a second, and only once all have let go.
 - **Check:** `tests/play.py` with `level_1`, `level_2` and `level_3`, each on both renderers:
   ![](images/22_the_balcony.png) ![](images/23_result.png)
 - **Learned:**
   - **The plan check earned its place at once.** It found a treasure room without a way in, and torches that hung in a doorway.
-  - **The bars and the curtain are not seen** (gap 26). They are in the prefab as they should be; until then the health stays a number, and
-    the title stands over the dark level.
+  - **The bars and the curtain were not seen** (gap 26). They were in the prefab as they should be, and showed once the engine drew them;
+    then the number behind the name could go.
   - **Level 3 was too hard.** A strong hut stood in the pit, where one should learn to drop and climb in peace. It guards the second key now.
   - A hero who only runs is through a level in half a minute, and the torch gains a minute. How much time a level should give, a real party must tell.
 - **Try:** a second key in level 1 and no door for it; then run the check.
+
+## Step 9: menus, hero selection, scores, saving
+
+- **Goal:** from the title to a run and back to the title, with gamepads only; nothing is lost when one stops.
+- **Did:**
+  - *Plan* `art/levels/menu.txt`, painted like a level: the hall behind the title. The four heroes in it are Sprites with *Animated Sprite*, a
+    Light as child, and the script `stroll.py`: *Speed* 30, or below 0 to the left.
+  - *Prefab* `button`: *Create > UI > Button*; *Image* `textures/ui.atlas#button-blue`, *Draw Mode* `Sliced`; *Hover* and *Selected Image*
+    `button-orange`, *Pressed Image* `button-down-orange`, *Disabled Image* `button-gray`; script `button.py`. It publishes `clicked_` and
+    its name, so one script serves all buttons.
+  - *Scene* `menu`: on the layer `UI` a `Canvas` with `main_menu.py`, and four objects with *UI Panel*: `TitlePanel` (*Open On Start* on,
+    *Close On Back* off), `HeroesPanel`, `ScoresPanel` and `SettingsPanel`, these with *Modal* on, *Transition* `Fade`, 0.12 seconds.
+  - *Prefab* `player_panel`, four times in `HeroesPanel`: picture, name, four *UI Progress Bar* with *Max* 1, and a hint. `heroes.py` fills it.
+  - *Prefab* `settings_panel`, in the menu and in every level: three *UI Slider* and a *UI Toggle*. *Value Binding* `{{settings:audio.music_volume}}`,
+    `{{settings:audio.sfx_volume}}` and `{{settings:game.brightness}}`, *Is On Binding* `{{settings:video.fullscreen}}`. The engine keeps them all
+    and applies its own; `brightness.py` gives the last one to the *Exposure* of the camera.
+  - *Prefab* `level_ui`: `PausePanel` with *Pause Game* on, `SettingsPanel`, `game_menu.py` beside `hud.py`, and `result.py` on `Result`.
+  - *Project Settings*, *Startup Scene*: `scenes/menu.scene`.
+- **Why:**
+  - **Who chooses is asked by *Move* and *Throw*, not by buttons.** The focus of the UI is one for all; here four choose at once.
+  - **The run is saved as it is at the beginning of a level.** So *Main Menu* in the pause loses the level, not the run. *Give Up* ends it.
+  - To continue, each joins again: who joins first gets the hero of player 1. Who does not join is not in the party, and his hero is given up.
+  - Hero selection is a panel of `menu.scene`, not a scene of its own: nothing to load between title and choice.
+- **Check:** `tests/play.py menu`, and `level_3` for the letters and the table of scores, both on both renderers.
+  A lost gamepad was tried once by hand, in a copy of the project that publishes `gamepad_disconnected` itself (gap 27): a player's own
+  pauses the game and the torch, one that nobody uses does not.
+  ![](images/24_title.png) ![](images/25_heroes.png) ![](images/26_pause.png) ![](images/27_name.png)
+- **Learned:**
+  - **A focus nobody sees.** A panel gives its first button the focus, but shows it only after the first key or stick. With a gamepad
+    one does not know what A will do. `genie.ui.focus(button)` after opening shows it at once.
+  - **Up from the first button does not lead to the last.** The test tried it to reach `MainMenu`, and waited in vain.
+  - The font has no `%`: *Value Format* `percent` showed a question mark. The sliders do without a number.
+  - **A level for trying must not touch the real run.** Its end would have deleted the saved one; only levels with a *Title* count now.
+  - Saved dictionaries get text as keys: player 1 comes back as `'1'`.
+- **Try:** a fifth button in the title, `Credits`, with a panel of its own.
 
 ## Engine gaps
 
@@ -423,7 +458,8 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 23 | A body that changes its *Body Type* while playing | The field changes, the body does not; no message | Heroes who stand were to be `Kinematic`. They stayed so, and walked through walls. `spec/11_physics/DESIGN.md` has it as a known limitation | closed in the engine. The game stays with *Density*: a hero can push his way out of a crowd |
 | 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | closed in the engine: what happens to a new object waits until its `on_start` has run |
 | 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | closed in the engine with your idea: the sprite is drawn as a trapezoid. No door made of blocks |
-| 26 | Health bars and a black curtain: areas of one color | A Sprite without an *Image* is never drawn, in the game or the editor, and no message says so. But the docs of the game UI say that all widgets of *Create > UI* are made of such plain, tinted sprites, so a new Panel, Button or Progress Bar shows at most its text | The bars of `level_ui` had the right size and color and were not in the picture. Then read `scene_walk::image_of()` in `src/imgui/scene_geometry.cpp` | open |
+| 26 | Health bars and a black curtain: areas of one color | A Sprite without an *Image* is never drawn, in the game or the editor, and no message says so. But the docs of the game UI say that all widgets of *Create > UI* are made of such plain, tinted sprites, so a new Panel, Button or Progress Bar shows at most its text | The bars of `level_ui` had the right size and color and were not in the picture. Then read `scene_walk::image_of()` in `src/imgui/scene_geometry.cpp` | closed in the engine, with your yes: such a Sprite is an area in its *Color*. One whose image is missing, or whose video has no frame yet, is still not drawn |
+| 27 | A test for the pause when a gamepad's battery is empty | `send_input` plays gamepads but cannot unplug one, so what a game does then is not tested by any example | `docs/mcp.md` and `src/mcp/tools_input.cpp` name no way | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

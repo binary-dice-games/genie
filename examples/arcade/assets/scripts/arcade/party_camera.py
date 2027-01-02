@@ -2,6 +2,7 @@
 import math
 import genie
 from genie import Behaviour, Param, vec2
+import scripts.arcade.brightness as brightness
 
 CELL = 16
 EDGE = vec2(56.0, 64.0)             # of the picture, both sides together, where no hero goes
@@ -54,6 +55,7 @@ class PartyCamera(Behaviour):
         return genie.clamp(at, seen / 2, size - seen / 2)
 
     def on_late_tick(self, dt):
+        brightness.apply(self.object)
         to = self.middle()
         if to:
             p = self.at or self.object.pose.position
