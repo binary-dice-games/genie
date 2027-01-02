@@ -15,6 +15,9 @@ direction, as colour, normal and depth images:
     textures/<name>-tiles.meta/...   texture_atlas toolchain, with slices
     tilesets/<name>.meta/.info       tileset toolchain, one stamp per animation
 
+With ``--output building`` they are the pictures of one building of a tilemap
+instead (spec/75_buildings/DESIGN.md section 7.4).
+
 Needs Blender as a Python module (about 1 GB), which wants Python 3.13:
 ``pip install bpy numpy Pillow OpenEXR``.
 """
@@ -43,6 +46,7 @@ except ImportError as error:
 IMPORT_TAG = "imported:glb"
 CHANNEL_WORDS = ("color", "albedo", "normal", "depth")
 MAX_CANVAS = 2048  # pixels; larger ones are most likely a wrong --height
+MAX_BUILDING = 32  # cells along an edge, as the engine's
 
 # Screen units down per unit of ground depth, and up per unit of height, in
 # genie's own drawing of each view (spec/61_isometric_view/DESIGN.md).
@@ -189,6 +193,33 @@ def plan_block(points, projection, cells):
     y = -(points[:, 0] + points[:, 1]) * ROOT_HALF * cells
     size = [2 * np.abs(x).max(), 2 * np.abs(y).max(), points[:, 2].max() * projection.height * cells]
     return tuple(max(1, math.ceil(s - 1e-3)) for s in size)
+
+
+def building_box(points, cells):
+    """The box ``[width, depth, levels]`` in cells that holds @p points, an
+    unturned model standing on the ground, at @p cells per unit."""
+    size = [*np.ptp(points[:, :2], axis=0), points[:, 2].max()]
+    return [max(1, math.ceil(s * cells - 1e-3)) for s in size]
+
+
+def plan_building(points, projection, yaw, box, cells, pixels, pad=2):
+    """The canvas of a building seen turned by @p yaw, and the pixel of it that
+    stands on the near corner (isometric) or the middle of the near edge of its
+    @p box, which is centred on the origin (spec/75_buildings section 3.5).
+
+    The origin can fall between two pixels, so that the corner is a whole one."""
+    w, d = box[0] / cells / 2, box[1] / cells / 2
+    corners = turned(np.array([[-w, -d, 0], [w, -d, 0], [w, d, 0], [-w, d, 0]], float), yaw)
+    across = corners @ projection.right * pixels
+    down = -(corners @ projection.up) * projection.stretch * pixels
+    isometric = projection.view == "isometric"
+    near = (float(across[down.argmax()]) if isometric else 0.0, float(down.max()))
+    canvas = plan_canvas(np.concatenate([turned(points, yaw), corners]), projection, pixels, pad)
+    shift = round(-near[1] % 1.0, 3) % 1.0
+    if shift:
+        canvas.height += 2
+        canvas.pivot = (canvas.pivot[0], canvas.pivot[1] + shift)
+    return canvas, [float(round(canvas.pivot[0] + near[0])), float(round(canvas.pivot[1] + near[1]))]
 
 
 def frame_times(first, last, fps, clip_fps, loops):
@@ -821,8 +852,80 @@ class Stamps:
             self.stamps.append({"name": name, "block_depth": depth, "anchor": [width // 2, depth // 2]})
 
 
+def import_building(model, writer, name, file_name, clip, times, seen, projections, hull, offset, cells, grid, fps,
+                    filtering, supersample, set_up, log):
+    """Renders the model as the building @p name: one picture per view and
+    direction of @p seen, and the tileset entry with its box.
+    @param times  Of the frames of @p clip, or one for a still.
+    @param grid   Pixels per cell, ``tile_size`` and ``isometric_width``.
+    @return The paths written."""
+    box = building_box(hull, cells)
+    if max(box) > MAX_BUILDING:
+        raise ImportError_(f"the building would be {box[0]}x{box[1]} cells and {box[2]} levels, more than {MAX_BUILDING}: "
+                           "set --height to its height in cells")
+    plans = []
+    for view, directions in seen.items():
+        projection = projections[view]
+        pixels = cells * (grid["isometric_width"] * ROOT_HALF if view == "isometric" else grid["tile_size"])
+        for direction in directions:
+            canvas, pivot = plan_building(hull, projection, yaw_of(direction), box, cells, pixels)
+            if max(canvas.width, canvas.height) > MAX_CANVAS:
+                raise ImportError_(f"the {view} view needs images of {canvas.width}x{canvas.height} pixels: set --height "
+                                   "to the model's height in cells")
+            plans.append((view, direction, projection, pixels, canvas, pivot))
+
+    log(f"rendering on {set_up()}")
+    log(f"a building of {box[0]}x{box[1]} cells and {box[2]} levels")
+    model.use_clip(clip)
+    names = {view: name if len(seen) == 1 else f"{name}-{view}" for view in seen}
+    moves = len(times) > 1
+    label = sanitize(clip or "", "clip").lower()
+    images, pivots = {}, []
+    for view, direction, projection, pixels, canvas, pivot in plans:
+        log(f"  {view} {direction}: {len(times)} frames of {canvas.width}x{canvas.height} pixels")
+        along = turned(hull, yaw_of(direction)) @ projection.back
+        model.place(yaw_of(direction), offset)
+        for number, time in enumerate(times, 1):
+            model.go_to(time)
+            model.look(projection, canvas, pixels, (float(along.min()), float(along.max())), supersample)
+            for channel, image in reduced(model.render(), supersample).images().items():
+                images[f"{names[view]}_{channel}_{label}-{direction}_{number:02}" if moves else
+                       f"{names[view]}-{direction}_{channel}"] = image
+        pivots.append({"image": names[view] + (f"_{label}" if moves else "") + f"-{direction}", "pivot_px": pivot})
+
+    tiles = f"{name}-tiles"
+    ours = is_imported(writer.assets, f"tilesets/{name}")
+    writer.atlas(tiles, images, {"pivots": pivots, "directions": [
+        {"image": f"{image}_{label}" if moves else image} for image in names.values()]}, filtering,
+                  f"Building rendered from {file_name}.")
+    relative = f"tilesets/{name}.meta"
+    document = {}
+    if ours:  # keep what was added to it
+        with contextlib.suppress(OSError, ValueError), open(os.path.join(writer.assets, relative), encoding="utf-8") as f:
+            document = json.load(f)
+    used = {"tile_size": [grid["tile_size"]] * 2}
+    if "isometric" in seen:
+        used["isometric_width"] = grid["isometric_width"]
+    document.update({"toolchain": "tileset",
+                     "sources": [{"role": "images", "path": f"../textures/{tiles}"},
+                                 {"role": "atlas", "path": f"../textures/{tiles}.meta"}],
+                     "output_name": name, "atlas": f"textures/{tiles}.atlas", "grid": used, "frame_rate": float(fps)})
+    buildings = document.setdefault("buildings", [])
+    entry = next((b for b in buildings if b.get("name") == name), None)
+    if entry is None:
+        entry = {"name": name}
+        buildings.append(entry)
+    if entry.get("box") != box:
+        entry.pop("solid", None)  # of another size
+    entry.update({"box": box, "images": [{view: names[view] for view in seen}]})
+    writer.json(relative, document)
+    writer.info(f"tilesets/{name}.info", f"Building of {box[0]}x{box[1]} cells and {box[2]} levels rendered from "
+                f"{file_name}, for the {', '.join(seen)} view{'s' if len(seen) > 1 else ''}.", "tileset")
+    return writer.written
+
+
 def import_file(source, assets, *, name=None, views=("isometric",), directions=None, output="both", tile_size=32,
-                cell_size=32.0, height=None, cells_per_meter=1.0, fps=12.0, animations=None, bake="ao", lights="sun",
+                isometric_width=None, cell_size=32.0, height=None, cells_per_meter=1.0, fps=12.0, animations=None, bake="ao", lights="sun",
                 sun=(-50.0, 45.0), shadow=False, match_grid=False, center=False, filtering="nearest", supersample=4,
                 samples=8, device="auto", force=False, log=print):
     """Imports model @p source into the @p assets source tree; the options are
@@ -839,6 +942,16 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
                           (1 if height is None else height, "--height")):
         if value <= 0:
             raise ImportError_(f"{option} must be positive")
+    isometric_width = isometric_width or 2 * tile_size
+    if output == "building":
+        if directions not in (None, 1, 4):
+            raise ImportError_("a building is drawn from 1 or 4 directions")
+        if "overhead" in views:
+            raise ImportError_("no view of a building is drawn from straight above: use --view top")
+        if isometric_width < 8 or isometric_width % 4:
+            raise ImportError_("--isometric-width must be a multiple of 4")
+        # One box must fit the pictures of every view.
+        match_grid = center = True
     if not os.path.isfile(source):
         raise ImportError_(f"{source}: no such file")
     for path in [source, *referenced_files(source)]:
@@ -849,10 +962,12 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
     names = {view: name if len(views) == 1 else f"{name}-{view}" for view in views}
     targets = []
     for own in names.values():
-        if output != "tileset":
+        if output in ("both", "sprite"):
             targets += [("textures", own), ("prefabs", own)]
-        if output != "sprite":
+        if output in ("both", "tileset"):
             targets += [("textures", f"{own}-tiles"), ("tilesets", own)]
+    if output == "building":
+        targets = [("textures", f"{name}-tiles"), ("tilesets", name)]
     if not force:  # before the work, not after
         check_targets(assets, targets)
     rig = load_rig(lights, sun) if bake == "lit" or shadow else None
@@ -864,7 +979,9 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
             clips[clip] = unique(sanitize(clip, "clip").lower(), used)
     for missing in set(animations or ()) - set(model.clips):
         raise ImportError_(f"no animation '{missing}'; the file has: {', '.join(model.clips) or 'none'}")
-    count = directions or (4 if clips else 1)
+    if output == "building" and len(clips) > 1:
+        raise ImportError_(f"a building plays one animation: choose it with --animations ({', '.join(clips)})")
+    count = directions or (4 if clips or output == "building" else 1)
     seen = {view: directions_of(view, count) for view in views}
 
     # Every pose, then the bounds of them all.
@@ -896,6 +1013,11 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
     hull = hull + offset
     tall = max(high[2] - low[2], 1e-6)
     cells = height / tall if height else cells_per_meter
+    if output == "building":
+        clip = next(iter(clips), None)
+        return import_building(model, Writer(assets), name, os.path.basename(source), clip, times[clip], seen, projections,
+                               hull, offset, cells, {"tile_size": tile_size, "isometric_width": isometric_width}, fps,
+                               filtering, supersample, lambda: model.set_up(bake, samples, rig, tall, device), log)
     pixels = cells * tile_size
     scale = cell_size / tile_size
     plans = {}
@@ -1017,12 +1139,15 @@ def main(argv=None):
     parser.add_argument("input", help=".glb or .gltf file")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the file name)")
-    parser.add_argument("--output", choices=("both", "sprite", "tileset"), default="both")
+    parser.add_argument("--output", choices=("both", "sprite", "tileset", "building"), default="both",
+                        help="a sprite and block stamps (default), one of them, or a building of a tilemap")
     parser.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["isometric"],
                         help="the genie views to render for (default: isometric)")
     parser.add_argument("--directions", type=int, choices=(1, 4, 8, 16),
-                        help="ways the model faces (default: 4 if animated, else 1)")
+                        help="ways the model faces (default: 4 if animated or a building, else 1)")
     parser.add_argument("--tile-size", type=int, default=32, help="pixels per map cell (default: 32)")
+    parser.add_argument("--isometric-width", type=int, metavar="PIXELS",
+                        help="with --output building: width of a cell's diamond (default: twice the tile size)")
     parser.add_argument("--cell-size", type=float, default=32.0,
                         help="world units per map cell, the scene's Cell Size (default: 32)")
     parser.add_argument("--height", type=float, help="the model's height in cells")
