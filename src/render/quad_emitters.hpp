@@ -125,6 +125,11 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
 ///        a wall's image may be larger.
 rect block_slot_uv(const atlas_image_entry& entry, vec2 tile_size);
 
+/// @brief Texture coordinates of a floor cell's corners (north-west, north-east,
+///        south-east, south-west) on @p entry: the image's corners, or for a
+///        diamond the middles of its edges (spec/75_buildings/DESIGN.md 3.7).
+std::array<vec2, 4> floor_uvs(const atlas_image_entry& entry);
+
 /// @brief Appends wall faces (spec/53_view_directions/DESIGN.md section 3.5):
 ///        every vertex is a ground point and a height, projected on its own,
 ///        so faces and floor tiles meet without cracks.

@@ -266,6 +266,9 @@ together on the grid of one of them, the first with blocks: `tilemap_places` giv
 the items of the others the cells and levels they have there. All maps share the
 scene grid, so this is a whole number of cells.
 
+Buildings (`spec/75_buildings/DESIGN.md` section 4) are boxes of several cells
+and use the same rules; between them the order of cells is replaced by sorting.
+
 ### 4.3 Cost
 
 Emission is as today for cubes. Round shapes have a fixed number of segments.

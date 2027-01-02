@@ -128,6 +128,9 @@ struct logical_image {
   /// Light occluder polygon in pixels, from the `.meta`'s `"occluders"`
   /// (spec/50_light_occlusion/DESIGN.md section 3.2.1).
   std::optional<baked::atlas_occluder_record> occluder;
+  /// The 2:1 picture of a flat cell in isometric art, from the `.meta`'s
+  /// `"diamonds"` (spec/75_buildings/DESIGN.md section 3.7).
+  bool diamond = false;
   /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
   /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
@@ -184,6 +187,62 @@ void bleed_colors(std::vector<uint8_t>& rgba, int w, int h, int reach) {
       ring[static_cast<size_t>(i)] = step;
       grew = true;
     }
+  }
+}
+
+/// How far from a diamond's edge its pixels are made opaque.
+constexpr float kDiamondEdge = 2.0f;
+/// How far from a visible pixel they may lie.
+constexpr int kDiamondReach = 3;
+
+/// @brief Where pixel (@p x, @p y) of a @p w x `w / 2` image lies: its distance
+///        from the edge of the image's diamond, positive inside. Never 0.
+float inside_diamond(int x, int y, int w) {
+  const float half = static_cast<float>(w) * 0.5f;
+  const float dx = std::abs(static_cast<float>(x) + 0.5f - half);
+  const float dy = std::abs(static_cast<float>(y) + 0.5f - half * 0.5f);
+  return (half - dx - 2.0f * dy) / std::sqrt(5.0f);
+}
+
+/// @brief Makes the drawn pixels along the edge of a diamond opaque, and those
+///        beside them: artists' stepped edges differ by a pixel from what the
+///        GPU covers, which would leave holes between two tiles. Just outside
+///        the edge too, where only filtering reaches.
+/// @param rgba  The albedo, after bleed_colors(): pixels further than
+///              `kDiamondReach` from a visible one stay transparent.
+void fill_diamond_edge(std::vector<uint8_t>& rgba, int w, int h) {
+  const auto alpha = [&](int x, int y) -> uint8_t& {
+    return rgba[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4 + 3];
+  };
+  std::vector<uint8_t> drawn(static_cast<size_t>(w) * static_cast<size_t>(h));
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      drawn[static_cast<size_t>(y * w + x)] = alpha(x, y) > 0;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      if (std::abs(inside_diamond(x, y, w)) > kDiamondEdge)
+        continue;
+      bool near = false;
+      for (int ny = std::max(y - kDiamondReach, 0); ny <= std::min(y + kDiamondReach, h - 1) && !near; ++ny)
+        for (int nx = std::max(x - kDiamondReach, 0); nx <= std::min(x + kDiamondReach, w - 1) && !near; ++nx)
+          near = drawn[static_cast<size_t>(ny * w + nx)] != 0;
+      if (near)
+        alpha(x, y) = 255;
+    }
+}
+
+/// @brief Turns the normals of a diamond from the screen they were drawn on to
+///        the cell it is laid on, whose axes run down-right and down-left.
+void turn_diamond_normals(std::vector<uint8_t>& rgba) {
+  for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    const float x = (static_cast<float>(rgba[i]) - 128.0f) / 127.0f;
+    const float y = (static_cast<float>(rgba[i + 1]) - 128.0f) / 127.0f;
+    const auto store = [](float v) {
+      return static_cast<uint8_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 127.0f + 128.0f));
+    };
+    constexpr float kHalfRoot = 0.70710678f;
+    rgba[i] = store((x + y) * kHalfRoot);
+    rgba[i + 1] = store((y - x) * kHalfRoot);
   }
 }
 
@@ -671,6 +730,53 @@ bool region_opaque(const std::vector<uint8_t>& rgba, int stride, int x0, int y0,
   return false;
 }
 
+/// @brief Sets `diamond` on the images the `.meta`'s `"diamonds"` names: an
+///        array of names, matched by logical image, animation, base name or
+///        sliced source, where a final `*` stands for any ending.
+/// @return False with @p error for a malformed list, a name that matches no
+///         image, or a matched image that is not twice as wide as high.
+bool mark_diamonds(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+  const field* list = meta ? meta->findField("diamonds"_key) : nullptr;
+  if (!list)
+    return true;
+  std::vector<std::string> names;
+  if (list->is<dynamic_ptr>() && list->as<dynamic_ptr>()) {
+    const dynamic& entries = *list->as<dynamic_ptr>();
+    for (size_t i = 0; i < entries.size(); ++i)
+      names.push_back(entries[i].is<std::string>() ? entries[i].as<std::string>() : std::string{});
+  }
+  if (names.empty() || std::find(names.begin(), names.end(), "") != names.end()) {
+    error = "texture_atlas toolchain: \"diamonds\" must be an array of image names";
+    return false;
+  }
+  for (const std::string& name : names) {
+    const bool open = name.ends_with('*');
+    const auto is = [&](const std::string& candidate) {
+      return !candidate.empty() &&
+          (open ? candidate.starts_with(std::string_view{name}.substr(0, name.size() - 1)) : candidate == name);
+    };
+    bool used = false;
+    for (logical_image& img : images) {
+      const std::string logical =
+          atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
+      if (!is(logical) && !is(img.base_name) && !is(img.slice_source) &&
+          !is(img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name))
+        continue;
+      used = img.diamond = true;
+      if (img.width != 2 * img.height || img.height % 2) {
+        error = "texture_atlas toolchain: \"diamonds\" image \"" + logical + "\" is " + std::to_string(img.width) + "x" +
+            std::to_string(img.height) + ", not twice as wide as high with an even height";
+        return false;
+      }
+    }
+    if (!used) {
+      error = "texture_atlas toolchain: \"diamonds\" entry \"" + name + "\" matches no image";
+      return false;
+    }
+  }
+  return true;
+}
+
 /// @brief How specifically @p name names @p img: 3 for its logical name, 2 for
 ///        its animation, 1 for its base name, 0 if it does not.
 int match_rank(const std::string& name, const logical_image& img) {
@@ -950,6 +1056,7 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
     r.pivot_x = img.pivot_x;
     r.pivot_y = img.pivot_y;
     r.border = img.border;
+    r.diamond = img.diamond;
     r.points = img.points;
     r.collider = img.collider;
     r.occluder = img.occluder;
@@ -1223,6 +1330,9 @@ bool texture_atlas_toolchain::process(
       !resolve_shapes(input.meta, images, "occluders", &logical_image::occluder, true, error))
     return false;
 
+  if (!mark_diamonds(input.meta, images, error))
+    return false;
+
   // ── Pack (largest-first, opening a new page whenever the current one
   //    fills; see stb_rect_pack.h's own recommended usage) ──────────────
   std::vector<stbrp_rect> rects(images.size());
@@ -1314,7 +1424,11 @@ bool texture_atlas_toolchain::process(
       if (!load_channel_pixels(img, c, nearest, pixels, error))
         return false;
       if (c == static_cast<int>(atlas_channel::Albedo))
-        bleed_colors(pixels, img.width, img.height, 2 * kAlign);
+        bleed_colors(pixels, img.width, img.height, img.diamond ? std::max(2 * kAlign, kDiamondReach) : 2 * kAlign);
+      if (img.diamond && c == static_cast<int>(atlas_channel::Albedo))
+        fill_diamond_edge(pixels, img.width, img.height);
+      if (img.diamond && c == static_cast<int>(atlas_channel::Normal))
+        turn_diamond_normals(pixels);
       blit_padded(*target, page_w, page_h, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad, kAlign);
     }
   }

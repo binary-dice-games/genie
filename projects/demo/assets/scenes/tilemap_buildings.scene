@@ -1,0 +1,873 @@
+{
+  "fields": {
+    "isometric_cell_width": 64,
+    "packages": {
+      "$list": [
+        "tilesets"
+      ]
+    }
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Ground"
+      },
+      "key": "Ground",
+      "objects": []
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "World",
+        "order": 1,
+        "sort_mode": "YSort"
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -162.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [1.0, 0.9, 0.55, 1.0],
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 20.0,
+                    "height": 20.0,
+                    "text": "Buildings",
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Title",
+                "sibling_order": 2
+              },
+              "id": "#75b00002",
+              "key": "Title"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, 161.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "color": [0.85, 0.9, 1.0, 1.0],
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 10.0,
+                    "height": 30.0,
+                    "text": "WASD: walk   T: turn the view   H: help   Tab: next map   Esc: hub",
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Help",
+                "sibling_order": 3
+              },
+              "id": "#75b00003",
+              "key": "Help"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {
+                    "position": [0.0, -143.0, 0.0]
+                  }
+                },
+                {
+                  "class": "TextComponent",
+                  "fields": {
+                    "font_name": "fonts/GenieSpritePx.ttf",
+                    "font_size": 10.0,
+                    "height": 14.0,
+                    "width": 620.0
+                  }
+                }
+              ],
+              "fields": {
+                "name": "Status",
+                "sibling_order": 4
+              },
+              "id": "#75b00004",
+              "key": "Status"
+            },
+            {
+              "children": [],
+              "class": "Object",
+              "components": [
+                {
+                  "class": "PoseComponent",
+                  "fields": {}
+                },
+                {
+                  "class": "ScriptComponent",
+                  "fields": {
+                    "slots": {
+                      "$obj": {
+                        "fields": {
+                          "0": {
+                            "$obj": {
+                              "fields": {
+                                "class_name": "",
+                                "enabled": true,
+                                "params": {
+                                  "$obj": {
+                                    "fields": {
+                                      "next_scene": "scenes/cull_volumes.scene"
+                                    }
+                                  }
+                                },
+                                "script": "scripts/demos/tile_tour.py"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "fields": {
+                "name": "TileTour",
+                "sibling_order": 18
+              },
+              "id": "#75b00005",
+              "key": "TileTour"
+            }
+          ],
+          "class": "Object",
+          "components": [
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [0.05, 0.06, 0.08, 1.0],
+                "orthographic_size": 180.0,
+                "pixel_snap": true,
+                "view_pitch": "Isometric"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "sort_order": 1000
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/common/demo.py"
+                          }
+                        }
+                      },
+                      "1": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "max_x": 200.0,
+                                  "max_y": 200.0,
+                                  "min_x": -200.0,
+                                  "min_y": -200.0,
+                                  "target": "Hero"
+                                }
+                              }
+                            },
+                            "script": "scripts/common/follow.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Main Camera",
+            "sibling_order": 1
+          },
+          "id": "#75b00001",
+          "key": "Main Camera"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "TilemapComponent",
+              "fields": {
+                "cast_shadows": true,
+                "chunks": {
+                  "$list": [
+                    {"$ints": "-1*2 0*70 4910622*3 4911527 575609*3 4911527 4910622 575609 4910622 5003096 0*4 4911527 575609*2 4911527 4910622 4911527*2 575609*2 4911527 4910622 5003096 0*4 4911527 575609 4910622 4911527 4910622*2 4911527 4910622 575609 4910622*2 5003096 0*4 575609 4910622*4 575609 4911527 4910622*2 575609*2 5003096 0*4 575609 4910622*2 575609*2 4910622 4911527 575609*2 4911527 575609 5003096 0*4 4910622 4911527 575609 4910622 4911527 575609*2 4911527 4910622*3 5003096 0*4 575609*2 4910622*4 575609 4910622*2 575609*2 5003096 0*4 575609*2 4910622 4911527 4910622 4911527*2 575609 4911527 575609 4910622 5003096 0*4 4911527 4910622*3 4911527 4910622 575609*3 4910622 4911527 5003096 0*4 4910622*2 4911527*2 575609 4910622 4911527*2 4910622*2 4911527 5003096 0*4 575609*4 4910622 575609 5003306 4801739 5004838 4911527 5003306 4802493 0*4 4801739*6 4802493 2744557 4802136 4801739 4802493 959808"},
+                    {"$ints": "0 -1 0*66 959808*2 5005197 4911527*2 575609 4910622 575609*3 4911527*2 0*4 959808 2744557 5005197 4911527*2 4910622 575609 4911527 575609 4910622*2 575609 0*4 2744557*2 5005197 4910622 575609 4910622 4911527 575609 4911527 4910622*2 4911527 0*4 959808 2744557 5005197 4911527 575609 4910622*3 575609 4910622 575609 4910622 0*4 2744557*2 4802136 5004838 4910622 4911527*2 4910622*4 4911527 0*4 2744557*3 5005197 575609 4910622 575609*3 4911527*2 575609 0*4 959808 2744557 4801402 5001221 4910622 4911527 4910622*2 575609 4910622 575609*2 0*4 2744557*2 5005197 4911527*2 4910622 4911527 575609 4911527 4910622 575609 4911527 0*4 959808*2 5005197 4910622*3 575609*3 4911527 4910622 575609 0*4 959808*2 5005197 575609 4911527 4910622 575609 4911527*2 575609 4911527 4910622 0*4 959808 2744557 4802136 5004838 5003306 4801739 5004838 5003306 4801739 5004838 575609 4911527 0*4 2744557*3 4802136 4802493 2744557 4802136 4802493 2744557 4802136 4801739*2 0*4"},
+                    {"$ints": "-1 0*7 2744557 959808*2 2744557 959808*2 2744557*2 959808 2744557*3 0*4 959808 2744557*5 959808*4 2744557 959808 0*4 5001023*4 5002731 2744557 4801402 5002731 959808 4801402 5002731 959808 0*4 575609*2 4911527 4910622 5000852 5001023 5001221 5000852 5001023 5001221 5000852 5002731 0*4 4911527 575609*2 4911527 4910622 575609*2 4910622*3 575609 5003096 0*4 4911527 575609 4910622*5 4911527*2 575609 4911527 5003096 0*4 4911527 575609 4911527*2 4910622 575609*2 4910622 575609 4911527 5003306 4802493 0*4 4911527 575609 4910622*2 4911527 575609*3 4910622 4911527 5003096 2744557 0*4 575609 4911527 575609*2 4911527 4910622*3 4911527 4910622 5000852 5002731 0*4 575609 4911527*2 4910622 4911527 575609 4910622 4911527 575609 4910622 4911527 5003096 0*4 575609*2 4911527*3 575609 4911527 4910622 4911527 4910622 575609 5003096 0*4 4910622 4911527 4910622*2 4911527 575609 4910622 4911527*3 4910622 5003096 0*64"},
+                    {"$ints": "0*4 2744557 959808*2 2744557*5 959808 2744557 959808 2744557 0*4 2744557 959808*2 2744557*5 959808*2 2744557 959808 0*4 2744557 959808 2744557 4801402 5001023*8 0*4 2744557*2 4801402 5001221 4911527*2 575609 4910622 575609 4910622 4911527 4910622 0*4 2744557 959808 4802136 4801739*2 5004838 575609 4910622*2 4911527 575609 4911527 0*4 959808*5 5005197 4911527*2 575609*2 4910622 4911527 0*4 959808 2744557 4801402 5001023*2 5001221 4911527 575609*2 4910622 575609 4910622 0*4 2744557 959808 5005197 4911527 4910622 575609 4911527 4910622*3 575609 4911527 0*4 2744557*2 5005197 4910622 575609 4911527 575609 4911527 4910622*3 575609 0*4 2744557 959808 5005197 4911527*3 4910622*2 4911527*3 575609 0*4 2744557*2 5005197 4911527 4910622 4911527*2 575609 4910622 4911527*2 4910622 0*4 2744557 959808 5005197 4911527 4910622 575609*3 4911527 575609 4910622*2 0*68"},
+                    {"$ints": "0 -1 10 0*213 4280778 0*2 4280409 0*40"},
+                    {"$ints": "-1*2 10 0*203 3783477 0*2 5539840 0*50"},
+                    {"$ints": "0 -1 11 0*132 7831998 0*124"},
+                    {"$ints": "-1 0 12 0*57 4280409 0*2 4280778 0*196"},
+                    {"$ints": "0*2 11 0*70 4280409 0*186"},
+                    {"$ints": "-1 0 13 0*110 7831998 0*146"},
+                    {"$ints": "-1*2 13 0*143 5539840 0*113"},
+                    {"$ints": "0*2 10 0*2 2682269 0*254"}
+                  ]
+                },
+                "tileset": "tilesets/town.tileset"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Town",
+            "sibling_order": 5
+          },
+          "id": "#75b00006",
+          "key": "Town"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [0.7, 0.75, 0.9],
+                "intensity": 0.6,
+                "light_type": "Ambient",
+                "range": 300.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "sibling_order": 7
+          },
+          "id": "#75b00007",
+          "key": "Ambient"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "cast_shadows": true,
+                "color": [1.0, 0.95, 0.85],
+                "elevation": 45.0,
+                "intensity": 0.9,
+                "light_type": "Directional",
+                "range": 300.0,
+                "shadow_max_length": 160.0,
+                "shadow_softness": 2.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "rotation": -0.25
+              }
+            }
+          ],
+          "fields": {
+            "name": "Sun",
+            "sibling_order": 8
+          },
+          "id": "#75b00008",
+          "key": "Sun"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle",
+                "frame_rate": 9.0,
+                "image": "textures/characters.atlas#hero"
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [22.6, 108.6, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "linear_damping": 8.0,
+                "radius": 9.0,
+                "shape": "#812746a9"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "view_relative": true
+                                }
+                              }
+                            },
+                            "script": "scripts/common/mover.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 64.0,
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hero",
+            "sibling_order": 16,
+            "tags": "player"
+          },
+          "id": "#75b00009",
+          "key": "Hero"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {}
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/view_turn.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "ShadowController",
+            "sibling_order": 17
+          },
+          "id": "#75b0000a",
+          "key": "ShadowController"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-330.0, -290.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree0",
+            "sibling_order": 20
+          },
+          "id": "#75b0000b",
+          "key": "Tree0"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-330.0, -294.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree0Trunk",
+            "sibling_order": 21
+          },
+          "id": "#75b0000c",
+          "key": "Tree0Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-226.0, -339.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree1",
+            "sibling_order": 22
+          },
+          "id": "#75b0000d",
+          "key": "Tree1"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-226.0, -343.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree1Trunk",
+            "sibling_order": 23
+          },
+          "id": "#75b0000e",
+          "key": "Tree1Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [339.0, -281.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree2",
+            "sibling_order": 24
+          },
+          "id": "#75b0000f",
+          "key": "Tree2"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [339.0, -285.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree2Trunk",
+            "sibling_order": 25
+          },
+          "id": "#75b00010",
+          "key": "Tree2Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [371.0, 145.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree3",
+            "sibling_order": 26
+          },
+          "id": "#75b00011",
+          "key": "Tree3"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [371.0, 141.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree3Trunk",
+            "sibling_order": 27
+          },
+          "id": "#75b00012",
+          "key": "Tree3Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-335.0, 326.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree4",
+            "sibling_order": 28
+          },
+          "id": "#75b00013",
+          "key": "Tree4"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-335.0, 322.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree4Trunk",
+            "sibling_order": 29
+          },
+          "id": "#75b00014",
+          "key": "Tree4Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [416.0, 389.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree5",
+            "sibling_order": 30
+          },
+          "id": "#75b00015",
+          "key": "Tree5"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [416.0, 385.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree5Trunk",
+            "sibling_order": 31
+          },
+          "id": "#75b00016",
+          "key": "Tree5Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-371.0, 154.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree6",
+            "sibling_order": 32
+          },
+          "id": "#75b00017",
+          "key": "Tree6"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [-371.0, 150.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree6Trunk",
+            "sibling_order": 33
+          },
+          "id": "#75b00018",
+          "key": "Tree6Trunk"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [190.0, 380.0, 0.0]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree7",
+            "sibling_order": 34
+          },
+          "id": "#75b00019",
+          "key": "Tree7"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [190.0, 376.0, 0.0]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "height": 10.0,
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree7Trunk",
+            "sibling_order": 35
+          },
+          "id": "#75b0001a",
+          "key": "Tree7Trunk"
+        }
+      ]
+    }
+  ]
+}

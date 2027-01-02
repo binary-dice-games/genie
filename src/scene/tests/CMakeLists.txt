@@ -22,6 +22,9 @@ genie_add_test(genie_scene_tests
   test_tilemap_occluder.cpp
   test_tilemap_ao.cpp
   test_block_shape.cpp
+  test_building_draw.cpp
+  test_building_index.cpp
+  test_building_picture.cpp
   test_block_draw.cpp
   test_scene_grid.cpp
   test_component_cache.cpp

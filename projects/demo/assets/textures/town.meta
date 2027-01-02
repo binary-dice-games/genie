@@ -1,0 +1,331 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "town"
+    }
+  ],
+  "output_name": "town",
+  "page_size": 4096,
+  "filter": "nearest",
+  "padding": 2,
+  "diamonds": [
+    "tile-*",
+    "edge-*"
+  ],
+  "directions": [
+    {
+      "image": "cottage-red"
+    },
+    {
+      "image": "cottage-red-top"
+    },
+    {
+      "image": "cottage-blue"
+    },
+    {
+      "image": "cottage-blue-top"
+    },
+    {
+      "image": "shop"
+    },
+    {
+      "image": "shop-top"
+    },
+    {
+      "image": "tower"
+    },
+    {
+      "image": "tower-top"
+    },
+    {
+      "image": "well"
+    },
+    {
+      "image": "well-top"
+    }
+  ],
+  "pivots": [
+    {
+      "image": "cottage-red-down-left",
+      "pivot_px": [
+        60,
+        126
+      ]
+    },
+    {
+      "image": "cottage-red-down-right",
+      "pivot_px": [
+        61,
+        141
+      ]
+    },
+    {
+      "image": "cottage-red-up-right",
+      "pivot_px": [
+        60,
+        131
+      ]
+    },
+    {
+      "image": "cottage-red-up-left",
+      "pivot_px": [
+        61,
+        126
+      ]
+    },
+    {
+      "image": "cottage-red-top-down",
+      "pivot_px": [
+        46.0,
+        168
+      ]
+    },
+    {
+      "image": "cottage-red-top-right",
+      "pivot_px": [
+        45.0,
+        178
+      ]
+    },
+    {
+      "image": "cottage-red-top-up",
+      "pivot_px": [
+        46.0,
+        137
+      ]
+    },
+    {
+      "image": "cottage-red-top-left",
+      "pivot_px": [
+        45.0,
+        178
+      ]
+    },
+    {
+      "image": "cottage-blue-down-left",
+      "pivot_px": [
+        60,
+        126
+      ]
+    },
+    {
+      "image": "cottage-blue-down-right",
+      "pivot_px": [
+        61,
+        141
+      ]
+    },
+    {
+      "image": "cottage-blue-up-right",
+      "pivot_px": [
+        60,
+        131
+      ]
+    },
+    {
+      "image": "cottage-blue-up-left",
+      "pivot_px": [
+        61,
+        126
+      ]
+    },
+    {
+      "image": "cottage-blue-top-down",
+      "pivot_px": [
+        46.0,
+        168
+      ]
+    },
+    {
+      "image": "cottage-blue-top-right",
+      "pivot_px": [
+        45.0,
+        178
+      ]
+    },
+    {
+      "image": "cottage-blue-top-up",
+      "pivot_px": [
+        46.0,
+        137
+      ]
+    },
+    {
+      "image": "cottage-blue-top-left",
+      "pivot_px": [
+        45.0,
+        178
+      ]
+    },
+    {
+      "image": "shop-down-left",
+      "pivot_px": [
+        93,
+        162
+      ]
+    },
+    {
+      "image": "shop-down-right",
+      "pivot_px": [
+        60,
+        170
+      ]
+    },
+    {
+      "image": "shop-up-right",
+      "pivot_px": [
+        92,
+        161
+      ]
+    },
+    {
+      "image": "shop-up-left",
+      "pivot_px": [
+        61,
+        161
+      ]
+    },
+    {
+      "image": "shop-top-down",
+      "pivot_px": [
+        71.0,
+        187
+      ]
+    },
+    {
+      "image": "shop-top-right",
+      "pivot_px": [
+        44.0,
+        233
+      ]
+    },
+    {
+      "image": "shop-top-up",
+      "pivot_px": [
+        71.0,
+        176
+      ]
+    },
+    {
+      "image": "shop-top-left",
+      "pivot_px": [
+        49.0,
+        232
+      ]
+    },
+    {
+      "image": "tower-down-left",
+      "pivot_px": [
+        32,
+        162
+      ]
+    },
+    {
+      "image": "tower-down-right",
+      "pivot_px": [
+        32,
+        162
+      ]
+    },
+    {
+      "image": "tower-up-right",
+      "pivot_px": [
+        32,
+        162
+      ]
+    },
+    {
+      "image": "tower-up-left",
+      "pivot_px": [
+        32,
+        162
+      ]
+    },
+    {
+      "image": "tower-top-down",
+      "pivot_px": [
+        24.0,
+        180
+      ]
+    },
+    {
+      "image": "tower-top-right",
+      "pivot_px": [
+        24.0,
+        180
+      ]
+    },
+    {
+      "image": "tower-top-up",
+      "pivot_px": [
+        24.0,
+        180
+      ]
+    },
+    {
+      "image": "tower-top-left",
+      "pivot_px": [
+        24.0,
+        180
+      ]
+    },
+    {
+      "image": "well-down-left",
+      "pivot_px": [
+        23,
+        72
+      ]
+    },
+    {
+      "image": "well-down-right",
+      "pivot_px": [
+        23,
+        72
+      ]
+    },
+    {
+      "image": "well-up-right",
+      "pivot_px": [
+        23,
+        72
+      ]
+    },
+    {
+      "image": "well-up-left",
+      "pivot_px": [
+        23,
+        72
+      ]
+    },
+    {
+      "image": "well-top-down",
+      "pivot_px": [
+        18.0,
+        82
+      ]
+    },
+    {
+      "image": "well-top-right",
+      "pivot_px": [
+        17.0,
+        95
+      ]
+    },
+    {
+      "image": "well-top-up",
+      "pivot_px": [
+        18.0,
+        82
+      ]
+    },
+    {
+      "image": "well-top-left",
+      "pivot_px": [
+        17.0,
+        95
+      ]
+    }
+  ]
+}

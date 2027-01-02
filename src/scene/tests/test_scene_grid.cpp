@@ -197,6 +197,13 @@ TEST_F(SceneGrid, AMapWarnsOfAnUnfittingCellOnlyOnceItsTilesetIsLoaded) {
   map->divisions(tileset.get());
   map->divisions(tileset.get());
   EXPECT_EQ(warnings(), 1U);
+
+  // Cells that follow the isometric art fit no tile seen from above.
+  (*sc)["isometric_cell_width"_key] = int32_t{64};
+  auto isometric = add_map(0.0f, 0.0f, 0.0f);
+  (*isometric)["tileset"_key] = std::string{"tilesets/a.tileset"};
+  isometric->divisions(tileset.get());
+  EXPECT_EQ(warnings(), 1U);
 }
 
 TEST_F(SceneGrid, SubdividedMapLevelIsItsSceneLevel) {

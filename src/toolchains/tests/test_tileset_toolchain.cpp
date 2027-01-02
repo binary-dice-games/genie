@@ -153,20 +153,69 @@ TEST_F(TilesetToolchainTest, AnimatedStampHoldsThePiecesOfEveryFrame) {
   EXPECT_NE(error_.find("differ in size"), std::string::npos) << error_;
 }
 
-TEST_F(TilesetToolchainTest, BlockStampTakesItsDepthFromTheMeta) {
-  // 2 x 2 pieces; a 1 x 1 x 1 block leaves the top right one without a face.
-  std::vector<unsigned char> px(4 * 4 * 4, 255);
-  for (const int y : {0, 1})
-    for (const int x : {2, 3})
-      px[static_cast<size_t>((y * 4 + x) * 4 + 3)] = 0;
-  stbi_write_png((images_ / "house_color.png").string().c_str(), 4, 4, 4, px.data(), 4 * 4);
-  ASSERT_TRUE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])")) << error_;
-  EXPECT_EQ(out_["groups"][0]["block_depth"], 1);
-  EXPECT_EQ(out_["groups"][0]["anchor"], (json{0, 0}));
-
+TEST_F(TilesetToolchainTest, BlockDepthFailsNamingBuildings) {
   image("house_color", 4, 4);
   EXPECT_FALSE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])"));
-  EXPECT_NE(error_.find("no face"), std::string::npos) << error_;
+  EXPECT_NE(error_.find("make it a building"), std::string::npos) << error_;
+}
+
+// ── Buildings (spec/75_buildings/DESIGN.md sections 3.1, 7.1) ────────────────
+
+TEST_F(TilesetToolchainTest, BuildingVariantsAreOneTileEach) {
+  image("factory_color");
+  image("factory-b-down-left_color");
+  image("factory-b-down-right_color");
+  image("factory-b-top_color");
+  image("mill_color_turn_01");
+  image("mill_color_turn_02");
+  ASSERT_TRUE(bake(R"("grid": {"tile_size": [2, 2], "isometric_width": 8}, "buildings": [
+      {"name": "factory", "box": [3, 2, 2], "shadow": "None", "solid": ["###", "##."], "color": [1, 0, 0, 1],
+       "images": ["factory", {"isometric": "factory-b", "top": "factory-b-top"}]},
+      {"name": "mill", "box": [1, 1, 3]}])")) << error_;
+  EXPECT_EQ(out_["grid"]["isometric_width"], 8);
+  const json& g = out_["groups"][0];
+  EXPECT_EQ(g["kind"], "Building");
+  EXPECT_EQ(g["box"], (json{3, 2, 2}));
+  EXPECT_EQ(g["solid"], (json{"###", "##."}));
+  EXPECT_EQ(g["shadow"], "None");
+  ASSERT_EQ(g["variants"].size(), 2u);
+  EXPECT_EQ(g["variants"][0], json::array({tile("factory")["id"]}));
+  EXPECT_EQ(tile("factory-b")["image_top"], "factory-b-top");
+  // An animated image goes by its animation, as the atlas names it.
+  EXPECT_EQ(out_["groups"][1]["variants"][0], json::array({tile("mill_turn")["id"]}));
+  EXPECT_EQ(out_["groups"][1]["shadow"], "Picture");
+}
+
+TEST_F(TilesetToolchainTest, BuildingsKeepTheirIdsWhateverTheirArt) {
+  const std::string house = R"({"name": "house", "box": [2, 2, 1])";
+  ::testing::internal::CaptureStderr();
+  ASSERT_TRUE(bake(R"("buildings": [)" + house + "}]")) << error_; // no image at all
+  EXPECT_NE(::testing::internal::GetCapturedStderr().find("no image \"house\""), std::string::npos);
+  const json id = out_["groups"][0]["variants"][0][0];
+  image("house_color");
+  ASSERT_TRUE(bake(R"("buildings": [)" + house + "}]")) << error_;
+  EXPECT_EQ(out_["groups"][0]["variants"][0][0], id);
+  image("cottage-down_color");
+  image("tile-grass_color");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}], "buildings": [)" + house + R"(, "images": ["cottage"]}])"))
+      << error_;
+  EXPECT_EQ(out_["groups"][1]["variants"][0][0], id);
+  EXPECT_EQ(tile("cottage")["id"], id);
+}
+
+TEST_F(TilesetToolchainTest, MalformedBuildingsFail) {
+  const auto fails = [&](const std::string& fields, const std::string& why) {
+    EXPECT_FALSE(bake(fields)) << fields;
+    EXPECT_NE(error_.find(why), std::string::npos) << error_;
+  };
+  fails(R"("buildings": [{"name": "a"}])", "needs a \"box\"");
+  fails(R"("buildings": [{"name": "a", "box": [2, 2]}])", "three integers");
+  fails(R"("buildings": [{"name": "a", "box": [2, 0, 1]}])", "1 to 32");
+  fails(R"("buildings": [{"name": "a", "box": [2, 33, 1]}])", "1 to 32");
+  fails(R"("buildings": [{"name": "a", "box": [2, 2, 1], "solid": ["##"]}])", "2 rows of 2");
+  fails(R"("buildings": [{"name": "a", "box": [2, 1, 1], "solid": ["#x"]}])", "1 rows of 2");
+  fails(R"("buildings": [{"name": "a", "box": [2, 1, 1], "shadow": "Big"}])", "shadow");
+  fails(R"("grid": {"tile_size": [2, 2], "isometric_width": 30}, "buildings": [])", "multiple of 4");
 }
 
 TEST_F(TilesetToolchainTest, AddingImagesKeepsExistingTileIds) {
@@ -267,4 +316,10 @@ TEST_F(TilesetToolchainTest, InvalidDefinitionSourceFailsNamingTheFile) {
 }
 
 } // namespace
+
+TEST(TilesetToolchains, BakeAgainWhenTheBakedFormatChanges) {
+  EXPECT_EQ(tileset_toolchain{}.output_version(), baked::kTilesetFormatVersion);
+  EXPECT_EQ(tileset_definition_toolchain{}.output_version(), baked::kTilesetFormatVersion);
+}
+
 } // namespace bdg::genie::toolchains

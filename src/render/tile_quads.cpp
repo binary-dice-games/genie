@@ -16,9 +16,11 @@
 #include "src/perf/perf_monitor.hpp"
 #include "src/persistence/settings_store.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/cull_volumes.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/tilemap_ao.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -306,6 +308,8 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     if (solid_view)
       t = {t.r * kClay.r, t.g * kClay.g, t.b * kClay.b, t.a};
     const rect& l = tile.local;
+    const auto fitted = floor_uvs(*entry);
+    const vec2 uvs[4] = {fitted[0], fitted[1], fitted[2], fitted[3]};
     // In view space: the ground turns; a billboard moves to its turned feet.
     const transform2d world = view.heading == view_heading::north ? map_world
         : map.flat_on_ground()
@@ -362,8 +366,10 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         geometry_vertex v = tmpl;
         v.x = clip.x;
         v.y = clip.y;
-        v.u = entry->uv.min.x + (entry->uv.max.x - entry->uv.min.x) * (local.x - l.min.x) / size.x;
-        v.v = entry->uv.min.y + (entry->uv.max.y - entry->uv.min.y) * (local.y - l.min.y) / size.y;
+        const vec2 uv = uvs[0] + (uvs[1] - uvs[0]) * ((local.x - l.min.x) / size.x) +
+            (uvs[3] - uvs[0]) * ((local.y - l.min.y) / size.y);
+        v.u = uv.x;
+        v.v = uv.y;
         if (view.needs_upright())
           v.w = draw.depth(ground.y);
         return v;
@@ -374,8 +380,6 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       // edge (spec/49 DESIGN 3.4).
       const vec2 corners[4] = {world.apply({l.min.x, l.min.y}), world.apply({l.max.x, l.min.y}),
           world.apply({l.max.x, l.max.y}), world.apply({l.min.x, l.max.y})};
-      const vec2 uvs[4] = {{entry->uv.min.x, entry->uv.min.y}, {entry->uv.max.x, entry->uv.min.y},
-          {entry->uv.max.x, entry->uv.max.y}, {entry->uv.min.x, entry->uv.max.y}};
       // The floor: the tile's own cell bottom, or for a piece stacked in z on
       // other pieces of its stamp, the bottom of the stack (spec/49 3.4).
       const float foot = map.flat_on_ground() ? (map.flip_y() ? l.min.y : l.max.y)
@@ -408,10 +412,10 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     ImVec2 c3 = to_clip(world.apply({l.max.x, l.max.y}));
     ImVec2 c4 = to_clip(world.apply({l.min.x, l.max.y}));
     geometry_vertex verts[4] = {
-        {c1.x, c1.y, entry->uv.min.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
-        {c2.x, c2.y, entry->uv.max.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
-        {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
-        {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+        {c1.x, c1.y, uvs[0].x, uvs[0].y, emissive, t.r, t.g, t.b, t.a},
+        {c2.x, c2.y, uvs[1].x, uvs[1].y, emissive, t.r, t.g, t.b, t.a},
+        {c3.x, c3.y, uvs[2].x, uvs[2].y, emissive, t.r, t.g, t.b, t.a},
+        {c4.x, c4.y, uvs[3].x, uvs[3].y, emissive, t.r, t.g, t.b, t.a},
     };
     for (geometry_vertex& vert : verts) {
       vert.normal_x = normal_x;
@@ -437,6 +441,14 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         shadow_rec->receive(rec, tint.shown(tile.cell, {}));
     }
   }
+}
+
+std::array<vec2, 4> floor_uvs(const atlas_image_entry& entry) {
+  const auto& [low, high] = entry.uv;
+  if (!entry.diamond)
+    return {low, vec2{high.x, low.y}, high, vec2{low.x, high.y}};
+  const vec2 middle = (low + high) * 0.5f;
+  return {vec2{middle.x, low.y}, vec2{high.x, middle.y}, vec2{middle.x, high.y}, vec2{low.x, middle.y}};
 }
 
 rect block_slot_uv(const atlas_image_entry& entry, vec2 tile_size) {
@@ -467,12 +479,17 @@ struct block_painter {
   face_view shows = face_view_of(view);
 
   void append(const wall_draw& w) const;
+  /// Draws the building @p w as its picture. False: it has none, so it is blocks.
+  bool append_picture(const wall_draw& w) const;
+  /// Lines along the sides of @p w's box that look to the viewer.
+  void append_box_edges(const wall_draw& w) const;
 
   /// What a tile image is drawn with, resolved once per call.
   struct slot_image {
     int32_t image = -1;
     quad_material material;
     rect uv;
+    std::optional<std::array<vec2, 4>> diamond; ///< Of a `Top` slot's corners.
   };
   const slot_image& slot_of(atlas_asset& atlas, const tileset_asset& ts, int32_t image) const {
     for (const slot_image& known : images_)
@@ -485,7 +502,12 @@ struct block_painter {
     out.material.albedo = resolve_atlas_page_texture(r, atlas, path, atlas_channel::Albedo, entry.page, s);
     if (atlas.page_count(atlas_channel::Normal) > 0)
       out.material.normal = resolve_atlas_page_texture(r, atlas, path, atlas_channel::Normal, entry.page, s);
-    out.uv = block_slot_uv(entry, ts.definition().grid.tile_size);
+    if (entry.diamond) {
+      out.uv = entry.uv;
+      out.diamond = floor_uvs(entry);
+    } else {
+      out.uv = block_slot_uv(entry, ts.definition().grid.tile_size);
+    }
     return out;
   }
   /// `facing_code()` of the last few normals: a shape has at most some dozen.
@@ -503,13 +525,94 @@ struct block_painter {
 
  private:
   color3 color_of(const wall_draw& w) const {
+    if (w.building) {
+      const auto& c = w.building->group->color;
+      return {c[0], c[1], c[2]};
+    }
     if (!w.color)
       return kClay;
     return w.color <= palette.size() ? palette[w.color - 1u] : color3{0.5f, 0.5f, 0.5f};
   }
 };
 
+bool block_painter::append_picture(const wall_draw& w) const {
+  const shown_building shown = building_image(map, w, view);
+  if (shown.shows != shown_building::what::picture)
+    return shown.shows == shown_building::what::nothing;
+  atlas_asset& atlas = *map.cached_atlas();
+  const quad_material& material = slot_of(atlas, *map.cached_tileset(), shown.image).material;
+  if (!material.albedo)
+    return true;
+  edges.enter({tile_face::building_south, w.at.level * 4096 + w.cell.y, static_cast<float>(w.cell.x)});
+  // One upright card, standing at its height.
+  view_2d at = draw;
+  at.lift += shown.height;
+  const vec2 foot = view.turn(shown.foot);
+  vec2 nudge{};
+  if (view.whole_pixels) { // a level is no whole number of pixels high
+    const vec2 p = at.to_screen_upright(foot, foot);
+    nudge = {(std::round(p.x) - p.x) / at.zoom, (std::round(p.y) - p.y) / at.zoom};
+  }
+  const rect& card = shown.card;
+  const vec2 from = foot + card.min + nudge, to = foot + card.max + nudge;
+  const vec2 corners[4] = {from, {to.x, from.y}, to, {from.x, to.y}};
+  const rect& uv = shown.uv;
+  const vec2 uvs[4] = {uv.min, {uv.max.x, uv.min.y}, uv.max, {uv.min.x, uv.max.y}};
+  const color4 t = tint(w.judged(), w.at);
+  geometry_vertex tmpl{};
+  tmpl.emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  tmpl.r = t.r;
+  tmpl.g = t.g;
+  tmpl.b = t.b;
+  tmpl.a = t.a;
+  tmpl.normal_x = shown.mirrored ? -1.0f : 1.0f;
+  tmpl.normal_y = 1.0f;
+  append_perspective_quad(
+      frame, material, at, /*upright=*/true, facing_scale > 0.0f && map.receives_shadows(), foot, corners, uvs, tmpl);
+  if (edges.active())
+    append_box_edges(w);
+  if (!shadow_rec)
+    return true;
+  // It hides the floor shadows behind it, and receives none: its faces are one
+  // picture.
+  shadow_receiver rec;
+  rec.owner = owner;
+  rec.part = block_shadow_part(w.cell, w.at.level);
+  rec.receives = false;
+  rec.albedo = material.albedo;
+  rec.uv_min = uv.min;
+  rec.uv_max = uv.max;
+  rec.quad = true;
+  for (size_t i = 0; i < 4; ++i)
+    rec.quad_clip[i] = at.to_clip_upright(foot, corners[i]);
+  rec.local = {{from.x, from.y - shown.height}, {to.x, to.y - shown.height}};
+  shadow_rec->receive(rec, tint.shown(w.judged(), w.at));
+  return true;
+}
+
+void block_painter::append_box_edges(const wall_draw& w) const {
+  block_quads(quads_, w, view.heading, /*all=*/true, cell_sides_seen(shows, w));
+  for (const block_quad& q : quads_)
+    edges.add([&](vec2 at) {
+      const auto mix = [&](const auto& corner) {
+        return (corner[0] * (1.0f - at.x) + corner[1] * at.x) * (1.0f - at.y) +
+            (corner[3] * (1.0f - at.x) + corner[2] * at.x) * at.y;
+      };
+      const vec2 ground = view.turn(mix(q.ground));
+      const vec2 clip = draw.to_clip_raised(ground, {ground.x, ground.y - mix(q.heights)});
+      geometry_vertex v{};
+      v.x = clip.x;
+      v.y = clip.y;
+      v.a = 1.0f;
+      v.normal_x = 1.0f;
+      v.w = draw.depth(ground.y);
+      return v;
+    });
+}
+
 void block_painter::append(const wall_draw& w) const {
+  if (w.building && !solid_view && append_picture(w))
+    return;
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   const float emissive = solid_view ? 1.0f : std::clamp(map.emissive(), 0.0f, 1.0f);
@@ -522,7 +625,7 @@ void block_painter::append(const wall_draw& w) const {
     shown.color = std::max<uint8_t>(w.color, 1);
     shown.hidden = static_cast<uint8_t>(shown.hidden & ~kCoversTop); // its floor tile is not drawn
   }
-  const color4 t = tint(w.cell, w.at);
+  const color4 t = tint(w.judged(), w.at);
   const uint64_t part = block_shadow_part(w.cell, w.at.level);
   const bool round = w.shape->radius > 0.0f || w.shape->foot.size() > 4;
   edges.enter({tile_face::block, w.at.level * 4096 + w.cell.y, static_cast<float>(w.cell.x)});
@@ -545,6 +648,7 @@ void block_painter::append(const wall_draw& w) const {
 
     quad_material material{frame.white(), {}};
     rect uv{{0.5f, 0.5f}, {0.5f, 0.5f}};
+    const std::array<vec2, 4>* diamond = nullptr;
     color3 paint{1.0f, 1.0f, 1.0f};
     if (q.image >= 0) {
       const slot_image& known = slot_of(*atlas, *ts, q.image);
@@ -552,6 +656,8 @@ void block_painter::append(const wall_draw& w) const {
       if (!material.albedo)
         continue;
       uv = known.uv;
+      if (q.side == tile_face::floor && known.diamond)
+        diamond = &*known.diamond;
     } else {
       const float shade = block_form_shade(normal);
       // Lights shade a face by which way it looks; half of the fixed shade
@@ -568,6 +674,12 @@ void block_painter::append(const wall_draw& w) const {
       v.y = clip[i].y;
       v.u = uv.min.x + (uv.max.x - uv.min.x) * q.uv[i].x;
       v.v = uv.min.y + (uv.max.y - uv.min.y) * q.uv[i].y;
+      if (diamond) {
+        const vec2 at = (*diamond)[0] + ((*diamond)[1] - (*diamond)[0]) * q.uv[i].x +
+            ((*diamond)[3] - (*diamond)[0]) * q.uv[i].y;
+        v.u = at.x;
+        v.v = at.y;
+      }
       v.emissive = emissive;
       v.r = t.r * paint.r;
       v.g = t.g * paint.g;
@@ -677,7 +789,7 @@ void block_painter::append(const wall_draw& w) const {
       }
       rec.local = bounds;
     }
-    shadow_rec->receive(rec, tint.shown(w.cell, w.at));
+    shadow_rec->receive(rec, tint.shown(w.judged(), w.at));
   }
 }
 
@@ -714,7 +826,7 @@ void append_wall_quads(
   const block_painter blocks{
       r, map, s, view, draw, frame, tint, edges, ao, facing_scale, shadow_rec, owner, solid_view};
   for (const wall_draw& w : walls) {
-    if (tint.hidden(w.cell, w.at))
+    if (tint.hidden(w.judged(), w.at))
       continue;
     if (w.shape) {
       blocks.append(w);
@@ -735,7 +847,7 @@ void append_wall_quads(
     ImTextureID normal = has_normal
         ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
         : ImTextureID{};
-    color4 t = tint(w.cell, w.at);
+    color4 t = tint(w.judged(), w.at);
     if (solid_view)
       t = {t.r * kClay.r, t.g * kClay.g, t.b * kClay.b, t.a};
     const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
@@ -746,10 +858,9 @@ void append_wall_quads(
     std::array<corner, 4> corners{{{a, w.top, u0, entry->uv.min.y}, {b, w.top, u1, entry->uv.min.y},
         {b, w.bottom, u1, entry->uv.max.y}, {a, w.bottom, u0, entry->uv.max.y}}};
     if (w.flat()) {
-      const float u[4] = {u0, u1, u1, u0};
-      const float v[4] = {entry->uv.min.y, entry->uv.min.y, entry->uv.max.y, entry->uv.max.y};
-      for (int i = 0; i < 4; ++i)
-        corners[i] = {view.turn(w.ground[i]), w.heights[i], u[i], v[i]};
+      const std::array<vec2, 4> uvs = floor_uvs(*entry);
+      for (size_t i = 0; i < 4; ++i)
+        corners[i] = {view.turn(w.ground[i]), w.heights[i], uvs[i].x, uvs[i].y};
     }
     // Along the diagonal every wall stands at an angle: the lighting pass is
     // told which way it faces (lighting.frag.glsl).
@@ -824,7 +935,7 @@ void append_wall_quads(
         rec.quad_w[i] = verts[i].w;
       }
       rec.local = bounds;
-      shadow_rec->receive(rec, tint.shown(w.cell, w.at));
+      shadow_rec->receive(rec, tint.shown(w.judged(), w.at));
       continue;
     }
     // A face-on wall hides the floor shadows behind it and receives its own,
@@ -853,7 +964,7 @@ void append_wall_quads(
       rec.uv_max = {u1, entry->uv.max.y};
       rec.albedo = albedo;
       rec.receives = map.receives_shadows();
-      shadow_rec->receive(rec, tint.shown(w.cell, w.at));
+      shadow_rec->receive(rec, tint.shown(w.judged(), w.at));
     }
   }
 }

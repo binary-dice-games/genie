@@ -1333,6 +1333,61 @@ TEST(CameraPixelSnap, ReferenceViewFramesTheSameWorldAtEverySize) {
   EXPECT_FLOAT_EQ(at.position.y, plain.position.y);
 }
 
+TEST(CameraPixelSnap, TurnedViewsPutDiamondCornersOnWholePixels) {
+  using cam = genie::camera_component;
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  (*sc)["isometric_cell_width"_key] = int32_t{100};
+  const float cell = sc->cell_size();
+  for (const float zoom : {1.0f, 3.0f})
+    for (const float h : {360.0f, 361.0f})
+      for (int i = 0; i < 4; ++i) {
+        genie::view_2d view;
+        view.pitch = genie::view_pitch::isometric;
+        view.heading = genie::heading_for(static_cast<genie::view_heading>(i), view.pitch);
+        view.lift = -7.3f;
+        view.size = {641.0f, h};
+        const genie::vec2 at{13.0f - 31.7f * i, 50.0f};
+        const auto v = cam::snap_to_pixels(at, zoom, view.size.x, view.size.y, view);
+        view.camera = v.position;
+        view.zoom = v.zoom;
+        EXPECT_FLOAT_EQ(v.height, 7.3f);
+        for (const genie::vec2 corner : {genie::vec2{0, 0}, genie::vec2{1, 0}, genie::vec2{-3, 2}}) {
+          const genie::vec2 s = view.to_screen(corner * cell);
+          EXPECT_NEAR(s.x, std::round(s.x), 2e-3f) << i;
+          EXPECT_NEAR(s.y, std::round(s.y), 2e-3f) << i;
+        }
+        // The screen moves by half a pixel at most along each axis.
+        const genie::vec2 moved = view.turn_vector(v.position - at) * zoom;
+        EXPECT_LE(std::abs(moved.x), 0.501f);
+        EXPECT_LE(std::abs(moved.y) * view.ground_squash(), 0.501f);
+      }
+}
+
+TEST(CameraPixelSnap, SideViewSnapsTheCamerasHeight) {
+  genie::view_2d view;
+  view.pitch = genie::view_pitch::side;
+  view.lift = -10.4f;
+  const auto v = genie::camera_component::snap_to_pixels({3.3f, 5.5f}, 2.0f, 640, 361, view);
+  EXPECT_FLOAT_EQ(v.position.x, 3.5f);
+  EXPECT_FLOAT_EQ(v.position.y, 5.5f); // the depth row is kept
+  EXPECT_NEAR(v.height * 2.0f + 180.5f, std::round(v.height * 2.0f + 180.5f), 1e-3f);
+  EXPECT_NEAR(v.height, 10.4f, 0.26f);
+}
+
+TEST(SceneFields, IsometricCellWidthSetsTheCell) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  (*sc)["cell_size"_key] = 20.0f;
+  EXPECT_FLOAT_EQ(sc->cell_size(), 20.0f);
+  (*sc)["isometric_cell_width"_key] = int32_t{128};
+  EXPECT_NEAR(sc->cell_size(), 90.5097f, 1e-3f);
+  (*sc)["isometric_cell_width"_key] = int32_t{127}; // to a multiple of 4
+  EXPECT_EQ(sc->isometric_cell_width(), 128);
+  (*sc)["isometric_cell_width"_key] = int32_t{1};
+  EXPECT_EQ(sc->isometric_cell_width(), 4);
+  (*sc)["isometric_cell_width"_key] = int32_t{-5};
+  EXPECT_FLOAT_EQ(sc->cell_size(), 20.0f);
+}
+
 TEST(LightComponent, FloorPivotSetsFloorPointAndHeight) {
   genie::register_light_component();
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);

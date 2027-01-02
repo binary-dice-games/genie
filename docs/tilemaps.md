@@ -13,7 +13,8 @@ them): `tilemap` (terrain painting and a village of house stamps),
 (an ordinary map with walls and two levels in an isometric view),
 `tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)),
 `tilemap_ambient_occlusion` (see [Ambient occlusion](#ambient-occlusion)) and
-`tilemap_blocks` (an island built from [colored shapes](#blocks), no tileset).
+`tilemap_blocks` (an island built from [colored shapes](#blocks), no tileset)
+and `tilemap_buildings` (an isometric town of [buildings](#buildings) on diamond roads).
 
 Maps made in Tiled itself can be [imported](importing.md).
 
@@ -95,7 +96,8 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
 |---|---|
 | `terrains` | Full tiles of the terrain: each name in `images` (default `tile-<name>`) and its numbered variants `<image>-<n>`. |
 | `transitions` | For each pair of terrains `{a}`, `{b}`: every image matching the pattern. Bit *i* of `{bits}` (`{bits:02}` zero-padded) marks corner *i* as `{b}` (top-left 1, top-right 2, bottom-right 4, bottom-left 8). All zeros / all ones are full tiles of `{a}` / `{b}`. |
-| `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`, `block_depth` ([block stamps](#block-stamps)). |
+| `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`. |
+| `buildings` | Boxes of cells with a picture per view ([buildings](#buildings)). |
 | `loose` | Images placed only by exact painting (ramps). |
 | `tiles` | Overrides by image name: `weight`, `properties`, `frame_rate`. |
 
@@ -421,22 +423,86 @@ shadows only if the map's `cast_shadows` is on.
 Limits: raised tops do not receive shadows, and a sprite wider than the room left
 beside a shape can be cut by it. Subdivided maps and tile sprites take no blocks.
 
-### Block stamps
+### Buildings
 
-In an isometric view an object shows three sides, so one flat
-image cannot be painted as its tiles. A stamp with a `"block_depth"` covers the
-south side, the east side and the top of a box of cells at once. Its image is
-that box unfolded: for a box W wide, D deep (`block_depth`) and H tall, the top
-(W x D pieces, north row first), below it the south side (W x H), and right
-of that the east side (D x H, starting at the south corner). The corner above
-the east side stays transparent. [Imported 3D models](importing.md) come as such
-stamps, still or animated.
+A **building** is a box of cells (say 3 x 2 cells and 2 levels) placed as one
+thing and drawn with **one picture per view**, pixel for pixel: pre-rendered
+isometric art, or a house for a top-down game. Where there is no picture it shows
+as shaded blocks in its color, so a town can be laid out first and drawn later.
+See `scenes/tilemap_buildings.scene` (T turns the view).
 
-Choose it from the Stamps list like any other: it stands on the hovered cell and
-the active floor whatever surface is chosen, one undo step per click, and the
-rectangle tool fills an area with whole ones. The eraser removes the whole block
-from any of its faces (Shift: one face); while the block is the brush, hovering
-any cell it stands on is enough. Default `anchor`: the front left cell.
+**Without art.** In the Tiles panel, **New building** takes a name, a size and a
+color and adds it to the tileset's `.meta`; build the assets to use it. It proposes
+the size of the blocks the pointer was last over.
+
+**Placing.** Choose it from the Buildings list. The ghost turns red where another
+building is in the way. A click places one, a drag several, the rectangle tool fills
+an area; `[` and `]` (or **Turn left/right**) turn it. It replaces the blocks and
+walls in its box and keeps the ground. Over blocks of its size it takes
+their place, so a block-out is replaced click by click. The eraser and the picker
+take whole buildings, from any visible pixel.
+
+**Drawing one.** **Export guides** writes the box's outline at the art's scale, one
+PNG per side, into `reference_tiles/buildings`: draw over it on another layer. A
+picture of the guide's size needs no pivot; any other names the pixel that stands on
+the near corner of the box (isometric) or the middle of its near edge (top, side) in
+its atlas's [`"pivots"`](animation.md#sprite-pivots-and-colliders). It may leave the box: antennas, awnings, trees.
+
+```json
+"grid": {"tile_size": [64, 64], "isometric_width": 128},
+"buildings": [
+  {"name": "house", "box": [2, 2, 1]},
+  {"name": "factory", "box": [3, 2, 2], "shadow": "None", "solid": ["###", "##."],
+   "images": ["factory", {"isometric": "factory-b", "top": "factory-b-top"}]}
+]
+```
+
+| Key | Meaning |
+|---|---|
+| grid `isometric_width` | Width in pixels of one cell's diamond in the isometric art, a multiple of 4. Top and side art uses `tile_size`. |
+| `box` | Cells along x and y, and levels, with the front facing south; 1 to 32 each. |
+| `images` | One entry per variant (default one, the building's name): an image, or one per view (`isometric`, `top`, `side`). |
+| `solid` | One text per row of cells, north first: `#` stops bodies, `.` lets them into the lowest level. Default all solid. |
+| `shadow` | `Picture` (default): the shadow has the outline of the picture, or of the box where a view has none. `Box`: always the box. `None`, for art with its own shadow. Shadows need the map's `cast_shadows`. |
+| `color`, `variant_weights` | Of the blocks; how often each variant is picked. |
+
+**Directions.** A game with one view needs one picture, `house_color.png`: the
+building with its front to the south (in the isometric view, at the lower left). To
+turn buildings or the view, add pictures of the other sides, named by where the front
+looks on the screen and listed in the atlas's `"directions"`
+([directional sprites](perspective.md#directional-sprites)):
+
+| View | Pictures |
+|---|---|
+| `Isometric` | `house-down-left`, `house-down-right`, `house-up-right`, `house-up-left` |
+| `Top`, `Side` | `house-down`, `house-right`, `house-up`, `house-left` |
+
+A side without a picture shows blocks. Without side art the `Side` view shows the
+front part of the top picture. Animated images play like any tile.
+
+**In the game** a building is its box: characters pass behind and in front of it
+rightly, bodies and paths go round it, and it can [block light](#blocking-light).
+Its roof is no floor; paint one on the level above to walk there. A picture is
+lit as one upright sprite and receives no shadows. Buildings never overlap, and need
+a map with Cell Divisions 1.
+
+### Ground drawn as diamonds
+
+Roads and grass drawn as 2:1 diamonds can be painted as floors. List their images in
+the atlas's `.meta`, where a final `*` stands for any ending:
+
+```json
+"diamonds": ["road-*", "tile-grass"]
+```
+
+Use them in terrains, stamps and loose tiles like square images, in the same tileset
+if you like. In the isometric view each pixel shows as drawn; in other views they turn
+with the ground. Draw them `isometric_width` wide and half as high. The bake makes the
+diamond's edge opaque, so no gaps show between tiles; keep transparent parts
+further inside. For ground with thickness use a building of one cell.
+
+Both are sharpest with the scene's **Isometric Cell Width** and the camera's **Pixel
+Snap**: [isometric art on whole pixels](perspective.md#isometric-art-on-whole-pixels).
 
 ## Pages: animated characters and objects
 
@@ -495,7 +561,8 @@ methods take an optional `page`. Design:
 
 ## Shadows
 
-A tilemap is floor: shadows lie on it and it casts none. Upright tile art
+A tilemap is floor: shadows lie on it, and only its walls, blocks and buildings
+cast any. Upright tile art
 (walls, props, characters) is a **TileSpriteComponent**; turn on its **Cast
 Shadows** to make every tile throw shadows; see
 [shadows.md](shadows.md#tilemaps). Keep floor and walls on separate objects.
@@ -593,7 +660,7 @@ cell = tiles.world_to_cell(p.x, p.y)                     # [x, y]
 step = tiles.tile_property(cell[0], cell[1], 'footstep')
 tiles.paint_group([cell[0] + 1, cell[1]], WATER)          # auto transitions
 tiles.place_stamp(4, 7, HOUSE, -1)                        # -1: random variant
-tiles.place_stamp(4, 7, CRATE, level=1)                   # a block stamp on level 1
+tiles.place_building(4, 7, 'house', facing='West')        # false where another is in the way
 tiles.set_blocks([3, 2, 4, 2], shape='stairs', color=9, turns=1)   # rising east
 top = tiles.block_height(p.x, p.y, 0)                     # of the block or ramp there
 ```

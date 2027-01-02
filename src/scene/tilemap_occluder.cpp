@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tilemap_occluder.cpp
 /// @brief Tile occluder outlines (spec/50_light_occlusion/DESIGN.md section 3.2).
+#include "src/scene/building_index.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/core/hash.hpp"
 #include "src/render/occlusion_map.hpp"
@@ -171,6 +172,18 @@ tile_occluder_outline tilemap_chunk_occluders(
     out.shapes = std::move(collision);
   }
   out.shapes.insert(out.shapes.end(), block_feet.begin(), block_feet.end());
+  // A building occludes where it is solid, if its tile says so.
+  const building_index& buildings = map.buildings(&ts);
+  if (const building_index::chunk_part* part = buildings.in_chunk(chunk))
+    for (const uint32_t i : part->buildings) {
+      const placed_building& b = buildings.all()[i];
+      if (ts.occluder(b.tile) == tile_occluder::None)
+        continue;
+      for (const auto& r : b.solid_rects(0)) {
+        const rect from = grid.cell_bounds({r[0], r[1]}), to = grid.cell_bounds({r[2] - 1, r[3] - 1});
+        out.shapes.push_back({from.min, {to.max.x, from.min.y}, to.max, {from.min.x, to.max.y}});
+      }
+    }
   const vec2 size = grid.cell_size();
   const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
   for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, level, [](const block_ref& b) {

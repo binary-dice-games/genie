@@ -551,6 +551,27 @@ TEST(AtlasAssetHandles, EveryImageIsFoundByItsName) {
   EXPECT_EQ(atlas->image_index("zzz"), -1);
 }
 
+TEST(AtlasAssetHandles, ASetKnowsWhichDirectionsWereDrawn) {
+  const auto members = [](const std::string& directions, bool mirror) {
+    std::string images;
+    for (size_t at = 0; at < directions.size();) {
+      const size_t end = std::min(directions.find(' ', at), directions.size());
+      images += (images.empty() ? "" : ",") + ("{\"name\": \"x-" + directions.substr(at, end - at)) +
+          R"(", "page": 0, "x": 0, "y": 0, "w": 4, "h": 4})";
+      at = end + 1;
+    }
+    const auto data = genie::baked::atlas_from_json(R"({"page_size": 8, "channels": {"albedo": 1}, "images": [)" + images +
+        R"(], "directions": [{"image": "x", "mirror": )" + (mirror ? "true" : "false") + "}]}");
+    const auto bytes = genie::baked::encode_atlas(data);
+    return genie::baked::decode_atlas(bytes.data(), bytes.size()).sets.at(0).members;
+  };
+  EXPECT_EQ(members("down-left", false), 1u << 14);
+  EXPECT_EQ(members("down-left", true), 1u << 14 | 1u << 2);
+  EXPECT_EQ(members("down right up left", false), 0x1111u);
+  EXPECT_EQ(members("down right up", true), 0x1111u);
+  EXPECT_EQ(members("down down-right right up-right up up-left left down-left", false), 0x5555u);
+}
+
 TEST(AtlasAssetHandles, HandlesOfAnOlderLoadShowNothing) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kAnimatedManifest)));

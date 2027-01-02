@@ -9,6 +9,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
 #include "src/baked/tileset_json.hpp"
+#include "src/math/direction_set.hpp"
 
 #include <nlohmann/json.hpp>
 #include <stb_image.h>
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <set>
@@ -102,6 +104,24 @@ std::vector<std::string> variants_of(const image_map& images, const std::string&
   return out;
 }
 
+/// @brief The atlas name a building's @p name stands for: of a still image, an
+///        animation or a direction set of either, as the atlas groups them.
+/// @return Empty if no image belongs to @p name.
+std::string building_image_name(const image_map& images, const std::string& name) {
+  for (const auto& [base, img] : images) {
+    if (base == name || (img.animation.empty() && base.starts_with(name + "-") && split_direction(base) &&
+                            split_direction(base)->first == name)) {
+      if (img.animation.empty())
+        return name;
+      const auto split = split_direction(img.animation);
+      return split ? std::string{split->first} : img.animation;
+    }
+    if (img.animation == name || (split_direction(img.animation) && split_direction(img.animation)->first == name))
+      return name;
+  }
+  return {};
+}
+
 void replace_all(std::string& s, const std::string& from, const std::string& to) {
   for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size()))
     s.replace(pos, from.size(), to);
@@ -110,8 +130,8 @@ void replace_all(std::string& s, const std::string& from, const std::string& to)
 /// @brief Builds one tileset document from a parsed `.meta`.
 class builder {
  public:
-  builder(const json& meta, const json& atlas_meta, image_map images)
-      : meta_(meta), atlas_meta_(atlas_meta), images_(std::move(images)) {}
+  builder(const json& meta, const json& atlas_meta, image_map images, std::vector<std::string>& warnings)
+      : meta_(meta), atlas_meta_(atlas_meta), images_(std::move(images)), warnings_(warnings) {}
 
   json build() {
     const json grid = meta_.value("grid", json::object());
@@ -124,6 +144,7 @@ class builder {
     add_terrains();
     add_transitions();
     add_stamps();
+    add_buildings();
     add_loose();
     apply_overrides();
     for (const auto& g : groups_)
@@ -146,12 +167,12 @@ class builder {
   }
 
  private:
-  /// @brief Appends a group; its id is its 1-based position (terrains, then
-  ///        stamps, in `.meta` order). @return The id.
+  /// @brief Appends a group; its id is its 1-based position (terrains,
+  ///        stamps, then buildings, in `.meta` order). @return The id.
   int add_group(const json& decl, const char* kind) {
     const std::string name = decl.value("name", std::string{});
     if (name.empty())
-      throw std::runtime_error("every terrain and stamp needs a \"name\"");
+      throw std::runtime_error("every terrain, stamp and building needs a \"name\"");
     for (const auto& g : groups_)
       if (g.at("name") == name)
         throw std::runtime_error("duplicate group \"" + name + "\"");
@@ -306,6 +327,9 @@ class builder {
       const int id = add_group(decl, "Stamp");
       const size_t index = static_cast<size_t>(id - 1);
       const std::string name = decl.at("name");
+      if (decl.contains("block_depth"))
+        throw std::runtime_error("stamp \"" + name +
+            "\": \"block_depth\" is no longer supported; make it a building (docs/tilemaps.md)");
       const json names = decl.contains("images") ? decl["images"] : json::array({name});
       const json rows_props = decl.value("row_properties", json::object());
       int cols = 0, rows = 0;
@@ -319,10 +343,7 @@ class builder {
       }
       json& g = groups_[index];
       g["size"] = {cols, rows};
-      const int depth = decl.value("block_depth", 0);
-      if (depth)
-        g["block_depth"] = depth;
-      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, (depth ? depth : rows) - 1});
+      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, rows - 1});
       g["variants"] = std::move(variants);
       if (decl.contains("variant_weights"))
         g["variant_weights"] = decl["variant_weights"];
@@ -371,6 +392,49 @@ class builder {
     variants.push_back(std::move(layout));
   }
 
+  /// Each variant is one tile. Its id follows from the building's name and the
+  /// variant's number, so art can come, go and change its name without
+  /// orphaning the buildings already placed (spec/75_buildings 3.1).
+  void add_buildings() {
+    for (const auto& decl : meta_.value("buildings", json::array())) {
+      const int id = add_group(decl, "Building");
+      const std::string name = decl.at("name");
+      json& g = groups_[static_cast<size_t>(id - 1)];
+      if (!decl.contains("box"))
+        throw std::runtime_error("building \"" + name + "\" needs a \"box\": [width, depth, levels]");
+      for (const char* key : {"box", "solid", "shadow", "variant_weights"})
+        if (decl.contains(key))
+          g[key] = decl[key];
+      const auto resolved = [&](const std::string& wanted) {
+        const std::string found = building_image_name(images_, wanted);
+        if (found.empty())
+          warnings_.push_back("building \"" + name + "\": no image \"" + wanted + "\", so it is drawn as blocks");
+        return found.empty() ? wanted : found;
+      };
+      json variants = json::array();
+      for (const auto& entry : decl.contains("images") ? decl["images"] : json::array({name})) {
+        json fields{{"group", id}};
+        std::string base;
+        if (entry.is_object()) {
+          for (const char* pitch : {"isometric", "top", "side"})
+            if (!entry.contains(pitch))
+              continue;
+            else if (const std::string found = resolved(entry[pitch].get<std::string>()); pitch == std::string{"isometric"})
+              base = found;
+            else
+              fields[std::string{"image_"} + pitch] = found;
+        } else {
+          base = resolved(entry.get<std::string>());
+        }
+        fields["frame_rate"] = meta_.value("frame_rate", 8.0);
+        const std::string key = "building/" + name + "#" + std::to_string(variants.size());
+        add_tile(key, base, {}, std::move(fields));
+        variants.push_back(json::array({tileset_tile_id(key)}));
+      }
+      g["variants"] = std::move(variants);
+    }
+  }
+
   /// Tiles of no group, placed only by exact painting.
   void add_loose() {
     for (const auto& entry : meta_.value("loose", json::array())) {
@@ -406,6 +470,7 @@ class builder {
   const json& meta_;
   const json& atlas_meta_;
   image_map images_;
+  std::vector<std::string>& warnings_;
   json groups_ = json::array();
   json tiles_ = json::array();
   std::vector<std::pair<int, std::string>> terrains_;
@@ -442,7 +507,10 @@ bool tileset_toolchain::process(
     if (!atlas_source)
       throw std::runtime_error(atlas_error);
     const atlas_naming naming{atlas_source->raw, atlas_source->output_name};
-    const json tileset = builder(meta, atlas_meta, scan_images(images->second, naming)).build();
+    std::vector<std::string> warnings;
+    const json tileset = builder(meta, atlas_meta, scan_images(images->second, naming), warnings).build();
+    for (const std::string& warning : warnings)
+      std::cerr << input.meta_path.string() << ": warning: " << warning << '\n';
     // The generated document is definition JSON; parsing it applies the
     // same normalization and validation as a hand-written source.
     tileset_definition def;

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Buildings: a town of one tilemap seen isometrically, with diamond roads and buildings drawn pixel for pixel, one picture per side. The hall has no art yet and shows as blocks. T turns the camera.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:isometric"
+  ],
+  "authored_by": "ai"
+}

@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/baked/tileset_definition.hpp"
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -42,7 +43,7 @@ class tileset_toolchain : public toolchain {
   }
 
   uint32_t output_version() const override {
-    return 2;
+    return baked::kTilesetFormatVersion;
   }
 
   bool process(const toolchain_input& input, std::vector<std::filesystem::path>& outputs,

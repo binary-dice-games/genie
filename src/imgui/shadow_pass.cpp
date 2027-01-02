@@ -131,7 +131,8 @@ shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const 
   out.base = centre;
   out.normal = normal;
   out.albedo = white;
-  out.uv_u0 = out.uv_u1 = out.uv_v_bottom = out.uv_v_top = 0.5f;
+  out.uv_u0 = out.uv_u1 = 0.5f;
+  std::fill(std::begin(out.v), std::end(out.v), 0.5f);
   out.z_bottom = heights[0];
   float reach = 0.0f;
   for (size_t i = 0; i < 4; ++i) {
@@ -146,11 +147,55 @@ shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const 
   return out;
 }
 
+bool make_picture_shadow_caster(const std::array<vec2, 4>& footprint, vec2 foot, const rect& card, float bottom,
+    float squash, const rect& uv, const void* owner, uint64_t part, ImTextureID albedo, shadow_caster& out) {
+  const shadow::footprint_line seen(footprint, {0.0f, -1.0f}); // from the viewer
+  const vec2 left = seen.at(0.0f), right = seen.at(1.0f);
+  const float width = right.x - left.x, tall = card.max.y - card.min.y;
+  if (width < 1e-4f || tall < 1e-4f)
+    return false;
+  out.solid = out.picture = true;
+  out.owner = owner;
+  out.part = part;
+  out.albedo = albedo;
+  out.base = (footprint[0] + footprint[1] + footprint[2] + footprint[3]) * 0.25f;
+  out.uv_u0 = uv.min.x;
+  out.uv_u1 = uv.max.x;
+  out.over[0] = (foot.x + card.min.x - left.x) / width;
+  out.over[1] = (foot.x + card.max.x - left.x) / width;
+  out.z_bottom = bottom;
+  out.z_top = 0.0f;
+  for (size_t side = 0; side < 2; ++side) { // 0: the corners TL and BL, 1: TR and BR
+    const size_t top = side, low = 3 - side;
+    // Where the picture shows the line, above the foot.
+    const float line = (foot.y - (left.y + (right.y - left.y) * out.over[side])) * squash;
+    const float highest = -card.min.y - line, lowest = std::max(-card.max.y - line, 0.0f);
+    if (highest <= lowest)
+      return false;
+    out.z[top] = bottom + highest;
+    out.z[low] = bottom + lowest;
+    out.v[top] = uv.min.y;
+    out.v[low] = uv.min.y + (uv.max.y - uv.min.y) * (highest - lowest) / tall;
+    out.z_top = std::max(out.z_top, out.z[top]);
+  }
+  float reach = 0.0f;
+  for (size_t i = 0; i < 4; ++i) {
+    out.at[i] = footprint[i] - out.base;
+    reach = std::max(reach, out.at[i].length());
+  }
+  reach *= std::max({1.0f, 2.0f * out.over[1] - 1.0f, 1.0f - 2.0f * out.over[0]});
+  out.u0 = -reach;
+  out.u1 = reach;
+  return out.z_top > 0.0f;
+}
+
 /// Block faces kept per light and layer for each of `max_casters`.
 constexpr size_t kFacesPerCaster = 16;
 
 /// Whether the light shines on the outside of solid face @p c.
 bool lights_face(const shadow::light_desc& light, const shadow_caster& c) {
+  if (c.picture)
+    return true;
   if (!light.directional) {
     const vec2 to = light.position - (c.base + (c.at[2] + c.at[3]) * 0.5f);
     return to.x * c.normal.x + to.y * c.normal.y + (shadow::point_height(light) - c.z_top) * c.normal.z > 0.0f;
@@ -402,7 +447,7 @@ void grow(rect& r, vec2 p, bool& empty) {
 struct stamp_row {
   vec2 p0, p1;
   float a0 = 0, a1 = 0;
-  float v = 0;
+  float v0 = 0, v1 = 0;
   bool valid = false;
 };
 
@@ -684,11 +729,13 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
 
   // Projects a caster card from a light onto the floor (receiver == nullptr)
   // or onto a receiver's card plane, and appends its strips to the writer.
-  auto emit_caster = [&](const shadow_layer& layer,
-                         size_t k,
-                         const shadow_caster& c,
-                         const shadow_receiver* receiver,
-                         const rect* receiver_bounds) {
+  // @p piece is the part of a picture to project, in shares of its line.
+  auto emit_piece = [&](const shadow_layer& layer,
+                        size_t k,
+                        const shadow_caster& c,
+                        const shadow_receiver* receiver,
+                        const rect* receiver_bounds,
+                        std::array<float, 2> piece) {
     const shadow_light& light = lights[k];
     const float plane_y = receiver ? receiver->world.ty : 0.0f;
     // A wall standing along another direction: the light and the caster are
@@ -699,6 +746,27 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     shadow::light_desc desc = light.desc;
     vec2 caster_base = c.base, caster_axis = c.axis;
     std::array<vec2, 4> solid_at{c.at[0], c.at[1], c.at[2], c.at[3]};
+    std::array<float, 4> solid_z{c.z[0], c.z[1], c.z[2], c.z[3]}, solid_v{c.v[0], c.v[1], c.v[2], c.v[3]};
+    float u_left = c.uv_u0, u_right = c.uv_u1;
+    if (c.picture) {
+      // The piece of the picture between two bends of its line.
+      const float from = piece[0], to = piece[1];
+      const float width = c.over[1] - c.over[0];
+      const auto cut = [&](const auto& left, const auto& right, float at) {
+        return left + (right - left) * ((at - c.over[0]) / width);
+      };
+      const auto cut_corners = [&](const float (&v)[4]) {
+        return std::array<float, 4>{
+            cut(v[0], v[1], from), cut(v[0], v[1], to), cut(v[3], v[2], to), cut(v[3], v[2], from)};
+      };
+      solid_z = cut_corners(c.z);
+      solid_v = cut_corners(c.v);
+      u_left = cut(c.uv_u0, c.uv_u1, from);
+      u_right = cut(c.uv_u0, c.uv_u1, to);
+      const shadow::footprint_line line(solid_at, shadow::light_facing_axis(light.desc, c.base));
+      const vec2 left = line.at(from), right = line.at(to);
+      solid_at = {left, right, right, left};
+    }
     if (angled) {
       auto turn = [&](vec2 d) { return vec2{along.dot(d), along.x * d.y - along.y * d.x}; };
       desc.position = feet + turn(desc.position - feet);
@@ -707,6 +775,26 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       caster_axis = turn(c.axis);
       for (vec2& p : solid_at)
         p = turn(p);
+    }
+    if (receiver && c.picture) {
+      // Only what is on the light's side of the receiver falls on it: one may
+      // well stand beside the building, halfway along its footprint.
+      const float forward = shadow::light_facing_axis(desc, caster_base).y < 0.0f ? -1.0f : 1.0f;
+      const float ahead_left = (plane_y - caster_base.y - solid_at[0].y) * forward;
+      const float ahead_right = (plane_y - caster_base.y - solid_at[1].y) * forward;
+      if (ahead_left <= 0.0f && ahead_right <= 0.0f)
+        return;
+      if (ahead_left <= 0.0f || ahead_right <= 0.0f) {
+        const float share = 0.999f * std::max(ahead_left, ahead_right) / std::fabs(ahead_left - ahead_right);
+        const auto cut = [&](auto& kept, auto& lost) { lost = kept + (lost - kept) * share; };
+        const size_t kept = ahead_left > 0.0f ? 0 : 1, lost = 1 - kept;
+        for (const auto& [k, l] : {std::pair{kept, lost}, std::pair{3 - kept, 3 - lost}}) {
+          cut(solid_at[k], solid_at[l]);
+          cut(solid_z[k], solid_z[l]);
+          cut(solid_v[k], solid_v[l]);
+        }
+        kept == 0 ? cut(u_left, u_right) : cut(u_right, u_left);
+      }
     }
     if (receiver && !c.solid) {
       // Rejected before anything is projected (spec/66 LGT-2). The rows of a
@@ -745,7 +833,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         const float t = (plane_y - foot.y) * inv_y;
         ahead += t > 0.0f;
         faded += t >= far;
-        const float x = foot.x + a.x * t, y = plane_y - c.z[i] + t * inv_cot;
+        const float x = foot.x + a.x * t, y = plane_y - solid_z[i] + t * inv_cot;
         reach.min = {std::min(reach.min.x, x), std::min(reach.min.y, y)};
         reach.max = {std::max(reach.max.x, x), std::max(reach.max.y, y)};
       }
@@ -763,14 +851,14 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         const float t = static_cast<float>(i) / static_cast<float>(n);
         const float z = c.z_bottom + (c.z_top - c.z_bottom) * t;
         stamp_row& row = rows[static_cast<size_t>(i)];
-        row.v = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
+        row.v0 = row.v1 = c.uv_v_bottom + (c.uv_v_top - c.uv_v_bottom) * t;
         shadow::card_point a;
         shadow::card_point b;
         if (c.solid) {
           // The points of its left and right edges, at the same share of each.
           const auto project = [&](size_t bottom, size_t top) {
             const vec2 at = solid_at[bottom] + (solid_at[top] - solid_at[bottom]) * t;
-            const float u = at.length(), height = c.z[bottom] + (c.z[top] - c.z[bottom]) * t;
+            const float u = at.length(), height = solid_z[bottom] + (solid_z[top] - solid_z[bottom]) * t;
             const vec2 way = u > 1e-6f ? at / u : vec2{1.0f, 0.0f};
             if (!receiver)
               return shadow::project_to_ground(light.desc, c.base, u, height, way, false);
@@ -780,6 +868,8 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
           };
           a = project(3, 0);
           b = project(2, 1);
+          row.v0 = solid_v[3] + (solid_v[0] - solid_v[3]) * t;
+          row.v1 = solid_v[2] + (solid_v[1] - solid_v[2]) * t;
         } else if (!receiver) {
           a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
           b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
@@ -873,10 +963,10 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       if (!r0.valid || !r1.valid)
         continue;
       const std::array<shadow_vertex, 4> quad{
-          make_vertex(r0.p0, r0.a0, c.uv_u0, r0.v),
-          make_vertex(r0.p1, r0.a1, c.uv_u1, r0.v),
-          make_vertex(r1.p1, r1.a1, c.uv_u1, r1.v),
-          make_vertex(r1.p0, r1.a0, c.uv_u0, r1.v),
+          make_vertex(r0.p0, r0.a0, u_left, r0.v0),
+          make_vertex(r0.p1, r0.a1, u_right, r0.v1),
+          make_vertex(r1.p1, r1.a1, u_right, r1.v1),
+          make_vertex(r1.p0, r1.a0, u_left, r1.v0),
       };
       if (receiver)
         pending_stamps.push_back({c.albedo, *second, quad});
@@ -892,6 +982,24 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         stamp_bounds.min = {std::min(stamp_bounds.min.x, bounds.min.x), std::min(stamp_bounds.min.y, bounds.min.y)};
         stamp_bounds.max = {std::max(stamp_bounds.max.x, bounds.max.x), std::max(stamp_bounds.max.y, bounds.max.y)};
       }
+    }
+  };
+
+  auto emit_caster = [&](const shadow_layer& layer, size_t k, const shadow_caster& c, const shadow_receiver* receiver,
+                         const rect* receiver_bounds) {
+    if (!c.picture) {
+      emit_piece(layer, k, c, receiver, receiver_bounds, {0.0f, 1.0f});
+      return;
+    }
+    const shadow::footprint_line line(
+        {c.at[0], c.at[1], c.at[2], c.at[3]}, shadow::light_facing_axis(lights[k].desc, c.base));
+    float from = c.over[0];
+    for (const float bend : {line.bends()[0], line.bends()[1], c.over[1]}) {
+      const float to = std::min(bend, c.over[1]);
+      if (to - from < 1e-4f)
+        continue;
+      emit_piece(layer, k, c, receiver, receiver_bounds, {from, to});
+      from = to;
     }
   };
 

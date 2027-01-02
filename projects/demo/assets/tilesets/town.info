@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Town tileset: cottages, a shop, a tower and a well as buildings, a hall without art (drawn as blocks), and grass and road terrains drawn as diamonds. For scenes with an Isometric Cell Width of 64.",
+  "tags": [
+    "kind:tileset",
+    "topic:isometric",
+    "biome:town"
+  ],
+  "authored_by": "ai"
+}

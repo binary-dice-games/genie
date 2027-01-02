@@ -13,8 +13,10 @@
 #include "src/assets/asset.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/baked/tileset_definition.hpp"
+#include "src/math/direction_set.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/view_2d.hpp"
 
 #include <array>
 #include <cstdint>
@@ -104,6 +106,27 @@ class tileset_asset : public asset {
   /// @brief Frames of @p tile's animation in @p atlas; 0 without one.
   int32_t frame_count(const tile_def& tile, const atlas_asset& atlas) const;
 
+  /// @brief The pictures of a building's variant in views of one pitch.
+  struct building_pictures {
+    /// First image per direction slot, -1 where none was drawn (or, with the
+    /// atlas's `"mirror"`, mirrored).
+    std::array<int32_t, kDirectionSlots> first{};
+    uint16_t mirrored = 0; ///< Bit `s`: slot `s` is drawn mirrored.
+    int32_t count = 0;     ///< Frames of every slot's animation.
+  };
+
+  /**
+   * @brief What the building variant @p tile shows in views of @p pitch
+   *        (spec/75_buildings/DESIGN.md section 3.4). A picture without a
+   *        direction is the one of a front facing south seen from the south:
+   *        `down-left` in a tileset with isometric art, else `down`. A side
+   *        view gets only the variant's `image_side`.
+   *        A tileset without an `isometric_width` has no isometric pictures.
+   * @param tile  One of `definition()`'s tiles. Without a building group it has
+   *              no pictures.
+   */
+  const building_pictures& pictures_of(const tile_def& tile, const atlas_asset& atlas, view_pitch pitch) const;
+
   /// @brief The group with id @p id, or null.
   const tile_group* group(int32_t id) const;
 
@@ -163,6 +186,10 @@ class tileset_asset : public asset {
   ///        extends past its cell to the left, top, right and bottom
   ///        (DESIGN 6.5), given the atlas; all 0 without one.
   std::array<float, 4> overhang(const atlas_asset* atlas) const;
+  /// @brief The most any picture of a building reaches past its box on the
+  ///        screen, in cells of the ground (in any direction of it, in any
+  ///        view).
+  float building_margin(const atlas_asset& atlas) const;
 
   // ── Editing (DESIGN 3.2; each throws std::runtime_error) ──────────────
 
@@ -219,6 +246,12 @@ class tileset_asset : public asset {
   mutable std::vector<tile_images> images_; ///< Per tile of the definition. Session thread only.
   mutable int32_t images_revision_ = -1;
   mutable uint64_t images_generation_ = 0;
+  /// By tile id, then pitch. Session thread only.
+  mutable std::unordered_map<int32_t, std::array<building_pictures, 3>> pictures_;
+  mutable int32_t pictures_revision_ = -1;
+  mutable uint64_t pictures_generation_ = 0;
+  mutable float pictures_margin_ = 0.0f;
+  void resolve_pictures(const atlas_asset& atlas) const;
   /// A definition with its lookups. Never changed after it is published.
   struct content {
     tileset_definition def;

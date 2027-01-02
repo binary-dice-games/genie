@@ -259,6 +259,8 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
           for (int32_t level : map.block_levels())
             for (const block_footprint& f : tilemap_chunk_block_collision(map, *ts, chunk, level))
               draw_all(world, {f.polygon}, level_height(level));
+          for (const building_footprint& f : tilemap_chunk_building_collision(map, *ts, chunk))
+            draw_all(world, {f.polygon}, level_height(f.level));
         }
       });
 

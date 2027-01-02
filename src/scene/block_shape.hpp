@@ -43,6 +43,8 @@ std::optional<block_collision> parse_block_collision(std::string_view name);
 /// @brief Shape ids below this are thin walls: bit `i` is a panel on the side
 ///        `south + i` (`block_side_bit()`).
 inline constexpr uint16_t kFirstBlockShape = 16;
+/// @brief `block_shape::id` of a building's box, which no map stores.
+inline constexpr uint16_t kBuildingShape = 0xFFFF;
 /// @brief Colors of a map's block palette, index 0 (no color) included.
 inline constexpr int32_t kBlockColors = 64;
 
@@ -106,6 +108,9 @@ struct block_shape {
   std::vector<vec2> foot;  ///< Outline on the ground: convex, clockwise from above.
   float radius = 0.0f;     ///< The outline is a circle of this radius about the middle; 0: it is not.
   float bottom = 0.0f, top = 1.0f; ///< Height range.
+  /// Cells its outline spans along x and y; more than one only for a building's
+  /// box, whose coordinates run to these and its `top`.
+  std::array<int32_t, 2> cells{1, 1};
   uint8_t covers = 0;      ///< Cell sides filled completely (`block_side_bit()`, `kCoversTop`...).
   uint8_t shows = 0;       ///< Slots some face shows: side bits, `kCoversTop` for the top.
   bool walkable = false;   ///< Its top can be stood on.
@@ -165,6 +170,11 @@ const block_shape& shape_seen(const block_shape& shape, view_heading heading);
 /// @brief The panel on @p side of thin walls on the sides @p sides
 ///        (`block_side_bit()`s, @p side included), mitred with its neighbours.
 const block_shape& thin_wall_panel(uint8_t sides, tile_face side);
+
+/// @brief The box of a building of @p w x @p d cells and @p h levels
+///        (spec/75_buildings/DESIGN.md section 3.3). Its faces show no slot, only
+///        color. The reference stays valid. Safe to call from any thread.
+const block_shape& building_shape(int32_t w, int32_t d, int32_t h);
 
 /// @brief Id of the shape that continues in a run (spec/54 D3).
 uint16_t ramp_shape_id();

@@ -181,11 +181,12 @@ turns the view).
   walking directions look better). [Directional sprites](#directional-sprites)
   show `down-left` for an object facing `South`, or `down` without diagonal art.
 - Tile images are the square ones: the view turns and squashes them. Art
-  already drawn as diamonds does not fit a tilemap.
+  already drawn as diamonds can be used too
+  ([ground drawn as diamonds](tilemaps.md#ground-drawn-as-diamonds)).
 - Everything painted as *floor* lies in the ground: a house stamp drawn
-  standing up for a top-down view becomes a slanted picture of a house. Paint
-  things that stand on a [tile sprite](tilemaps.md#tile-sprites), which stays
-  upright, or build them from walls and upper levels.
+  standing up for a top-down view becomes a slanted picture of a house. Make
+  houses, trees and the like [buildings](tilemaps.md#buildings): boxes of cells
+  drawn with one upright picture.
 - Perspective works on top of it.
 - In the editor, the Scene view's view mode menu (labelled **Top** at first)
   picks the pitch. All tile tools work there; the `Wall` surface paints the front face
@@ -195,6 +196,20 @@ A script sees `genie.camera.pitch == 'Isometric'`. `view_to_world` turns a
 stick direction as in any other view, in ground units: the same speed on the
 ground looks half as fast up and down the screen as across it. To convert a
 *screen offset* (a text parented to the camera), double its y first.
+
+### Isometric art on whole pixels
+
+Pre-rendered isometric art is drawn pixel for pixel when two settings agree with it:
+
+- The scene's **Isometric Cell Width** (Inspector, scene): the width of one cell's
+  diamond in pixels, a multiple of 4, the same as the tileset's `isometric_width`. It
+  replaces the scene's Cell Size: 128 gives cells of 90.51 units, whose diamonds are
+  exactly 128 x 64 pixels. Scripts convert with `world_to_cell()` and
+  `cell_to_world()`.
+- The camera's **Pixel Snap**: a whole zoom, and the camera on whole pixels.
+
+One world unit stays one pixel, so sprites and text are as sharp. Top and side views of
+such a scene are not on whole pixels.
 
 ## Steady pixel art
 

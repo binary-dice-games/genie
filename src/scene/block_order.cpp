@@ -23,6 +23,11 @@ const std::vector<vec2>& whole_cell() {
   return foot;
 }
 
+/// @brief Whether @p item is the box of a building.
+bool is_box(const volume_item& item) {
+  return item.shape && item.shape->id == kBuildingShape;
+}
+
 /// @brief The view: ground points turned, heights in levels.
 struct sight {
   const block_grid& grid;
@@ -49,6 +54,8 @@ struct sight {
     return side ? -(height - eye * grid.unit) * k : ((y - camera.y) * squash - height) * k;
   }
   vec2 to_view(vec2 world) const { return turned.turn_vector(world); }
+  /// The ground direction toward the viewer along screen column @p s.
+  vec2 nearer(float s) const { return turned.unturn_vector({-s * slope, 1.0f}); }
 };
 
 /// @brief One of the map's own items: where it is in view space.
@@ -58,6 +65,8 @@ struct solid {
   float left = 0.0f, right = 0.0f;
   float bottom = 0.0f, top = 0.0f; ///< In levels.
   std::tuple<int64_t, float, float, int, float> key;
+  std::array<int32_t, 4> cells{}; ///< x0, y0, x1, y1 (past the end).
+  bool box = false;               ///< A building's, of any number of cells.
 };
 
 /// @brief Depth range of outline @p foot on screen column @p s.
@@ -79,6 +88,54 @@ std::pair<float, float> depth_span(const std::vector<vec2>& foot, float s) {
     }
   }
   return {lo, hi};
+}
+
+/// @brief Screen rows that @p s covers between the columns @p left and @p right.
+std::pair<float, float> row_span(const sight& view, const solid& s, float left, float right) {
+  const auto [lo_a, hi_a] = depth_span(s.foot, left);
+  const auto [lo_b, hi_b] = depth_span(s.foot, right);
+  float lo = std::min(lo_a, lo_b), hi = std::max(hi_a, hi_b);
+  for (const vec2 p : s.foot)
+    if (p.x > left && p.x < right) {
+      lo = std::min(lo, p.y);
+      hi = std::max(hi, p.y);
+    }
+  const auto [low, high] =
+      std::minmax({view.row(lo, s.top), view.row(hi, s.top), view.row(lo, s.bottom), view.row(hi, s.bottom)});
+  return {low, high};
+}
+
+/**
+ * @brief Which of two of the map's items the other can hide, on screen column
+ *        @p column: -1 if @p a goes first, 1 if @p b does, 0 if no line of sight
+ *        meets both. Boxes that do not intersect are parted by a plane along the
+ *        grid, and the one beyond it from the eye goes first.
+ */
+int box_relation(const sight& view, const solid& a, const solid& b, float column) {
+  const vec2 nearer = view.nearer(column);
+  int found = 0;
+  bool parted = false, never = false;
+  // `toward` > 0: a line of sight coming nearer to the eye rises on this axis.
+  const auto axis = [&](float a0, float a1, float b0, float b1, auto toward) {
+    const bool a_low = a1 <= b0 + 1e-3f, b_low = b1 <= a0 + 1e-3f;
+    if (a_low == b_low) // not parted here, or both flat on one plane
+      return;
+    const float rise = toward(a_low ? (a1 + b0) * 0.5f : (b1 + a0) * 0.5f);
+    const int order = std::abs(rise) < 1e-4f ? 0 : (rise > 0.0f) == a_low ? -1 : 1;
+    never = never || order == 0 || (parted && order != found);
+    found = order;
+    parted = true;
+  };
+  const auto f = [](int32_t v) { return static_cast<float>(v); };
+  axis(f(a.cells[0]), f(a.cells[2]), f(b.cells[0]), f(b.cells[2]), [&](float) { return nearer.x; });
+  axis(f(a.cells[1]), f(a.cells[3]), f(b.cells[1]), f(b.cells[3]), [&](float) { return nearer.y; });
+  axis(a.bottom, a.top, b.bottom, b.top, [&](float z) { return !view.side ? 1.0f : view.slope > 0.0f ? view.eye - z : 0.0f; });
+  if (never)
+    return 0;
+  if (parted)
+    return found;
+  // In one cell, or a wall left inside a building.
+  return a.box != b.box ? (b.box ? -1 : 1) : a.key <= b.key ? -1 : 1;
 }
 
 /// @brief Height of @p item's surface above its level at cell point @p at.
@@ -117,6 +174,7 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
 
   // ── The map's own items, by cell ──────────────────────────────────────────
   std::vector<solid> solids;
+  bool boxes = false; ///< Any of several cells: they have no order of their own.
   for (size_t i = 0; i < items.size(); ++i) {
     const volume_item& item = items[i];
     if (!item.wall)
@@ -139,8 +197,14 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
       s.bottom = z + item.shape->bottom;
       s.top = z + (item.shape->id == ramp_shape_id() ? item.high : item.shape->top);
     }
-    const vec2 q = view.turned.quarter_turn({static_cast<float>(item.cell.x), static_cast<float>(item.cell.y)});
-    const vec2 middle = view.to_view(corner + grid.cell * 0.5f);
+    const std::array<int32_t, 2> span = item.shape ? item.shape->cells : std::array<int32_t, 2>{1, 1};
+    s.cells = {item.cell.x, item.cell.y, item.cell.x + span[0], item.cell.y + span[1]};
+    s.box = is_box(item);
+    boxes = boxes || (s.box && (span[0] > 1 || span[1] > 1 || item.shape->top > 1.5f));
+    const vec2 half{static_cast<float>(span[0]) * 0.5f, static_cast<float>(span[1]) * 0.5f};
+    const vec2 q = view.turned.quarter_turn(
+        {static_cast<float>(item.cell.x) + half.x - 0.5f, static_cast<float>(item.cell.y) + half.y - 0.5f});
+    const vec2 middle = view.to_view(corner + vec2{half.x * grid.cell.x, half.y * grid.cell.y});
     const float level = static_cast<float>(item.level);
     // Bottom up; from the side the farthest from the eye's height first.
     const float height = view.side ? -std::abs(level + 0.5f - view.eye) : level;
@@ -156,7 +220,7 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
   std::stable_sort(solids.begin(), solids.end(), [](const solid& a, const solid& b) { return a.key < b.key; });
   // Ties between solids follow this order, so with nothing between them it is
   // the answer.
-  if (solids.size() == items.size()) {
+  if (solids.size() == items.size() && !boxes) {
     std::vector<size_t> order;
     order.reserve(solids.size());
     for (const solid& s : solids)
@@ -174,9 +238,10 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
   std::vector<node> nodes(solids.size());
   for (size_t i = 0; i < solids.size(); ++i) {
     nodes[i].items = {solids[i].item};
+    const auto& c = solids[i].cells;
     nodes[i].depth = view.to_view(grid.origin +
-        vec2{(static_cast<float>(items[solids[i].item].cell.x) + 0.5f) * grid.cell.x,
-            (static_cast<float>(items[solids[i].item].cell.y) + 0.5f) * grid.cell.y}).y;
+        vec2{static_cast<float>(c[0] + c[2]) * 0.5f * grid.cell.x,
+            static_cast<float>(c[1] + c[3]) * 0.5f * grid.cell.y}).y;
   }
   for (size_t i = 0; i < items.size(); ++i) {
     if (items[i].wall)
@@ -220,9 +285,16 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
       by_strip[k];
   }
   std::unordered_map<int32_t, size_t> ends;
+  std::map<int32_t, std::vector<size_t>> all_by_strip; ///< With boxes: instead of the chains.
   for (size_t i = 0; i < solids.size(); ++i) {
     const auto [lo, hi] = strips(solids[i].left - corner, solids[i].right - corner);
     for (int32_t k = lo; k <= hi; ++k) {
+      if (boxes) {
+        all_by_strip[k].push_back(i);
+        if (const auto it = by_strip.find(k); it != by_strip.end())
+          it->second.push_back(i);
+        continue;
+      }
       const auto [end, first] = ends.try_emplace(k, i);
       if (!first && nodes[end->second].last != i)
         tie(end->second, i);
@@ -230,6 +302,38 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
       if (const auto it = by_strip.find(k); it != by_strip.end())
         it->second.push_back(i);
     }
+  }
+
+  // Boxes of several cells have no order of their own (spec/75_buildings 4):
+  // two items are tied where they share screen rows too, each pair by the plane
+  // between them. Unit cells keep the order of their keys that way.
+  struct stretch {
+    float top, bottom; ///< Screen rows.
+    size_t node;
+  };
+  std::vector<stretch> rows;
+  for (const auto& [k, members] : all_by_strip) {
+    const float from = static_cast<float>(k) * strip + corner, to = from + strip;
+    rows.clear();
+    for (const size_t i : members) {
+      const solid& s = solids[i];
+      const float inset = std::min(1e-3f * strip, (s.right - s.left) * 0.25f);
+      const float left = std::clamp(from, s.left + inset, s.right - inset);
+      const auto [top, bottom] = row_span(view, s, left, std::clamp(to, left, s.right - inset));
+      rows.push_back({top, bottom, i});
+    }
+    std::sort(rows.begin(), rows.end(), [](const stretch& a, const stretch& b) { return a.top < b.top; });
+    for (size_t a = 0; a < rows.size(); ++a)
+      for (size_t b = a + 1; b < rows.size() && rows[b].top < rows[a].bottom - 1e-3f * grid.unit; ++b) {
+        const size_t i = rows[a].node, j = rows[b].node;
+        const solid &p = solids[i], &q = solids[j];
+        const float left = std::max({from, p.left, q.left}), right = std::min({to, p.right, q.right});
+        if (left >= right - kEps * strip)
+          continue;
+        const int r = box_relation(view, p, q, (left + right) * 0.5f);
+        if (r && nodes[r < 0 ? i : j].last != (r < 0 ? j : i))
+          tie(r < 0 ? i : j, r < 0 ? j : i);
+      }
   }
 
   // ── Objects ───────────────────────────────────────────────────────────────
@@ -262,6 +366,8 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     if (!item.shape) // a floor above its feet: in front unless it is past it
       return y > hi ? 1 : -1;
     const float base = item.z / grid.unit;
+    if (inside && is_box(item)) // on a cell of it that can be walked on
+      return 1;
     if (inside)
       if (const auto surface = surface_at(item, at); surface && z >= base + *surface - 0.26f)
         return crest_hides(view, item, at, z - base) ? -1 : 1;

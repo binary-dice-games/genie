@@ -23,6 +23,8 @@
 
 namespace bdg::genie {
 
+struct placed_building;
+
 class asset_manager;
 class atlas_asset;
 class cull_volume_set;
@@ -208,6 +210,16 @@ struct wall_draw {
   float low = 0.0f, high = 1.0f; ///< A ramp's slope, in levels above its own.
   /// Sides (`block_shape::covers` bits) hidden behind a colored neighbour.
   uint8_t hidden = 0;
+  /// A building (spec/75_buildings/DESIGN.md section 4): `shape` is its box and
+  /// `cell` its anchor. Valid until the map or its tileset changes.
+  const placed_building* building = nullptr;
+  double time = 0.0; ///< Of the map (`tilemap_component::tile_time()`), for a building's animation.
+
+  /// @brief The cell that slices and cull volumes judge it by: a building's
+  ///        middle one.
+  tile_coord judged() const {
+    return shape ? tile_coord{cell.x + shape->cells[0] / 2, cell.y + shape->cells[1] / 2} : cell;
+  }
 
   /// A floor or ramp, lying on the level's floor plane.
   bool flat() const { return is_floor_like(at.face); }
@@ -233,6 +245,11 @@ std::vector<block_quad> block_quads(
     const wall_draw& w, view_heading heading, bool all = false, uint8_t seen = 0xff);
 /// @overload Into @p out, whose storage is reused.
 void block_quads(std::vector<block_quad>& out, const wall_draw& w, view_heading heading, bool all, uint8_t seen);
+
+/// @brief The box and picture @p building would draw on @p map, whether or not
+///        it stands there, or nothing. @p building must outlive the result.
+std::optional<wall_draw> building_preview(const tilemap_component& map, const placed_building& building,
+    double time_seconds = 0.0);
 
 /// @brief The block that filling @p cell with @p block would draw (the editor's
 ///        preview), or nothing. Thin walls give one item per side.
@@ -304,6 +321,9 @@ struct volume_item {
   tile_coord cell;                    ///< Of a wall, floor or block.
   const block_shape* shape = nullptr; ///< What fills the cell; null: a floor.
   float low = 0.0f, high = 1.0f;      ///< A ramp's slope, in levels above `z`.
+
+  /// @brief Whether it lies under level 0 of its map altogether.
+  bool below_ground() const { return level < 0 && !(shape && static_cast<float>(level) + shape->top > 0.0f); }
 };
 
 /// @brief The cells of a map seen along their diagonals
@@ -344,9 +364,13 @@ struct volume_rows {
   /// fields are then unused.
   std::optional<volume_lattice> lattice;
   float level_height = 32.0f; ///< World units per level.
-  /// Set when the map holds blocks: `block_draw_order()` then decides.
+  /// Set when the map holds blocks or buildings: `block_draw_order()` then decides.
   std::optional<block_grid> blocks;
 };
+
+/// @brief Whether @p map holds blocks or buildings, which `block_draw_order()`
+///        puts in order.
+bool holds_solids(const tilemap_component& map);
 
 /// @brief The rows of @p map seen looking @p heading by a camera at @p camera
 ///        (world coordinates).
@@ -435,7 +459,8 @@ class tilemap_places {
   ///        billboard stands (`tile_floor_point()`).
   vec2 sort_point(tile_coord cell) const;
   /// @brief `wall_volume_item(map, cell, at, heading)`.
-  ///        A `tile_face::block` entry is the cell's block.
+  ///        A `tile_face::block` entry is the cell's block, one of a building
+  ///        face the building anchored there.
   volume_item wall_item(tile_coord cell, face_ref at) const;
 
  private:
@@ -447,7 +472,7 @@ class tilemap_places {
   bool offsets_ = false; ///< The tileset declares `sort_offset`.
   tilemap_component::page_ref page_; ///< The page this heading shows.
   mutable std::unordered_map<int32_t, vec2> offset_by_id_;
-  bool blocks_ = false; ///< The map, or the one it is ordered with, holds blocks.
+  bool blocks_ = false; ///< `holds_solids()` of the map, or of the one it is ordered with.
   float base_ = 0.0f; ///< `placed_height()` of the owner.
   /// Of the frame: from the world to its cells, and its `base_`.
   struct other_frame {

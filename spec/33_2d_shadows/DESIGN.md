@@ -385,6 +385,9 @@ found; receivers are the drawn tiles. A `Flat` map adds no receiver
 records unless it opts out of receiving (then its tiles erase the floor
 shadow, like a non-receiving sprite).
 
+**Buildings** (`spec/75_buildings/DESIGN.md` section 4.7) cast their picture as a
+card that turns with the light (`shadow_caster::picture`).
+
 ### 5.4 Rendering interfaces
 
 | Surface | Change |

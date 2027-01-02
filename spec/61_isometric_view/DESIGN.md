@@ -26,8 +26,8 @@ looking at it. This project
   shows any scene with every feature it has.
 
 Not in scope: hexagonal maps in any form (a view cannot make them), other
-angles or ratios than 45 degrees and 2:1, animated turns between views, tiles
-drawn as diamonds.
+angles or ratios than 45 degrees and 2:1, animated turns between views. Tiles
+drawn as diamonds and pre-rendered buildings came with `spec/75_buildings/`.
 
 ## 2. Model
 
@@ -134,8 +134,8 @@ with the rest of the layer, and the other views do not use one.
 `"tile_size"`. `"orientation": "Orthogonal"` is still accepted in sources, as
 older ones have it; any other value fails the bake with a message that names the
 View Pitch. The baked `.tileset` version is 2. There is no converter: isometric
-and hexagonal art is drawn as diamonds and hexagons and cannot be used on square
-cells.
+and hexagonal art is drawn as diamonds and hexagons. (Diamond art can since be
+mapped onto square cells: `spec/75_buildings/DESIGN.md` section 3.7.)
 
 ## 5. Limits
 

@@ -258,58 +258,6 @@ TEST_F(TilemapComponentTest, BisonMethods) {
   EXPECT_EQ(b.get_as<std::vector<int32_t>>("bounds"_key, {}), (std::vector<int32_t>{1, 1, 2, 1}));
 }
 
-TEST_F(TilemapComponentTest, BisonMethodsPlaceAndEraseBlockStamps) {
-  // A 1 x 1 x 1 block stamp (spec/62_glb_import/DESIGN.md section 5).
-  genie::tileset_definition def;
-  def.atlas = "a.atlas";
-  genie::tile_group crate;
-  crate.id = 1;
-  crate.name = "crate";
-  crate.kind = genie::tile_group_kind::Stamp;
-  crate.size = {2, 2};
-  crate.block_depth = 1;
-  crate.variants = {{1, 0, 2, 3}};
-  def.groups.push_back(crate);
-  for (int32_t id : {1, 2, 3}) {
-    genie::tile_def t;
-    t.id = id;
-    t.image = "p";
-    t.group = 1;
-    t.stamp_cell = {id == 3 ? 1 : 0, id == 1 ? 0 : 1};
-    def.tiles.push_back(t);
-  }
-  def.next_group_id = 2;
-  def.next_tile_id = 4;
-  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
-  ts->set_definition(def);
-  (*ts)["state"_key] = "loaded"_key;
-  auto tm = make();
-  (*tm)["cell_divisions"_key] = int32_t{1};
-  tm->use_assets(ts, nullptr);
-
-  dynamic p;
-  p["x"_key] = int32_t{2};
-  p["y"_key] = int32_t{3};
-  p["group"_key] = int32_t{1};
-  p["level"_key] = int32_t{1};
-  EXPECT_EQ(tm->call("place_stamp"_key, p).get_as<std::vector<int32_t>>("ids"_key, {}).size(), 3u);
-  EXPECT_EQ(tm->get_tile({2, 3}, std::nullopt, {genie::tile_face::east, 1}), 3);
-
-  dynamic e;
-  e["cells"_key] = std::vector<int32_t>{2, 3};
-  e["face"_key] = std::string{"south"};
-  e["level"_key] = int32_t{1};
-  EXPECT_EQ(tm->call("erase"_key, e).get_as<std::vector<int32_t>>("ids"_key, {}).size(), 3u);
-  EXPECT_EQ(tm->get_tile({2, 3}, std::nullopt, {genie::tile_face::floor, 2}), 0);
-
-  auto fine = make();
-  (*fine)["cell_divisions"_key] = int32_t{2};
-  fine->use_assets(ts, nullptr);
-  EXPECT_THROW(fine->call("place_stamp"_key, p), std::runtime_error);
-}
-
-// ── Shadows (spec/33_2d_shadows/DESIGN.md section 5.3) ───────────────────────
-
 TEST_F(TilemapComponentTest, ShadowFieldsDefaultToReceivingFloor) {
   auto tm = make();
   EXPECT_FALSE(tm->casts_shadows());

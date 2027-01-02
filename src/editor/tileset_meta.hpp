@@ -80,7 +80,7 @@ bool set_tile_property(ojson& meta, const tile_def& tile, const std::string& nam
 /// @return false if @p tile already has that weight.
 bool set_tile_weight(ojson& meta, const tile_def& tile, float weight);
 
-/// @brief Sets (or clears) property @p name on the `"terrains"` / `"stamps"`
+/// @brief Sets (or clears) property @p name on the `"terrains"`, `"stamps"` or `"buildings"`
 ///        entry of @p group.
 /// @return false if the `.meta` has no entry named like @p group, or there
 ///         was nothing to change.

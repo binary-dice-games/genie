@@ -20,7 +20,7 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.atlas` format.
-inline constexpr uint32_t kAtlasFormatVersion = 5; // 3: lookup tables, 4: direction sets, 5: 16 directions
+inline constexpr uint32_t kAtlasFormatVersion = 6; // 4: direction sets, 5: 16 directions, 6: members of sets, diamonds
 
 /// @brief One piece of a sliced source image (spec/30_tilemaps section 3.5).
 struct atlas_slice_record {
@@ -79,6 +79,9 @@ struct atlas_image_record {
   std::optional<atlas_collider_record> collider;
   /// Light occluder polygon; stored only when set.
   std::optional<atlas_occluder_record> occluder;
+  /// The 2:1 picture of a flat cell: on the ground its edges' middles take
+  /// the cell's corners (spec/75_buildings/DESIGN.md section 3.7).
+  bool diamond = false;
   bool operator==(const atlas_image_record&) const = default;
 };
 
@@ -100,6 +103,9 @@ struct atlas_set_record {
   /// First image of each slot (`kDirectionNames`), all filled.
   std::array<int32_t, kDirectionSlots> first{};
   uint16_t mirrored = 0; ///< Bit `s`: slot `s` is drawn mirrored left to right.
+  /// Bit `s`: slot `s` shows a picture of that direction, drawn or (with
+  /// `"mirror"`) mirrored, and not the nearest one in its place.
+  uint16_t members = 0;
   int32_t directions = 8; ///< Turns that show a difference (`directions_shown()`): 8 or 16.
   /// In every frame all slots share size and pivot, as drawn.
   bool same_box = false;

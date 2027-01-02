@@ -30,7 +30,7 @@ except ImportError as e:  # pragma: no cover
     print(f"skipped: {e}")
     sys.exit(77)  # ctest SKIP_RETURN_CODE
 
-ATLASES = ["terrain", "environment", "characters", "enemies", "fx", "items", "ui", "tiles"]
+ATLASES = ["terrain", "environment", "characters", "enemies", "fx", "items", "ui", "tiles", "town"]
 GROUPS = ["art", "font", "audio", "video"]
 
 

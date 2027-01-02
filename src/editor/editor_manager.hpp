@@ -160,6 +160,17 @@ struct tile_guides {
   int32_t level = 0;          ///< Its level.
 };
 
+/// @brief A building a tile tool shows before it acts (spec/75_buildings
+///        DESIGN section 6).
+struct building_ghost {
+  enum class kind_t { place, blocked, erase };
+  tile_coord at;          ///< `placed_building::at`.
+  int32_t level = 0;
+  int32_t tile = 0;       ///< The variant's tile.
+  uint8_t turns = 0;
+  kind_t kind = kind_t::place;
+};
+
 /// @brief What a click of the tile tool would paint where the pointer is,
 ///        published by the Scene view under it so that the others draw the same
 ///        ghost (spec/21_editor_ux/DESIGN.md section 4.1).
@@ -172,6 +183,7 @@ struct tile_preview {
   std::vector<wall_write> walls;      ///< Faces of the map's structure.
   bool wall_images = true;            ///< Draw the faces, not only their slots.
   std::vector<block_write> blocks;    ///< Blocks to place or remove.
+  std::vector<building_ghost> buildings; ///< Buildings to place or remove.
 };
 
 /// @brief A change to the Scene view's camera asked for from outside the view
@@ -185,12 +197,13 @@ struct view_request {
 
 /// @brief What a tile tool paints with.
 struct tile_brush {
-  enum class kind_t { terrain, stamp, tile };
+  enum class kind_t { terrain, stamp, tile, building };
   kind_t kind = kind_t::terrain;
-  int32_t id = 0;        ///< Terrain/stamp group id, or tile id.
-  int32_t variant = -1;  ///< Stamp variant, -1 = random per placement.
+  int32_t id = 0;        ///< Terrain/stamp/building group id, or tile id.
+  int32_t variant = -1;  ///< Stamp or building variant, -1 = random per placement.
   /// Part of the stamp to paint, `{col, row, cols, rows}`; zero size = all.
   std::array<int32_t, 4> region{};
+  uint8_t turns = 0; ///< Of a building: quarter turns to the right; 0 has the front facing south.
   friend bool operator==(const tile_brush&, const tile_brush&) = default;
 };
 

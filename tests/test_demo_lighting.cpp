@@ -245,6 +245,53 @@ TEST_P(DemoScreenshotTest, BlockShapesAreShadedCastShadowsAndLeaveTheGroundEven)
   EXPECT_LT(at(345, 250), 0.6 * ground) << "in a tree's shadow";
 }
 
+// spec/75_buildings: a town of buildings. The hall has no art and shows as
+// shaded blocks; a character passes behind and in front of the tower's picture.
+TEST_P(DemoScreenshotTest, BuildingsHideWhatIsBehindAndShowAsBlocksWithoutArt) {
+  auto town = render(GetParam(), "tilemap_buildings", "", "town");
+  if (!town.available)
+    GTEST_SKIP() << town.why;
+  // One plain shade on each side of the hall's near corner.
+  const auto flat = [&](int x, int y) {
+    int lo = 255, hi = 0;
+    for (int dy = -8; dy <= 8; ++dy)
+      for (int dx = -8; dx <= 8; ++dx) {
+        lo = std::min<int>(lo, town.img.px(x + dx, y + dy)[0]);
+        hi = std::max<int>(hi, town.img.px(x + dx, y + dy)[0]);
+      }
+    return hi - lo;
+  };
+  EXPECT_LE(flat(600, 75), 3);
+  EXPECT_LE(flat(670, 75), 3);
+  const double left = town.img.mean(592, 67, 608, 83), right = town.img.mean(662, 67, 678, 83);
+  EXPECT_GT(left, 1.1 * right) << "shaded by the side they face";
+
+  // A still camera on the tower, and the hero at cell (x, y).
+  const auto hero_at = [&](const char* tag, const std::string& x, const std::string& y) {
+    const std::string project = demo_screenshot::edited_project(std::string("buildings_") + GetParam(),
+        "assets/scenes/tilemap_buildings.scene",
+        {{"\"target\": \"Hero\"", "\"target\": \"Nobody\""},
+            {"\"sort_order\": 1000", "\"sort_order\": 1000, \"position\": [-113.1, -158.4, 0.0]"},
+            {"22.6, 108.6", x + ", " + y}});
+    auto r = render(GetParam(), "tilemap_buildings", "", tag, project, true);
+    std::filesystem::remove_all(project);
+    return r.img;
+  };
+  const auto away = hero_at("away", "300.0", "300.0");
+  const auto behind = hero_at("behind", "-149.3", "-194.6");
+  const auto front = hero_at("front", "-77.0", "-122.0");
+  // Pixels of the tower that the hero changes.
+  const auto changed = [&](const demo_screenshot::image& img) {
+    int n = 0;
+    for (int y = 180; y < 380; ++y)
+      for (int x = 612; x < 668; ++x)
+        n += std::abs(img.px(x, y)[0] - away.px(x, y)[0]) + std::abs(img.px(x, y)[2] - away.px(x, y)[2]) > 12;
+    return n;
+  };
+  EXPECT_LT(changed(behind), 20);
+  EXPECT_GT(changed(front), 2000);
+}
+
 // spec/33_2d_shadows section 5.3: the wall-shadows demo's Upright wall
 // tilemap casts shadows across its courtyard floor. The sun circles, so the
 // check does not depend on its direction: walls surround the courtyard, so

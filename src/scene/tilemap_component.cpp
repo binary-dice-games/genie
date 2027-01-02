@@ -15,6 +15,7 @@
 #include "src/math/facing.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/net/net_attributes.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -88,6 +89,14 @@ const char* tile_face_name(tile_face face) {
     return "ramp_east";
   case tile_face::block:
     return "block";
+  case tile_face::building_south:
+    return "building_south";
+  case tile_face::building_west:
+    return "building_west";
+  case tile_face::building_north:
+    return "building_north";
+  case tile_face::building_east:
+    return "building_east";
   default:
     return "floor";
   }
@@ -495,6 +504,7 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
   state.index = std::move(fresh);
   state.array = std::move(array);
   state.faces_valid = false;
+  state.buildings_revision = ++next_chunk_revision_;
   state.structure = static_cast<size_t>(
       std::count_if(state.index.begin(), state.index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   // Indexed: the moves below are ordinary writes.
@@ -624,6 +634,8 @@ std::vector<int32_t> tilemap_component::set_tiles(
     if (slot != ids[i]) {
       slot = ids[i];
       it->second.revision = ++next_chunk_revision_;
+      if (is_building(at.face))
+        state->buildings_revision = next_chunk_revision_;
       changed = true;
       if (changed_chunks.empty() || changed_chunks.back().x != chunk.x || changed_chunks.back().y != chunk.y)
         changed_chunks.push_back(chunk);
@@ -866,9 +878,12 @@ const tilemap_component::page_state* tilemap_component::surfaces(const std::stri
       found.insert({key[2], key[3]});
     state->faces.clear();
     state->block_levels.clear();
+    state->buildings.clear();
     for (const auto& [face, level] : found)
       if (face == static_cast<int32_t>(tile_face::block))
         state->block_levels.push_back(level);
+      else if (is_building(static_cast<tile_face>(face)))
+        state->buildings.push_back({static_cast<tile_face>(face), level});
       else
         state->faces.push_back({static_cast<tile_face>(face), level});
     state->faces_valid = true;
@@ -893,7 +908,36 @@ std::vector<face_ref> tilemap_component::filled(const page_ref& page) const {
   std::vector<face_ref> out = state->faces;
   for (const int32_t level : state->block_levels)
     out.push_back({tile_face::block, level});
+  out.insert(out.end(), state->buildings.begin(), state->buildings.end());
   return out;
+}
+
+const building_index& tilemap_component::buildings(const tileset_asset* tileset, const page_ref& page) const {
+  static const building_index kNone;
+  const std::string name = resolve(page);
+  const page_state* state = surfaces(name);
+  if (!tileset)
+    tileset = cached_tileset();
+  if (!state || state->buildings.empty() || !tileset)
+    return kNone;
+  page_state& kept = states_[name];
+  const auto stamp = std::tuple{static_cast<const void*>(tileset), tileset->revision(), state->buildings_revision};
+  if (!kept.building_cells || kept.building_stamp != stamp) {
+    std::vector<wall_write> stored;
+    for (const face_ref& at : state->buildings)
+      for_each_chunk(
+          [&](tile_coord chunk, const int32_t* ids) {
+            for (int32_t i = 0; i < kTileChunkCells; ++i)
+              if (ids[i])
+                stored.push_back({{chunk.x * kTileChunkSize + i % kTileChunkSize,
+                                      chunk.y * kTileChunkSize + i / kTileChunkSize},
+                    at, ids[i]});
+          },
+          name, at);
+    kept.building_cells = std::make_shared<const building_index>(std::move(stored), *tileset);
+    kept.building_stamp = stamp;
+  }
+  return *kept.building_cells;
 }
 
 uint64_t tilemap_component::chunk_revision(tile_coord chunk, face_ref at) const {
@@ -920,6 +964,12 @@ std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& 
         }
       },
       page, at);
+  if (out && is_building(at.face)) // the cells they cover
+    for (const placed_building& b : buildings(nullptr, page).all())
+      if (b.face() == at) {
+        (*out)[2] = std::max((*out)[2], b.at.x + b.size[0] - 1);
+        (*out)[3] = std::max((*out)[3], b.at.y + b.size[1] - 1);
+      }
   return out;
 }
 
@@ -1107,7 +1157,9 @@ int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
   if (structure)
     n = 1;
   const bool loading = tileset ? tileset->state() == "loading"_key : !tileset_path().empty();
-  if (sc && !warned_grid_cell_ && !loading) { // the tile size is not known before
+  // Nor can square tiles fit a cell that follows isometric art (spec/75_buildings).
+  const bool follows_art = sc && sc->isometric_cell_width() > 0;
+  if (sc && !follows_art && !warned_grid_cell_ && !loading) { // the tile size is not known before
     // The authored cell (legacy "cell_size" or the tile size) is only a hint
     // on the scene grid; say so once when it does not fit.
     const vec2 authored = authored_cell_size(tileset);
@@ -1327,9 +1379,10 @@ face_ref face_param(const dynamic& p) {
   const int32_t level = p.get_as<int32_t>("level"_key, 0);
   const field* f = p.findField("face"_key);
   if (f && f->is<std::string>() && !f->as<std::string>().empty()) {
-    // The packed blocks, as the editor's undo steps write them back.
-    if (f->as<std::string>() == tile_face_name(tile_face::block))
-      return {tile_face::block, level};
+    // Packed blocks and buildings, as the editor's undo steps write them back.
+    for (int face = static_cast<int>(tile_face::block); face <= static_cast<int>(tile_face::building_east); ++face)
+      if (f->as<std::string>() == tile_face_name(static_cast<tile_face>(face)))
+        return {static_cast<tile_face>(face), level};
     const auto at = parse_face_ref(f->as<std::string>(), level);
     if (!at)
       throw std::runtime_error("genie::tilemap_component: unknown face \"" + f->as<std::string>() + "\"");
@@ -1348,23 +1401,6 @@ dynamic set_wall(tilemap_component& tm, const std::vector<tile_coord>& cells, in
       r.ids.push_back(id);
     }
   tm.set_tiles(r.cells, r.ids, page, at);
-  dynamic out;
-  out["cells"_key] = pack_cells(r.cells);
-  out["ids"_key] = r.ids;
-  out["unresolved"_key] = pack_cells(r.unresolved);
-  return out;
-}
-
-/// @brief Applies @p writes to the active page and replies like painting.
-dynamic write_faces(tilemap_component& tm, const std::vector<wall_write>& writes) {
-  paint_result r;
-  for (const wall_write& w : writes) {
-    if (tm.get_tile(w.cell, std::nullopt, w.at) == w.value)
-      continue;
-    tm.set_tiles({w.cell}, {w.value}, std::nullopt, w.at);
-    r.cells.push_back(w.cell);
-    r.ids.push_back(w.value);
-  }
   dynamic out;
   out["cells"_key] = pack_cells(r.cells);
   out["ids"_key] = r.ids;
@@ -1410,6 +1446,26 @@ class page_scope {
   tilemap_component& map_;
   std::string former_;
 };
+
+/// @brief The building the `"name"`, `"facing"`, `"x"`, `"y"` and `"level"`
+///        arguments describe.
+/// @throws std::runtime_error for an unknown name or facing, or a map that
+///         takes no structure.
+placed_building building_param(tilemap_component& tm, const tileset_asset& ts, const dynamic& p) {
+  const std::string name = p.get_as<std::string>("name"_key, "");
+  const tile_group* group = find_building(ts, name);
+  if (!group)
+    throw std::runtime_error("genie::tilemap_component: the tileset has no building \"" + name + "\"");
+  const std::string facing = p.get_as<std::string>("facing"_key, "South");
+  const auto turns = parse_building_facing(facing);
+  if (!turns)
+    throw std::runtime_error("genie::tilemap_component: unknown facing \"" + facing + "\" (South, West, North, East)");
+  if (!tm.takes_structure(&ts))
+    throw std::runtime_error("genie::tilemap_component: this map takes no buildings (subdivided or a tile sprite)");
+  const tile_coord at = coord_param(p);
+  return make_building(*group, at, p.get_as<int32_t>("level"_key, 0), *turns,
+      pick_variant(*group, p.get_as<int32_t>("variant"_key, -1), at, tm.seed()));
+}
 
 field property_field(const tile_property_value& v) {
   return std::visit([](const auto& x) { return field{x}; }, v);
@@ -1692,7 +1748,7 @@ void register_tilemap_component() {
       {"center_flip_pivot", {}},
       {"restart", {}},
       {"paint_group", {"cells", "group:int"}},
-      {"place_stamp", {"x:int", "y:int", "group:int", "variant:int", "level:int"}},
+      {"place_stamp", {"x:int", "y:int", "group:int", "variant:int"}},
       {"erase", {"cells", "single_piece:bool", "page:str", "face:str", "level:int"}},
       {"fill", {"x:int", "y:int", "group:int", "tile:int", "page:str", "face:str", "level:int"}},
       {"stamp_at", {"x:int", "y:int"}},
@@ -1704,6 +1760,11 @@ void register_tilemap_component() {
       {"set_blocks", {"cells", "shape:str", "color:int", "turns:int", "level:int", "flipped:bool", "collision:str",
                          "sides:str", "page:str"}},
       {"block_height", {"x:float", "y:float", "level:int"}},
+      {"place_building", {"x:int", "y:int", "name:str", "facing:str", "level:int", "variant:int", "page:str"}},
+      {"can_place_building", {"x:int", "y:int", "name:str", "facing:str", "level:int", "page:str"}},
+      {"remove_building", {"x:int", "y:int", "level:int", "page:str"}},
+      {"get_building", {"x:int", "y:int", "level:int", "page:str"}},
+      {"building_cells", {"page:str"}},
       {"invalidate", {}},
   };
   auto method_of = [&](const char* name, method_fn fn, const char* description) {
@@ -1808,6 +1869,81 @@ void register_tilemap_component() {
       "World height of the surface at world point {x, y} on {level}: the top of the block or ramp there, else the "
       "level's floor. Returns \"height\".");
   method_of(
+      "place_building",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
+        const auto& ts = loaded_tileset(tm);
+        const placed_building b = building_param(tm, ts, p);
+        const bool free = !building_blocked(tm.buildings(&ts), b);
+        if (free)
+          apply_writes(tm, building_writes(tm, b));
+        dynamic r;
+        r["placed"_key] = free;
+        return r;
+      },
+      "Place the tileset's building {name} (spec/75_buildings) with the north-west of its cells at {x, y} of {level}, "
+      "its front to {facing} (\"South\", \"West\", \"North\", \"East\"); {variant} -1 (default) picks one. It "
+      "replaces blocks and walls in its box. Returns \"placed\": false, changing nothing, where another building is in "
+      "the way.");
+  method_of(
+      "can_place_building",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
+        const auto& ts = loaded_tileset(tm);
+        dynamic r;
+        r["free"_key] = !building_blocked(tm.buildings(&ts), building_param(tm, ts, p));
+        return r;
+      },
+      "Whether place_building would place {name} at {x, y} of {level}. Returns \"free\".");
+  method_of(
+      "remove_building",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
+        const placed_building* b =
+            tm.buildings(&loaded_tileset(tm)).at(coord_param(p), p.get_as<int32_t>("level"_key, 0));
+        if (b)
+          apply_writes(tm, {{b->at, b->face(), 0}});
+        dynamic r;
+        r["removed"_key] = b != nullptr;
+        return r;
+      },
+      "Remove the building covering {x, y} on {level}. Returns \"removed\".");
+  method_of(
+      "get_building",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const placed_building* b = tm.buildings(&loaded_tileset(tm), page_param(p))
+                                       .at(coord_param(p), p.get_as<int32_t>("level"_key, 0));
+        dynamic r;
+        if (!b)
+          return r;
+        r["name"_key] = b->group->name;
+        r["facing"_key] = std::string{building_facing_name(b->turns)};
+        r["variant"_key] = b->variant();
+        r["x"_key] = b->at.x;
+        r["y"_key] = b->at.y;
+        r["level"_key] = b->level;
+        r["size"_key] = std::vector<int32_t>(b->size.begin(), b->size.end());
+        return r;
+      },
+      "The building covering {x, y} on {level}: \"name\", \"facing\", \"variant\", its north-west cell \"x\", \"y\", its "
+      "lowest \"level\" and \"size\" [cells along x, along y, levels] as it stands. Nothing where there is none.");
+  method_of(
+      "building_cells",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        std::vector<int32_t> cells;
+        for (const placed_building& b : tm.buildings(&loaded_tileset(tm), page_param(p)).all())
+          cells.insert(cells.end(), {b.at.x, b.at.y, b.level});
+        dynamic r;
+        r["cells"_key] = cells;
+        return r;
+      },
+      "Every building's north-west cell and lowest level. Returns \"cells\" [x, y, level, ...].");
+  method_of(
       "set_page",
       [](dynamic& self, const dynamic& p) -> dynamic {
         self_of(self).set_page(p.get_as<std::string>("name"_key, ""));
@@ -1892,41 +2028,24 @@ void register_tilemap_component() {
         const std::vector<int32_t> given = ints_param(p, "region"_key);
         if (given.size() == region.size())
           std::copy(given.begin(), given.end(), region.begin());
-        const tile_group* block = ts.group(p.get_as<int32_t>("group"_key, 0));
-        if (block && block->block_depth) {
-          if (!tm.takes_structure(&ts))
-            throw std::runtime_error("genie::tilemap_component: a block stamp needs a map that takes walls");
-          return write_faces(tm, place_wall_stamp(ts, coord_param(p), view_heading::north, block->id,
-                                     p.get_as<int32_t>("variant"_key, -1), tm.seed(), region,
-                                     p.get_as<int32_t>("level"_key, 0)));
-        }
         return paint_reply(tm, place_stamp(tm, ts, coord_param(p), p.get_as<int32_t>("group"_key, 0),
             p.get_as<int32_t>("variant"_key, -1), tm.seed(), region));
       },
-      "Place stamp group {group} (or its part {region} [col, row, cols, rows]) with its anchor at {x, y}; {variant} -1 (default) picks a random one. A block "
-      "stamp stands on {level} (default 0) and takes a map with walls. Returns the "
+      "Place stamp group {group} (or its part {region} [col, row, cols, rows]) with its anchor at {x, y}; {variant} -1 (default) picks a random one. Returns the "
       "changed \"cells\"/\"ids\".");
   method_of(
       "erase",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
         if (const face_ref at = face_param(p); !at.is_default()) {
-          const std::vector<tile_coord> cells = unpack_cells(ints_param(p, "cells"_key));
-          const tileset_asset* ts = session_tileset(tm);
-          if (!ts || p.get_as<bool>("single_piece"_key, false))
-            return set_wall(tm, cells, 0, page_param(p), at);
-          const page_scope scope{tm, page_param(p)};
-          std::vector<wall_write> writes;
-          for (tile_coord c : cells)
-            writes.push_back({c, at, 0});
-          return write_faces(tm, with_whole_blocks(tm, *ts, std::move(writes)));
+          return set_wall(tm, unpack_cells(ints_param(p, "cells"_key)), 0, page_param(p), at);
         }
         const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         return paint_reply(tm, erase_cells(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
             !p.get_as<bool>("single_piece"_key, false)));
       },
-      "Clear {cells}; a cell of an intact stamp or block clears the whole one unless {single_piece}. Returns the changed "
+      "Clear {cells}; a cell of an intact stamp clears the whole one unless {single_piece}. Returns the changed "
       "\"cells\"/\"ids\".");
   method_of(
       "fill",

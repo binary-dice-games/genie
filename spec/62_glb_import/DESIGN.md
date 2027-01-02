@@ -17,8 +17,9 @@ order), `spec/07_rendering/DESIGN.md` (normal maps, `emissive`).
 - Two outputs from one render: **sprites** (atlas + animated prefab, any
   number of directions) and a **tileset** whose stamps paint the object onto a
   tilemap's volume, tile by tile, animated or not.
-- **Block stamps**: a stamp that covers three sides of a box of cells, which
-  an object seen in an isometric view needs (section 5).
+- **Buildings**: one picture per direction for a box of cells, which
+  an object seen in an isometric view needs (`spec/75_buildings/DESIGN.md`
+  section 7.4).
 - A fix of the tile toolchains for sliced animations (section 6).
 
 Not in scope: realtime 3D, turning a painted object with the camera
@@ -112,60 +113,11 @@ on the **Wall** surface, whose rows rise a level each. **`overhead`** is an
 ordinary floor stamp.
 
 **`isometric`.** No flat stamp works: genie draws a tilemap's tiles as faces of
-cubes. The object gets a box of `W x D x H` cells around it. The render is
-projected back onto the three faces of that box the view shows, south,
-east and top; drawing those faces reproduces the render exactly. The draw
-order then handles the object as it does any block.
-
-With `ground = (x - y, x + y) / sqrt(2)`, screen right is `u = ground.x` and
-down is `v = ground.y / 2 - z`. Each face texel's `(u, v)` is looked up in the
-supersampled render, so nothing is filtered twice. Normals stay in camera
-space, since genie does not turn the normals of walls and raised floors there.
-
-One box serves every clip of a direction, so clips can replace one another.
-
-### Block stamps
-
-A block stamp is a stamp whose layout is the box unfolded, with the field
-`block_depth` = D > 0:
-
-```
-          W        D
-      +--------+------+
-   D  |  top   | empty|      size = [W + D, D + H]
-      +--------+------+
-   H  | south  | east |
-      +--------+------+
-```
-
-The top's rows run north to south. The south face's columns run west to east
-and the east face's **south to north**, so its first column joins the south
-face at the corner; their rows go from the top level down.
-
-Why a layout of an ordinary stamp rather than a new kind of group or a list of
-placements: one sliced image, one animation, one entry in the Tiles panel with
-a readable preview; ids, variants, weights, picking and the Inspector's tile
-properties work unchanged; and the baked format gains one integer.
-
-- `anchor` is a cell of the top face, i.e. of the footprint. Default: the front
-  left one.
-- The corner without a face must be empty: the bake fails otherwise.
-- The importer anchors blocks at the middle of the footprint, where the
-  model's origin is.
-- `block_placement()` maps a layout cell to its cell, face and level;
-  `place_wall_stamp()` uses it for a block whatever the heading, so the
-  painting tools, MCP and scripts share it. A block ignores the painted
-  surface (Floor, Wall, ...): it stands on the active level.
-- A `region` (part of the stamp chosen in the panel) places only those pieces,
-  where the whole block would have them.
-- `find_block()` gives every piece of the intact block a face belongs to; the
-  eraser removes it whole (Shift: one piece), as for flat stamps. With a block
-  as the brush, the eraser takes the block standing over the hovered cell
-  (`find_block_over()`) and spares the ground there.
-- Blocks need a map that takes walls (Cell Divisions 1). Elsewhere placing one
-  changes nothing, and MCP and scripts report it.
-
-Baked format: `block_depth` per group, `kTilesetFormatVersion` 3.
+cubes. `--output building` writes a building instead, which is drawn as one upright
+picture (`spec/75_buildings/DESIGN.md` section 7.4); `both` writes the sprite only
+and `tileset` is refused. Until spec 75 a *block stamp* cut the render over three faces
+of a box. It was removed: no project used it, its art is hard to draw by hand, and
+it was right for one view direction only.
 
 ## 6. Sliced animations
 

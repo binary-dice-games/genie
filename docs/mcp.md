@@ -203,8 +203,7 @@ Objects that belong to a prefab instance cannot be deleted or reparented
 
 Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
 `TilemapComponent` with a terrain group (random variants and automatic
-transitions), a stamp group (a [block stamp](tilemaps.md#block-stamps) stands on
-`level`), one exact `tile` by id or name, or `erase`, over a `rect`
+transitions), a stamp group, one exact `tile` by id or name, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
 and the cells left without an exact transition tile. `paint_blocks` fills cells
 with a [block](tilemaps.md#blocks) (`shape`, `color`, `turns`, `flipped`, `sides` of a
@@ -212,6 +211,10 @@ thin wall, `collision`) on `height` levels from `level`, or only changes colors
 (`recolor`) or removes blocks (`erase`); it needs no tileset. `list_block_shapes`
 (read only) names the shapes and the sides each shows, and `export_block_guides
 {size?}` writes their reference tiles into the project (not undoable).
+`place_buildings {buildings: [{name, x, y, level?, facing?, variant?}]}` places
+[buildings](tilemaps.md#buildings) of the tileset and returns those refused because
+another is in the way; `remove_buildings` removes whole ones; `export_building_guides`
+writes their outlines to paint over (not undoable).
 
 **Detailing a block-out.** Build a level from plain blocks, then ask the agent to
 paint it ("make the red blocks brick houses with doors and windows, the green ones

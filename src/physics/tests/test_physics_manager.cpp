@@ -723,7 +723,21 @@ std::shared_ptr<genie::tileset_asset> physics_tileset() {
   add(5, "RampLeft", {0.0f, 0.25f});
   add(6, "None");
   add(7, "Full"); // for tests that need two kinds of them
-  def.next_tile_id = 8;
+  // Building 8: 3 x 2 cells, one level, open at its south-east corner.
+  genie::tile_group house;
+  house.id = 1;
+  house.name = "house";
+  house.kind = genie::tile_group_kind::Building;
+  house.box = {3, 2, 1};
+  house.solid = {"###", "##."};
+  house.variants = {{8}};
+  def.groups.push_back(house);
+  genie::tile_def look;
+  look.id = 8;
+  look.group = 1;
+  def.tiles.push_back(look);
+  def.next_group_id = 2;
+  def.next_tile_id = 9;
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   ts->set_definition(def);
   (*ts)["state"_key] = "loaded"_key;
@@ -2589,4 +2603,40 @@ TEST_F(CollisionLayerTest, CastsMeetTheLayersTheyAskFor) {
   EXPECT_EQ(swept->object_id.id, player.obj->id().id);
   options.layers = "Default";
   EXPECT_EQ(first(), 0u);
+}
+
+// ── Buildings (spec/75_buildings/DESIGN.md section 5) ────────────────────────
+
+TEST_F(PhysicsManagerTest, ABuildingStopsABodyButForItsOpenCells) {
+  auto [sc, lyr] = make_scene();
+  auto map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+  map->set_tiles({{4, 0}}, {8}, std::nullopt, {genie::tile_face::building_south, 0});
+  // Two bodies come from the east, in its rows 0 and 1.
+  const auto walker = [&](const char* name, float y) {
+    auto obj = make_object_with_pose(name, 9.0f, y);
+    auto rb = add_rigidbody(*obj, "Dynamic"_key);
+    (*rb)["width"_key] = 0.5f;
+    (*rb)["height"_key] = 0.5f;
+    (*rb)["gravity_scale"_key] = 0.0f;
+    rb->set_linear_velocity(-4.0f, 0.0f);
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return std::pair{obj, rb};
+  };
+  const auto [north, north_body] = walker("North", 0.5f);
+  const auto [south, south_body] = walker("South", 1.5f);
+  for (int i = 0; i < 120; ++i) {
+    north_body->set_linear_velocity(-4.0f, 0.0f);
+    south_body->set_linear_velocity(-4.0f, 0.0f);
+    physics->debug_step(*sc, kFixedDt);
+  }
+  EXPECT_NEAR(position_x(*north), 7.25f, 0.1f); // at the wall, x = 7
+  EXPECT_NEAR(position_x(*south), 6.25f, 0.1f); // in the open cell, x 6 to 7
+
+  map->set_tiles({{4, 0}}, {0}, std::nullopt, {genie::tile_face::building_south, 0});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
 }

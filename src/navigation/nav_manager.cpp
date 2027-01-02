@@ -7,6 +7,7 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/building_index.hpp"
 #include "src/scene/block_shape.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
@@ -492,6 +493,11 @@ void gather_blocks(std::vector<level_item>& levels, std::vector<poly_item>& bloc
       out.push_back(world.apply(p));
     return out;
   };
+  std::set<std::pair<std::int32_t, std::int32_t>> anchors;
+  for (const placed_building& b : map.buildings(&ts).all())
+    if (const tile_coord chunk = tile_grid::chunk_of(b.at); anchors.insert({chunk.x, chunk.y}).second)
+      for (const building_footprint& f : tilemap_chunk_building_collision(map, ts, chunk))
+        blocking.push_back({world_poly(f.polygon), base + f.level});
   for (const std::int32_t at : map.block_levels()) {
     const std::int32_t level = base + at;
     slope_map slopes;
@@ -816,6 +822,8 @@ bake_plan gather_bake(scene& sc, const nav_bake_params& params, asset_manager* a
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
     for (const face_ref& at : map.filled())
       td.top_level = std::max(td.top_level, base + at.level + (at.face == tile_face::block ? 1 : 0));
+    for (const placed_building& b : map.buildings(&ts).all())
+      td.top_level = std::max(td.top_level, base + b.level + b.size[2]);
     // Levels: cells of other levels are walkable where a floor or ramp is;
     // ramp cells link a level to the next.
     gather_levels(td.levels, map, ts, base);
