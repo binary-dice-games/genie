@@ -8,6 +8,10 @@ void main() {
   float visible = genie_visible(v_uv);
   float explored = genie_explored(v_uv);
   if (visible > 0.999) { pp_finish(c); return; }
+  if (explored <= 0.0) { // never seen: nothing to remember, so nothing to blur
+    pp_finish(vec4(mix(fog_color, c.rgb, visible), mix(1.0, c.a, visible)));
+    return;
+  }
   vec3 memory = remembered(v_uv, c.rgb);
   if (blur > 0.0) {
     for (int i = 0; i < 12; ++i) {
