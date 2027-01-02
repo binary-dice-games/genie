@@ -458,6 +458,43 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     and `play_at()` 0.7: what sounds together needs room.
 - **Try:** another *Max Distance* for the torches, 130: a hall becomes silent between them.
 
+## Step 11: levels 4 to 9 and the King
+
+- **Goal:** the whole way down: six larger levels, each with something new, and an end worth reaching.
+- **Did:**
+  - *Plans* `art/levels/level_4.txt` to `level_9.txt`. `tools/paint_level.py` learned new signs for a second raised floor: `Q` for the platform,
+    `}` and `{` for the ramps up to it, `W` for the walls around it. What stands on a platform is a word, such as `25,13 shrine`.
+  - *Scene* of each level: *Tilemap > Color* 0.72, 1, 0.72 for the greenish stone of levels 4 to 6, and 1, 0.72, 1 for the violet of 7 to 9.
+  - *Prefab* `torch_blue`: a `torch`, *Unpack Prefab*; child `Glow`, *Light > Color* 0.25, 0.69, 1; child `Flame`, *Sprite > Shader*
+    `shaders/strain.shader` with *hue* 0.5, *saturation* 1; saved as a new prefab.
+  - *Prefab* `king`: *Script > Holds* `key`. `monster.py` drops it where he falls.
+  - *Music* in `tools/make_audio.py`: `halls`, `depths` and `king`. *Script > Music* on the `LevelUi` of each level names its own; `music.py`
+    changes to `king` when he wakes.
+  - Level 8 is a maze from a small program of ours, tried with one random number after the other until the plan check had nothing to say.
+
+![Levels 4 to 9, lit and from above](images/28_levels.png)
+![The Shrine: shamans shoot from the platform](images/29_shrine.png)
+![The Well: two raised floors around the bottom](images/30_well.png)
+![The King](images/31_king.png)
+
+- **Why:**
+  - **The color of the stone is one field.** The tiles are the same in all nine levels.
+  - **A blue flame needs the shader.** A *Color* only multiplies, and orange times blue is nearly black. `strain.shader` turns the hue, as for
+    the monsters.
+  - **Nothing stops the King.** A hit stops every other monster for 0.2 seconds. Four heroes would have held him in place until he fell.
+- **Check:** `tests/check_levels.py` knows the second floor: nobody looks from a platform over a wall into the next room, and a torch up there has
+  a wall behind it. `tests/play.py level_4` to `level_9` walk the whole way, with the monsters taken away: with them each run was another one.
+  The King is fought for real. The test player lost 0 to 60 health to him and won in 14 to 32 seconds.
+- **Learned:**
+  - **Look at who hits how hard before you place him.** A fire orc takes 15 health a blow even through two shields. Three of them in the first
+    passage of level 8 ended every run there. Buildings near the start make common ones now.
+  - **Levels are for heroes who come from the level above.** The same knight fell early in level 8 with nothing, and got far with the
+    whetstones, shields and boots that levels 1 to 7 give. So the test of level 9 continues a saved run.
+  - **A wall hides as many rows behind it as it has floors.** So only the walls beside platforms are high.
+  - **A folder called `buildings` was not in git:** the repository ignores `build*`. The game could not be baked from a fresh copy, and here
+    nothing showed it. Since then we bake from a copy of what is pushed.
+- **Try:** *Holds* `spare-torch` for an orc of the barracks: one more reason to fight it.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing. Suggestions are in the [TDD](TDD.md#8-risks-and-engine-gaps).
@@ -493,6 +530,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 27 | A test for the pause when a gamepad's battery is empty | It can: `send_input` takes `{"type": "gamepad", "gamepad": 2, "connected": false}` | Reported as missing after a search for the wrong word; `docs/mcp.md` has it | no gap: my mistake |
 | 28 | One source for several sounds | `source.sound_name = 'b.wav'; source.play()` plays the sound the source played first, always. With `set_sound_name(name=...)` a new one is heard, but not while the old one still sounds: that begins again | A project with tones of 300, 900 and 1500 Hz, recorded. The cause: `audio_source::resolved_sound()` keeps what it once found, and `audio_manager::start_or_update_source()` only rewinds. Platformer, chess and billiards set it like this; in a recording of the platformer, each jump sounds like a landing | closed in `main` while we reported it (`187af1df`): `play()` takes the new sound |
 | 29 | Sounds of things that are gone at once | A sound is cut off when its object is destroyed; `genie.audio` has music for scripts, but no single sound, neither with a place nor without. No pitch either, so each variant is a file | The same recording: 0.2 of a second were heard of one | closed: `main` brought `genie.audio.play_sound()`; we added `play_sound_at()`, and a pitch for both |
+| 30 | Trying a value of a script while the game runs | A Param changed in a running game (Inspector or MCP `set_fields`) is stored in the component, but the running script keeps the old value; no message, and `docs/scripting.md` does not say so | *Nobody Is Hurt* of a level switched on by `set_fields`: `get_object` showed it on, the knight still died. `script_runtime.cpp` reads the params only when it makes the instance | open: for you to decide. Proposal: a changed param is set on the running instance before its next tick, and a callback `on_param_changed(name)` tells the script, if it has one. The tests do without: they continue a saved run |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

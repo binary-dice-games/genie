@@ -5,11 +5,16 @@ import scripts.arcade.run as run
 
 
 class Music(Behaviour):
-    music: str = Param('cellars', options=['title', 'cellars'])
+    music: str = Param('cellars', options=['title', 'cellars', 'halls', 'depths'])
 
     def on_start(self):
         self.subscribe('level_result', self.on_result)
+        self.subscribe('monster_wakes', self.on_wakes)
         self.play(self.music)
+
+    def on_wakes(self, event):
+        if event['params']['kind'] == 'king':
+            self.play('king')
 
     def on_result(self, event):
         if event['params']['last']:

@@ -21,6 +21,7 @@ class Monster(Behaviour):
     reach: float = Param(0.9, hint='Cells')
     pause: float = Param(1.0, 'Time Between Hits', hint='Seconds')
     reload: float = Param(2.0, 'Time Between Shots', hint='Seconds, for who shoots')
+    holds: str = Param('', hint='What it leaves besides coins, such as key; empty: nothing')
 
     def on_create(self):
         self.think_in = random.random() * 0.3       # not all in the same frame
@@ -42,6 +43,7 @@ class Monster(Behaviour):
         """Said by who makes the monster."""
         self.far = far
         self.kind = kind
+        self.strain = strain
         self.awake = awake
         self.numbers = data.monster(kind, strain)
         self.health = self.numbers['health']
@@ -89,8 +91,8 @@ class Monster(Behaviour):
             return
         here, there = self.object.pose.position, hero.pose.position
         clear = self.level() == int(there.z // CELL) and self.way_is_clear(here, there)
-        if not self.awake:
-            self.awake = clear and away < self.wakes
+        if not self.awake and clear and away < self.wakes:
+            self.wake()
         if not self.awake:
             return
         if clear:
@@ -107,6 +109,11 @@ class Monster(Behaviour):
         elif not self.ticket:
             self.ticket = genie.nav.request_path(self.scene, here.x, here.y, there.x, there.y, start_level=self.level(),
                                                  end_level=int(there.z // CELL), allow_drops=True)
+
+    def wake(self):
+        if not self.awake:
+            self.awake = True
+            genie.publish('monster_wakes', kind=self.kind)
 
     def keep_away(self, hero, here, there, away):
         """Who shoots comes near enough, steps back from who comes too near, and shoots in between."""
@@ -217,16 +224,19 @@ class Monster(Behaviour):
         if self.health <= 0:
             return
         self.health -= strength
-        self.awake = True
+        self.wake()
         self.flash = 0.1
         self.object.get_component('SpriteComponent').shader_params.flash = [1.0]
-        self.prey = None
+        if self.strain != 'king':                   # nothing holds the King
+            self.prey = None
         sounds.play_at(self.object, 'hit')
         self.say(0.6)
         if self.health > 0:
-            self.stop = 0.2
-            self.show('hurt', loop=False)
+            if self.strain != 'king':
+                self.stop = 0.2
+                self.show('hurt', loop=False)
         else:
+            self.prey = None
             self.object.tags = ''
             self.object.rigidbody.set_linear_velocity(0, 0)
             self.object.rigidbody.collides_with = 'None'
@@ -237,6 +247,8 @@ class Monster(Behaviour):
         """Coins for its points, and now and then food."""
         here = self.object.pose.position
         pickup.drop(here.x, here.y, here.z, 'coins', self.numbers['points'], data.GOES)
+        if self.holds:
+            pickup.drop(here.x - 12, here.y, here.z, self.holds)
         if random.random() < data.DROPS_FOOD:
             pickup.drop(here.x + 8, here.y, here.z, 'food', 0, data.GOES)
 

@@ -1,0 +1,90 @@
+################################################
+################################################
+################################################
+################################################
+################################################
+################################################
+################################################
+#####WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW#####
+#####WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW#####
+#####WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW#####
+#####WWWQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQWWW#####
+#####WWWQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQWWW#####
+#####WWWQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQWWW#####
+#####WWWQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQWWW#####
+#####WWWQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQWWW#####
+#####WWWQQQQQPPPPPPPPPPPPPPPPPPPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPPPPPPPPPPPPPPPPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPPPPPPPPPPPPPPPPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPPPPPPPPPPPPPPPPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPPPPPPPPPPPPPPPPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP..T......T.*PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP.*..........PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP............PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP...k........PPP}}QQQQQWWW#####
+#####WWWQQQQQPPPPP........3...PPP}}QQQQQWWW#####
+#####WWWQQQQQPPPPP............PPP}}QQQQQWWW#####
+#####WWWQQQQQPPPPP............PPP}}QQQQQWWW#####
+#####WWWQQQQQPPPPP............PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP.....k......PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP<<..........PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP<<..........PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP<<..........PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP<<..........PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP............PPPPPQQQQQWWW#####
+#####WWWQQQQQPPPPP............PPPPPQQQQQWWW#####
+#####WWW............*.......*...........WWW#####
+#####WWW...*............................WWW#####
+#####WWW.*........................1.....WWW#####
+#####WWW......g.........................WWW#####
+#####WWW..............................*.WWW#####
+#####WWW................................WWW#####
+##########..##########...#######################
+##########==##########...#######################
+##########*.##########...#######################
+##..T........T.###.T........T.##################
+##.............###............##################
+##.3...........###c...........##################
+##.............###............##################
+##.............###............##################
+##.............###............##################
+##....%%%......###.....@......##################
+##....%%%......###............##################
+##.............###..........*.##################
+##...........*.###............##################
+##.............###xx..........##################
+################################################
+10,10 torch
+24,10 torch
+38,10 torch
+22,12 burrow:cave
+38,12 treasure:200
+16,15 torch
+31,15 torch
+37,15 food
+22,16 shrine:common
+29,17 shaman:cave
+10,20 food
+15,20 potion-red
+29,20 star
+19,21 food
+9,24 hut:giant
+26,24 cave
+37,30 hut:cave
+11,32 key
+31,33 shield
+38,33 quiver
+14,34 treasure:200
+20,35 coins:50
+28,35 coins:50
+11,36 food
+9,37 coins:50
+34,37 fire
+14,38 fire
+38,39 potion-red
+10,43 food
+3,46 cave
+18,46 potion-blue
+28,52 food
+13,53 food
+18,54 coins:50

@@ -150,7 +150,8 @@ The kit has none. `tools/make_audio.py` makes the sounds and the music, as in th
   What is heard often (hits, voices) differs a little in pitch each time; a larger monster is deeper.
 - **Echo:** one room echo for all effects, so the dungeon sounds like one place.
 - **Music:** low and slow, square and triangle waves and a drum; 90 beats a minute in the cellars, 120 for the King.
-  Loops of 30 to 60 s. So far: title, cellars, and two that are heard once, `over` and `won`. The others come with their levels.
+  Loops of 30 to 60 s. `title`; `cellars`, `halls` and `depths` for three levels each; `king` from when he wakes; and two that are
+  heard once, `over` and `won`.
 
 ## 9. Asset list
 

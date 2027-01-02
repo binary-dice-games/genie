@@ -238,6 +238,8 @@ others: food when he is whole, a fourth blue potion, a power he has three times.
 - Every new thing is shown alone and safely first, then with enemies.
 - **Ways are two cells wide or more.** Giants and the King fit through two cells. Through a single one no monster finds
   its way: a hole for heroes and weapons only.
+- **The King** sleeps in his hall behind two gates, each with its lever in another wing. A hit does not stop him, as it
+  stops the others. His music begins when he wakes.
 - **Look:** levels 1 to 3 blue-gray stone and warm torches, 4 to 6 greenish stone, 7 to 9 violet stone and cold
   blue torches. The same tiles, tinted.
 - **More players, more enemies:** each player after the first raises the limit of every building by 2.

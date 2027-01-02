@@ -90,7 +90,7 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 |---|---|---|---|
 | `hero` | Rigidbody `Dynamic`, *Density* 1000 (or a crowd pushes it away), Floor Agent, Light, Vision, ring sprite below | `Hero` | `hero`; `fallen` or `below` once it is out |
 | `monster` | Rigidbody `Dynamic`, Floor Agent, Sight Target with *Hide When Unseen*; sprite shader `strain` | `Monster` | `monster`, `target` |
-| `king` | as `monster`, size 3, and a child `Crown` | `Monster` | `monster`, `target` |
+| `king` | as `monster`, size 3, and a child `Crown`. *Holds* `key`, which he leaves | `Monster` | `monster`, `target` |
 | `building` | Rigidbody `Kinematic`, Nav Blocking, Occluder, 2 x 2 cells | `Building` | `building`, `target` |
 | `shot`, `fireball` | Rigidbody `Dynamic`, Floor Agent; the fireball also a Light | `Shot` | |
 | `spell` | as `fireball`, on the layer of the monsters' shots | `Shot`, *Hits* `hero` | |
@@ -100,7 +100,7 @@ Positions are the feet. Bodies are `Circle`, *Fixed Rotation*, friction 0.
 | `gate`, `gate_side` | The same without an Occluder. Two cells wide. Its name, such as `Gate1`, is what a lever opens | `Gate` | `gate` |
 | `crate` | Rigidbody `Kinematic` on the layer `Building`, Nav Blocking. Also the pot | `Crate` | `target` until it is broken |
 | `chest` | Rigidbody `Static`. Of wood or iron | `Chest` | `chest` |
-| `spikes`, `lever`, `torch`, `stairs` | Trigger; torch and stairs a Light | one each | |
+| `spikes`, `lever`, `torch`, `torch_blue`, `stairs` | Trigger; torches and stairs a Light. The blue flame is a hue of `strain` | one each | |
 | `level_ui` | HUD, title, result, pause | `Hud`, `Result`, `GameMenu` | |
 | `settings_panel`, `player_panel`, `button` | Game UI components; the settings are in the menu and in every level | `button`: `Button` | |
 
@@ -239,8 +239,8 @@ Note how the light passes over the low walls of the room: that is why rooms with
 8. ~~**Levels 1 to 3**, HUD, result.~~ Done: the scenes `level_1` to `level_3`.
    *First playable version, for your review.*
 9. ~~Menus, hero selection, scores, saving.~~ Done: the scene `menu`. *You judge the menus, and whether names are easy to enter.*
-10. ~~Sounds and music.~~ Done, but for the music of the deeper levels and the King, which comes with them. *You listen to it.*
-11. **Levels 4 to 9**, the King.
+10. ~~Sounds and music.~~ Done. *You listen to it.*
+11. ~~**Levels 4 to 9**, the King.~~ Done: the scenes `level_4` to `level_9`. *You judge how hard they are.*
 12. Touch controls, built game, finished checklist.
 
 ## 10. Testing

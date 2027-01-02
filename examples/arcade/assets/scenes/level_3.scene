@@ -180,8 +180,8 @@
           "fields": {
             "name": "Map"
           },
-          "id": "#ec1da4e5",
-          "key": "#6f3ab3a6"
+          "id": "#03e52d5e",
+          "key": "#9d1ebd6a"
         },
         {
           "children": [],
@@ -191,7 +191,7 @@
               "class": "AgentInfoComponent",
               "fields": {
                 "authored_by": "#c424f79f",
-                "description": "Follows the heroes. Its effect hides what they have not seen."
+                "description": "Follows the heroes, and hears what is near. Its effect hides what they have not seen."
               }
             },
             {
@@ -262,8 +262,8 @@
             "name": "Camera",
             "sibling_order": 1
           },
-          "id": "#9c4289b1",
-          "key": "#a6d742b6"
+          "id": "#2739b4fc",
+          "key": "#498259ed"
         },
         {
           "children": [],
@@ -295,8 +295,8 @@
             "name": "Ambient",
             "sibling_order": 2
           },
-          "id": "#f981cf0f",
-          "key": "#fd38fba9"
+          "id": "#eac4e483",
+          "key": "#e0ce8965"
         },
         {
           "children": [],
@@ -347,8 +347,8 @@
             "name": "Start",
             "sibling_order": 3
           },
-          "id": "#ca2f8e69",
-          "key": "#4ebd3ae8"
+          "id": "#1d3a3c8b",
+          "key": "#4182b434"
         },
         {
           "children": [],
@@ -382,7 +382,7 @@
                               "$obj": {
                                 "fields": {
                                   "more": 90.0,
-                                  "next": "",
+                                  "next": "scenes/level_4.scene",
                                   "title": "3 - THE BALCONY"
                                 }
                               }
@@ -401,8 +401,8 @@
             "name": "Level",
             "sibling_order": 4
           },
-          "id": "#59d9f5a4",
-          "key": "#bf9d271f"
+          "id": "#c28d4c94",
+          "key": "#249ed3ab"
         },
         {
           "children": [
@@ -427,7 +427,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#0abf05be",
+              "id": "#95c9623e",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -461,7 +461,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#ca00298a",
+              "id": "#f317f669",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -498,7 +498,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#4f47c121",
+              "id": "#b7d01506",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -517,10 +517,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -534,7 +534,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -573,7 +573,7 @@
             "name": "Torch1",
             "sibling_order": 5
           },
-          "id": "#e909750a",
+          "id": "#1d4670a8",
           "key": "Torch1"
         },
         {
@@ -599,7 +599,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#c4311b88",
+              "id": "#23bfe5c7",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -633,7 +633,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#6ee8aeab",
+              "id": "#ddd5f553",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -670,7 +670,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#fb53e36a",
+              "id": "#35963645",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -689,10 +689,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -706,7 +706,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -745,7 +745,7 @@
             "name": "Torch2",
             "sibling_order": 6
           },
-          "id": "#21dfce26",
+          "id": "#61f92d54",
           "key": "Torch2"
         },
         {
@@ -771,7 +771,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#7625fb65",
+              "id": "#c0532ab7",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -805,7 +805,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#ccb121ae",
+              "id": "#d68620d7",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -842,7 +842,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#ae7420fe",
+              "id": "#103209ad",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -861,10 +861,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -878,7 +878,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -917,7 +917,7 @@
             "name": "Torch3",
             "sibling_order": 7
           },
-          "id": "#f708991b",
+          "id": "#100ae06a",
           "key": "Torch3"
         },
         {
@@ -943,7 +943,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#b05b9870",
+              "id": "#d6e50a99",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -977,7 +977,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#027fcb96",
+              "id": "#50a235ed",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1014,7 +1014,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#376edb82",
+              "id": "#82822909",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1033,10 +1033,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1051,7 +1051,7 @@
                 "overrides": ". ScriptComponent slots\n",
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1094,7 +1094,7 @@
             "name": "Torch4",
             "sibling_order": 8
           },
-          "id": "#31b45258",
+          "id": "#da426853",
           "key": "Torch4"
         },
         {
@@ -1120,7 +1120,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#e79355dd",
+              "id": "#b05fa67a",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1154,7 +1154,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#270ffb39",
+              "id": "#115dc4b9",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1191,7 +1191,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#9813879e",
+              "id": "#4df320db",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1210,10 +1210,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1227,7 +1227,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1266,7 +1266,7 @@
             "name": "Torch5",
             "sibling_order": 9
           },
-          "id": "#b8aba051",
+          "id": "#04a90ab1",
           "key": "Torch5"
         },
         {
@@ -1292,7 +1292,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#fa048b61",
+              "id": "#c94c0df4",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1326,7 +1326,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#e30cc598",
+              "id": "#9e163d26",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1363,7 +1363,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#56952690",
+              "id": "#8fe66578",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1382,10 +1382,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1399,7 +1399,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1438,7 +1438,7 @@
             "name": "Torch6",
             "sibling_order": 10
           },
-          "id": "#5d0da094",
+          "id": "#bc37992f",
           "key": "Torch6"
         },
         {
@@ -1464,7 +1464,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#3576c241",
+              "id": "#e769c2a4",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1498,7 +1498,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#1c7b92f3",
+              "id": "#00876aad",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1535,7 +1535,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#cedd1d40",
+              "id": "#8fce3d37",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1554,10 +1554,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1571,7 +1571,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1610,7 +1610,7 @@
             "name": "Torch7",
             "sibling_order": 11
           },
-          "id": "#1e93b5ad",
+          "id": "#e4ae7b14",
           "key": "Torch7"
         },
         {
@@ -1636,7 +1636,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#2ca688b3",
+              "id": "#e1fda088",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1670,7 +1670,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#ddecfd52",
+              "id": "#f55db564",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1707,7 +1707,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#5a4286e9",
+              "id": "#7543a172",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1726,10 +1726,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1743,7 +1743,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1782,7 +1782,7 @@
             "name": "Torch8",
             "sibling_order": 12
           },
-          "id": "#db8d78f9",
+          "id": "#f70ae885",
           "key": "Torch8"
         },
         {
@@ -1808,7 +1808,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#5ddd39c3",
+              "id": "#b26c31e4",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -1842,7 +1842,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#5cfbcf81",
+              "id": "#dbcf985f",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -1879,7 +1879,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#5ddcf79f",
+              "id": "#4b8edd94",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -1898,10 +1898,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -1916,7 +1916,7 @@
                 "overrides": ". ScriptComponent slots\n",
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -1959,7 +1959,7 @@
             "name": "Torch9",
             "sibling_order": 13
           },
-          "id": "#a54fa143",
+          "id": "#1c656d0a",
           "key": "Torch9"
         },
         {
@@ -1985,7 +1985,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#f2b9573e",
+              "id": "#a80021be",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2019,7 +2019,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#0d572b66",
+              "id": "#7fe63019",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2056,7 +2056,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#965a478f",
+              "id": "#4d51af70",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2075,10 +2075,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2092,7 +2092,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2131,7 +2131,7 @@
             "name": "Torch10",
             "sibling_order": 14
           },
-          "id": "#4da51d9e",
+          "id": "#2fe069ee",
           "key": "Torch10"
         },
         {
@@ -2157,7 +2157,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#bca8ed20",
+              "id": "#abb6f3ed",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2191,7 +2191,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#f3660cfe",
+              "id": "#81a4e823",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2228,7 +2228,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#41abf6fb",
+              "id": "#9cd1276f",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2247,10 +2247,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2264,7 +2264,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2303,7 +2303,7 @@
             "name": "Torch11",
             "sibling_order": 15
           },
-          "id": "#91150899",
+          "id": "#62a13b80",
           "key": "Torch11"
         },
         {
@@ -2329,7 +2329,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#59ac50ce",
+              "id": "#504ba0e3",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2363,7 +2363,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#226c3448",
+              "id": "#1aa149ce",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2400,7 +2400,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#df3a8778",
+              "id": "#30cd07da",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2419,10 +2419,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2436,7 +2436,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2475,7 +2475,7 @@
             "name": "Torch12",
             "sibling_order": 16
           },
-          "id": "#e4e8711c",
+          "id": "#5ef333ee",
           "key": "Torch12"
         },
         {
@@ -2501,7 +2501,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#a5ba09e0",
+              "id": "#d06a6a39",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2535,7 +2535,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#ad3c86bf",
+              "id": "#2fcb2c93",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2572,7 +2572,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#2e7d4c93",
+              "id": "#23af657f",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2591,10 +2591,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2608,7 +2608,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2647,7 +2647,7 @@
             "name": "Torch13",
             "sibling_order": 17
           },
-          "id": "#da0a46d4",
+          "id": "#15326412",
           "key": "Torch13"
         },
         {
@@ -2673,7 +2673,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#c17486a9",
+              "id": "#1961b65b",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2707,7 +2707,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#62d0467e",
+              "id": "#4bef704b",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2744,7 +2744,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#af69bf9e",
+              "id": "#ecabe49c",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2763,10 +2763,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2780,7 +2780,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2819,7 +2819,7 @@
             "name": "Torch14",
             "sibling_order": 18
           },
-          "id": "#50f46417",
+          "id": "#db82e4c5",
           "key": "Torch14"
         },
         {
@@ -2845,7 +2845,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#0f5ff0e4",
+              "id": "#582d8cc6",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -2879,7 +2879,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#28545631",
+              "id": "#50056808",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -2916,7 +2916,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#be03ccd9",
+              "id": "#49ef8c9f",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -2935,10 +2935,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -2952,7 +2952,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -2991,7 +2991,7 @@
             "name": "Torch15",
             "sibling_order": 19
           },
-          "id": "#0cf17559",
+          "id": "#5f255985",
           "key": "Torch15"
         },
         {
@@ -3017,7 +3017,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#8b269412",
+              "id": "#8fcb2df2",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -3051,7 +3051,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#7fc9eec2",
+              "id": "#1cf1a8fc",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -3088,7 +3088,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#2923308a",
+              "id": "#2dadc50c",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -3107,10 +3107,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -3124,7 +3124,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -3163,7 +3163,7 @@
             "name": "Torch16",
             "sibling_order": 20
           },
-          "id": "#e91dabee",
+          "id": "#817d6982",
           "key": "Torch16"
         },
         {
@@ -3189,7 +3189,7 @@
               "fields": {
                 "name": "Holder"
               },
-              "id": "#bca7068e",
+              "id": "#d7d3fe37",
               "key": "#1366a8d0",
               "node": "#541d6b7b"
             },
@@ -3223,7 +3223,7 @@
                 "name": "Flame",
                 "sibling_order": 1
               },
-              "id": "#c5794da5",
+              "id": "#4a7b22a7",
               "key": "#47005a5c",
               "node": "#2e087105"
             },
@@ -3260,7 +3260,7 @@
                 "name": "Glow",
                 "sibling_order": 2
               },
-              "id": "#d7f9fde0",
+              "id": "#e8ae77ac",
               "key": "#2af46295",
               "node": "#9c23b54d"
             }
@@ -3279,10 +3279,10 @@
               "fields": {
                 "attenuation_model": "Linear",
                 "loop": true,
-                "max_distance": 130.0,
-                "min_distance": 20.0,
+                "max_distance": 260.0,
+                "min_distance": 40.0,
                 "sound_name": "audio/sfx/fire.ogg",
-                "volume": 0.8
+                "volume": 0.5
               }
             },
             {
@@ -3296,7 +3296,7 @@
               "fields": {
                 "prefab": "prefabs/torch.prefab",
                 "synced_nodes": "#2e087105 #541d6b7b #9c23b54d",
-                "synced_revision": "a58641b889e1d232"
+                "synced_revision": "dbb9a551a0fa69e0"
               }
             },
             {
@@ -3335,7 +3335,7 @@
             "name": "Torch17",
             "sibling_order": 21
           },
-          "id": "#1379d343",
+          "id": "#559b2c19",
           "key": "Torch17"
         },
         {
@@ -3447,7 +3447,7 @@
             "sibling_order": 22,
             "tags": "monster,target"
           },
-          "id": "#42f0cadf",
+          "id": "#01098b90",
           "key": "Rat"
         },
         {
@@ -3559,7 +3559,7 @@
             "sibling_order": 23,
             "tags": "monster,target"
           },
-          "id": "#ab880be3",
+          "id": "#bc57e994",
           "key": "#9c09507e"
         },
         {
@@ -3671,7 +3671,7 @@
             "sibling_order": 24,
             "tags": "monster,target"
           },
-          "id": "#66988964",
+          "id": "#d8357b29",
           "key": "#c40bce0d"
         },
         {
@@ -3783,7 +3783,7 @@
             "sibling_order": 25,
             "tags": "monster,target"
           },
-          "id": "#ea60dbfc",
+          "id": "#187e8f09",
           "key": "#980e90e0"
         },
         {
@@ -3895,7 +3895,7 @@
             "sibling_order": 26,
             "tags": "monster,target"
           },
-          "id": "#dff2920a",
+          "id": "#fea0be36",
           "key": "Goblin"
         },
         {
@@ -4007,7 +4007,7 @@
             "sibling_order": 27,
             "tags": "monster,target"
           },
-          "id": "#d6b737d5",
+          "id": "#2cfe5e24",
           "key": "#e218dcc4"
         },
         {
@@ -4119,7 +4119,7 @@
             "sibling_order": 28,
             "tags": "monster,target"
           },
-          "id": "#52322650",
+          "id": "#c521ba10",
           "key": "#e211577f"
         },
         {
@@ -4231,7 +4231,7 @@
             "sibling_order": 29,
             "tags": "monster,target"
           },
-          "id": "#d15687d1",
+          "id": "#811add04",
           "key": "#8613cec2"
         },
         {
@@ -4343,7 +4343,7 @@
             "sibling_order": 30,
             "tags": "monster,target"
           },
-          "id": "#0a2f459b",
+          "id": "#8110461e",
           "key": "#e60c171d"
         },
         {
@@ -4455,7 +4455,7 @@
             "sibling_order": 31,
             "tags": "monster,target"
           },
-          "id": "#3f768e98",
+          "id": "#c3452855",
           "key": "#fa0e7530"
         },
         {
@@ -4567,7 +4567,7 @@
             "sibling_order": 32,
             "tags": "monster,target"
           },
-          "id": "#00b8d3e2",
+          "id": "#94d4f407",
           "key": "#da07870b"
         },
         {
@@ -4671,7 +4671,7 @@
             "sibling_order": 33,
             "tags": "building,target"
           },
-          "id": "#9850d554",
+          "id": "#aad47838",
           "key": "Burrow"
         },
         {
@@ -4775,7 +4775,7 @@
             "sibling_order": 34,
             "tags": "building,target"
           },
-          "id": "#a3998826",
+          "id": "#6b6eb06c",
           "key": "#820108d0"
         },
         {
@@ -4879,7 +4879,7 @@
             "sibling_order": 35,
             "tags": "building,target"
           },
-          "id": "#e8583368",
+          "id": "#64eaa373",
           "key": "Hut"
         },
         {
@@ -4983,7 +4983,7 @@
             "sibling_order": 36,
             "tags": "building,target"
           },
-          "id": "#aab09fc9",
+          "id": "#8270ad87",
           "key": "#dbb1ec3c"
         },
         {
@@ -5009,7 +5009,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#dd0c2ab9",
+              "id": "#a920f89c",
               "key": "#93f04dd4",
               "node": "#041dc3ff"
             }
@@ -5083,7 +5083,7 @@
             "name": "Key",
             "sibling_order": 37
           },
-          "id": "#b0f4caaf",
+          "id": "#a76869d5",
           "key": "Key"
         },
         {
@@ -5109,7 +5109,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#e21fa94b",
+              "id": "#85e24788",
               "key": "#93f04dd4",
               "node": "#041dc3ff"
             }
@@ -5183,7 +5183,7 @@
             "name": "Key",
             "sibling_order": 38
           },
-          "id": "#b23c9cb7",
+          "id": "#34f189b9",
           "key": "#fb5e6132"
         },
         {
@@ -5280,7 +5280,7 @@
             "sibling_order": 39,
             "tags": "target"
           },
-          "id": "#37dc237b",
+          "id": "#ca0ddccd",
           "key": "Crate"
         },
         {
@@ -5377,7 +5377,7 @@
             "sibling_order": 40,
             "tags": "target"
           },
-          "id": "#f25bae1a",
+          "id": "#8cfffbff",
           "key": "#82934ca6"
         },
         {
@@ -5474,7 +5474,7 @@
             "sibling_order": 41,
             "tags": "target"
           },
-          "id": "#bd3de992",
+          "id": "#944b7a2c",
           "key": "#aa95ca35"
         },
         {
@@ -5571,7 +5571,7 @@
             "sibling_order": 42,
             "tags": "target"
           },
-          "id": "#a06c798e",
+          "id": "#ce431d2f",
           "key": "#9e98bf68"
         },
         {
@@ -5668,7 +5668,7 @@
             "sibling_order": 43,
             "tags": "target"
           },
-          "id": "#be2c7c3a",
+          "id": "#86efc38f",
           "key": "#869ad837"
         },
         {
@@ -5765,7 +5765,7 @@
             "sibling_order": 44,
             "tags": "target"
           },
-          "id": "#90651a67",
+          "id": "#438b2684",
           "key": "Pot"
         },
         {
@@ -5862,7 +5862,7 @@
             "sibling_order": 45,
             "tags": "target"
           },
-          "id": "#5c2245ce",
+          "id": "#7bafec3c",
           "key": "#9266e302"
         },
         {
@@ -5959,7 +5959,7 @@
             "sibling_order": 46,
             "tags": "target"
           },
-          "id": "#95065dad",
+          "id": "#e0516797",
           "key": "#8a691501"
         },
         {
@@ -6056,7 +6056,7 @@
             "sibling_order": 47,
             "tags": "target"
           },
-          "id": "#4f2822e6",
+          "id": "#3bd281b1",
           "key": "#ee6bf104"
         },
         {
@@ -6155,7 +6155,7 @@
             "sibling_order": 48,
             "tags": "chest"
           },
-          "id": "#bf7a4d2c",
+          "id": "#7aa8f661",
           "key": "Chest"
         },
         {
@@ -6254,7 +6254,7 @@
             "sibling_order": 49,
             "tags": "chest"
           },
-          "id": "#3195674a",
+          "id": "#0e4d2cb6",
           "key": "#edaf171c"
         },
         {
@@ -6353,7 +6353,7 @@
             "sibling_order": 50,
             "tags": "chest"
           },
-          "id": "#298dfd6b",
+          "id": "#cb6428e0",
           "key": "#cda75f77"
         },
         {
@@ -6379,7 +6379,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#1a82d351",
+              "id": "#ccf70af8",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6455,7 +6455,7 @@
             "name": "coins",
             "sibling_order": 51
           },
-          "id": "#5f8e113a",
+          "id": "#70d3dca6",
           "key": "coins"
         },
         {
@@ -6481,7 +6481,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#bc5e8725",
+              "id": "#cc192dcd",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6557,7 +6557,7 @@
             "name": "food",
             "sibling_order": 52
           },
-          "id": "#4ef1dbc7",
+          "id": "#daa148d1",
           "key": "food"
         },
         {
@@ -6583,7 +6583,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#119d5224",
+              "id": "#bca4510a",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6659,7 +6659,7 @@
             "name": "food",
             "sibling_order": 53
           },
-          "id": "#706599b9",
+          "id": "#4d9e6112",
           "key": "#93afc743"
         },
         {
@@ -6685,7 +6685,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#45c1b31f",
+              "id": "#6fba3510",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6761,7 +6761,7 @@
             "name": "star",
             "sibling_order": 54
           },
-          "id": "#0b08da39",
+          "id": "#788aa9cb",
           "key": "star"
         },
         {
@@ -6787,7 +6787,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#de43dc15",
+              "id": "#ca4123f1",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6863,7 +6863,7 @@
             "name": "coins",
             "sibling_order": 55
           },
-          "id": "#32fa7965",
+          "id": "#f959a626",
           "key": "#fc9dcfa7"
         },
         {
@@ -6889,7 +6889,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#37103bfa",
+              "id": "#f7bb3209",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -6965,7 +6965,7 @@
             "name": "treasure",
             "sibling_order": 56
           },
-          "id": "#7b19858f",
+          "id": "#45b11ade",
           "key": "treasure"
         },
         {
@@ -6991,7 +6991,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#75b73689",
+              "id": "#e92d0816",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7067,7 +7067,7 @@
             "name": "food",
             "sibling_order": 57
           },
-          "id": "#fb851021",
+          "id": "#b70c5ad8",
           "key": "#93b74c88"
         },
         {
@@ -7093,7 +7093,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#86489836",
+              "id": "#3c9eeed6",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7169,7 +7169,7 @@
             "name": "coins",
             "sibling_order": 58
           },
-          "id": "#64caa12b",
+          "id": "#e1494ef2",
           "key": "#dca5228c"
         },
         {
@@ -7195,7 +7195,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#65a58ab5",
+              "id": "#6962f41e",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7271,7 +7271,7 @@
             "name": "potion-blue",
             "sibling_order": 59
           },
-          "id": "#5d454901",
+          "id": "#2d1ce1fa",
           "key": "potion-blue"
         },
         {
@@ -7297,7 +7297,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#44915b6d",
+              "id": "#af722cf7",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7373,7 +7373,7 @@
             "name": "food",
             "sibling_order": 60
           },
-          "id": "#6fb314e6",
+          "id": "#d345935e",
           "key": "#9fb520d5"
         },
         {
@@ -7399,7 +7399,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#19049fa2",
+              "id": "#f6edfde8",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7475,7 +7475,7 @@
             "name": "boots",
             "sibling_order": 61
           },
-          "id": "#ac1c46a5",
+          "id": "#0ad1fe9a",
           "key": "boots"
         },
         {
@@ -7501,7 +7501,7 @@
               "fields": {
                 "name": "Picture"
               },
-              "id": "#53e19d77",
+              "id": "#4b945ee6",
               "key": "#93f04dd4",
               "node": "#5227de96"
             }
@@ -7577,7 +7577,7 @@
             "name": "treasure",
             "sibling_order": 62
           },
-          "id": "#ffbcedc4",
+          "id": "#46d81a13",
           "key": "#a70f42ca"
         },
         {
@@ -7684,7 +7684,7 @@
             "sibling_order": 63,
             "tags": "door"
           },
-          "id": "#34f67652",
+          "id": "#640a81c4",
           "key": "Door"
         },
         {
@@ -7792,7 +7792,7 @@
             "sibling_order": 64,
             "tags": "door"
           },
-          "id": "#574ef042",
+          "id": "#f33237bc",
           "key": "#d747c9c3"
         },
         {
@@ -7823,7 +7823,7 @@
               "fields": {
                 "name": "Glow"
               },
-              "id": "#2d83ecbf",
+              "id": "#ab27979b",
               "key": "#97fac9f0",
               "node": "#3b2b35d8"
             }
@@ -7887,7 +7887,7 @@
             "name": "Stairs",
             "sibling_order": 65
           },
-          "id": "#6e1d5e20",
+          "id": "#2b693370",
           "key": "Stairs"
         }
       ]
@@ -7939,7 +7939,7 @@
               "fields": {
                 "name": "Player1"
               },
-              "id": "#95bccfb2",
+              "id": "#c4d30d6b",
               "key": "#a35193a8",
               "node": "#a3daaf7f"
             },
@@ -7979,7 +7979,7 @@
                 "name": "Player2",
                 "sibling_order": 1
               },
-              "id": "#8f3ac600",
+              "id": "#afeae583",
               "key": "#86c141a4",
               "node": "#762de4ff"
             },
@@ -8019,7 +8019,7 @@
                 "name": "Player3",
                 "sibling_order": 2
               },
-              "id": "#4da1c239",
+              "id": "#6ee69899",
               "key": "#0d552f24",
               "node": "#3fd9d1ea"
             },
@@ -8059,7 +8059,7 @@
                 "name": "Player4",
                 "sibling_order": 3
               },
-              "id": "#306dc5ea",
+              "id": "#1824a232",
               "key": "#173d7908",
               "node": "#79a21db0"
             },
@@ -8100,7 +8100,7 @@
                 "name": "Keys",
                 "sibling_order": 4
               },
-              "id": "#ab0473fc",
+              "id": "#50513e47",
               "key": "#72472bc9",
               "node": "#eff7ea45"
             },
@@ -8138,7 +8138,7 @@
                 "name": "KeyIcon",
                 "sibling_order": 5
               },
-              "id": "#48cd54ae",
+              "id": "#15809627",
               "key": "#669ccd80",
               "node": "#657ba544"
             },
@@ -8177,7 +8177,7 @@
                 "name": "Points1",
                 "sibling_order": 7
               },
-              "id": "#fa0a723b",
+              "id": "#e58078d2",
               "key": "#b05769ff",
               "node": "#da59b304"
             },
@@ -8216,7 +8216,7 @@
                 "name": "Points2",
                 "sibling_order": 8
               },
-              "id": "#0dc633ea",
+              "id": "#e5cf8b04",
               "key": "#412cae1b",
               "node": "#6829ddff"
             },
@@ -8255,7 +8255,7 @@
                 "name": "Points3",
                 "sibling_order": 9
               },
-              "id": "#be5b8d00",
+              "id": "#25257f16",
               "key": "#afd7cea6",
               "node": "#ebe46be5"
             },
@@ -8294,7 +8294,7 @@
                 "name": "Points4",
                 "sibling_order": 10
               },
-              "id": "#58bcfd01",
+              "id": "#f965cb4e",
               "key": "#ecb6ee87",
               "node": "#692abeee"
             },
@@ -8334,7 +8334,7 @@
                 "name": "Time",
                 "sibling_order": 11
               },
-              "id": "#d08640a2",
+              "id": "#73de3e5b",
               "key": "#e4113af6",
               "node": "#51b34646"
             },
@@ -8372,7 +8372,7 @@
                 "name": "TorchIcon",
                 "sibling_order": 12
               },
-              "id": "#65933088",
+              "id": "#339750db",
               "key": "#1b5cb65a",
               "node": "#13b239c9"
             },
@@ -8410,7 +8410,7 @@
                 "name": "Icon11",
                 "sibling_order": 13
               },
-              "id": "#285a6b25",
+              "id": "#c3f814f2",
               "key": "#d397ab23",
               "node": "#e2beae4d"
             },
@@ -8448,7 +8448,7 @@
                 "name": "Icon12",
                 "sibling_order": 14
               },
-              "id": "#a42bb400",
+              "id": "#34faeadf",
               "key": "#61043c93",
               "node": "#e09c6155"
             },
@@ -8486,7 +8486,7 @@
                 "name": "Icon13",
                 "sibling_order": 15
               },
-              "id": "#42244f74",
+              "id": "#64710ff1",
               "key": "#d5c53063",
               "node": "#f72ed947"
             },
@@ -8524,7 +8524,7 @@
                 "name": "Icon14",
                 "sibling_order": 16
               },
-              "id": "#85224e77",
+              "id": "#dcdb3b2b",
               "key": "#fbf55b0f",
               "node": "#4ba6aeb5"
             },
@@ -8562,7 +8562,7 @@
                 "name": "Icon15",
                 "sibling_order": 17
               },
-              "id": "#2b28c174",
+              "id": "#1012e006",
               "key": "#304f0da9",
               "node": "#a256f2b7"
             },
@@ -8600,7 +8600,7 @@
                 "name": "Icon16",
                 "sibling_order": 18
               },
-              "id": "#afa789b7",
+              "id": "#d52e7b27",
               "key": "#00b9191e",
               "node": "#b260f74f"
             },
@@ -8638,7 +8638,7 @@
                 "name": "Icon17",
                 "sibling_order": 19
               },
-              "id": "#1ddf61eb",
+              "id": "#9ab28678",
               "key": "#63cc585e",
               "node": "#ff8ac7b9"
             },
@@ -8676,7 +8676,7 @@
                 "name": "Icon18",
                 "sibling_order": 20
               },
-              "id": "#16d51a39",
+              "id": "#5c57278a",
               "key": "#fa50bc19",
               "node": "#ea53d181"
             },
@@ -8714,7 +8714,7 @@
                 "name": "Icon19",
                 "sibling_order": 21
               },
-              "id": "#3590cb16",
+              "id": "#83cae661",
               "key": "#3d3dedd4",
               "node": "#4dc2b591"
             },
@@ -8752,7 +8752,7 @@
                 "name": "Icon21",
                 "sibling_order": 22
               },
-              "id": "#3f855a6d",
+              "id": "#77a8f4af",
               "key": "#7334a874",
               "node": "#b6796cfb"
             },
@@ -8790,7 +8790,7 @@
                 "name": "Icon22",
                 "sibling_order": 23
               },
-              "id": "#b9cd417e",
+              "id": "#fef1a236",
               "key": "#e5f89813",
               "node": "#16cab81b"
             },
@@ -8828,7 +8828,7 @@
                 "name": "Icon23",
                 "sibling_order": 24
               },
-              "id": "#4aaf0343",
+              "id": "#55902545",
               "key": "#b19ca311",
               "node": "#267c41d9"
             },
@@ -8866,7 +8866,7 @@
                 "name": "Icon24",
                 "sibling_order": 25
               },
-              "id": "#72fe5a7c",
+              "id": "#ad066d3a",
               "key": "#ed70b97e",
               "node": "#518ff45e"
             },
@@ -8904,7 +8904,7 @@
                 "name": "Icon25",
                 "sibling_order": 26
               },
-              "id": "#25b3bff2",
+              "id": "#7517896c",
               "key": "#be013db0",
               "node": "#8da50661"
             },
@@ -8942,7 +8942,7 @@
                 "name": "Icon26",
                 "sibling_order": 27
               },
-              "id": "#9946dbee",
+              "id": "#2c649c89",
               "key": "#a4bd606b",
               "node": "#b1145c73"
             },
@@ -8980,7 +8980,7 @@
                 "name": "Icon27",
                 "sibling_order": 28
               },
-              "id": "#51d070e2",
+              "id": "#4bdc36ad",
               "key": "#64c89429",
               "node": "#d4b998ac"
             },
@@ -9018,7 +9018,7 @@
                 "name": "Icon28",
                 "sibling_order": 29
               },
-              "id": "#ba2f3fb1",
+              "id": "#4f65bada",
               "key": "#8a7bf4a6",
               "node": "#5fce3bf3"
             },
@@ -9056,7 +9056,7 @@
                 "name": "Icon29",
                 "sibling_order": 30
               },
-              "id": "#d59e5f4e",
+              "id": "#144d0228",
               "key": "#5eec4b02",
               "node": "#971545b9"
             },
@@ -9094,7 +9094,7 @@
                 "name": "Icon31",
                 "sibling_order": 31
               },
-              "id": "#9b265d45",
+              "id": "#c70b59ab",
               "key": "#f1d0ad22",
               "node": "#f9ae7157"
             },
@@ -9132,7 +9132,7 @@
                 "name": "Icon32",
                 "sibling_order": 32
               },
-              "id": "#a1f63da9",
+              "id": "#93735544",
               "key": "#c931df56",
               "node": "#e6a1c9d0"
             },
@@ -9170,7 +9170,7 @@
                 "name": "Icon33",
                 "sibling_order": 33
               },
-              "id": "#9c40580a",
+              "id": "#f42c9c4b",
               "key": "#389517a3",
               "node": "#3a56806d"
             },
@@ -9208,7 +9208,7 @@
                 "name": "Icon34",
                 "sibling_order": 34
               },
-              "id": "#990074b4",
+              "id": "#fc43cb77",
               "key": "#5033a238",
               "node": "#b5828076"
             },
@@ -9246,7 +9246,7 @@
                 "name": "Icon35",
                 "sibling_order": 35
               },
-              "id": "#38bf1607",
+              "id": "#d9ca6792",
               "key": "#4c013628",
               "node": "#0a4d171b"
             },
@@ -9284,7 +9284,7 @@
                 "name": "Icon36",
                 "sibling_order": 36
               },
-              "id": "#2ef8cf4a",
+              "id": "#eb98f79b",
               "key": "#40d2dc30",
               "node": "#9de1791a"
             },
@@ -9322,7 +9322,7 @@
                 "name": "Icon37",
                 "sibling_order": 37
               },
-              "id": "#f0b51042",
+              "id": "#4e79f9fb",
               "key": "#3ca351cd",
               "node": "#6a72e1ef"
             },
@@ -9360,7 +9360,7 @@
                 "name": "Icon38",
                 "sibling_order": 38
               },
-              "id": "#87396918",
+              "id": "#a2e07e90",
               "key": "#6203ada2",
               "node": "#90594be8"
             },
@@ -9398,7 +9398,7 @@
                 "name": "Icon39",
                 "sibling_order": 39
               },
-              "id": "#e4e1b8b9",
+              "id": "#d2705507",
               "key": "#46d866cf",
               "node": "#8b2d6e0c"
             },
@@ -9436,7 +9436,7 @@
                 "name": "Icon41",
                 "sibling_order": 40
               },
-              "id": "#4276914d",
+              "id": "#3e483723",
               "key": "#3b82edc6",
               "node": "#d1b926fe"
             },
@@ -9474,7 +9474,7 @@
                 "name": "Icon42",
                 "sibling_order": 41
               },
-              "id": "#fd56186b",
+              "id": "#a2b7176d",
               "key": "#42b6e223",
               "node": "#ff1ed4e7"
             },
@@ -9512,7 +9512,7 @@
                 "name": "Icon43",
                 "sibling_order": 42
               },
-              "id": "#6f0496b8",
+              "id": "#0624a0fb",
               "key": "#9a5c6c66",
               "node": "#a257348c"
             },
@@ -9550,7 +9550,7 @@
                 "name": "Icon44",
                 "sibling_order": 43
               },
-              "id": "#46ce768e",
+              "id": "#c5ab629c",
               "key": "#21367771",
               "node": "#50aceab2"
             },
@@ -9588,7 +9588,7 @@
                 "name": "Icon45",
                 "sibling_order": 44
               },
-              "id": "#6b16000f",
+              "id": "#89c1354e",
               "key": "#0eb47604",
               "node": "#34a49287"
             },
@@ -9626,7 +9626,7 @@
                 "name": "Icon46",
                 "sibling_order": 45
               },
-              "id": "#aa96c482",
+              "id": "#a0288266",
               "key": "#ecf53481",
               "node": "#8b7215b1"
             },
@@ -9664,7 +9664,7 @@
                 "name": "Icon47",
                 "sibling_order": 46
               },
-              "id": "#83f91cc2",
+              "id": "#233c0187",
               "key": "#3a2ab86e",
               "node": "#6a3d2f2e"
             },
@@ -9702,7 +9702,7 @@
                 "name": "Icon48",
                 "sibling_order": 47
               },
-              "id": "#9a0b3a3e",
+              "id": "#da6c17bf",
               "key": "#7f3ac896",
               "node": "#bd748a3e"
             },
@@ -9740,7 +9740,7 @@
                 "name": "Icon49",
                 "sibling_order": 48
               },
-              "id": "#25af1b3c",
+              "id": "#3afbd1b7",
               "key": "#e66eaa84",
               "node": "#b7ea0620"
             },
@@ -9776,7 +9776,7 @@
                   "fields": {
                     "name": "Lost"
                   },
-                  "id": "#a9deab13",
+                  "id": "#7ff307aa",
                   "key": "#120440c1",
                   "node": "#5ff39d62"
                 },
@@ -9812,7 +9812,7 @@
                     "name": "Fill",
                     "sibling_order": 1
                   },
-                  "id": "#11517e0b",
+                  "id": "#2e9a0c68",
                   "key": "#37b6a229",
                   "node": "#dc86e7bc"
                 }
@@ -9840,8 +9840,8 @@
                   "fields": {
                     "catch_up_speed": 1.5,
                     "delay": 0.3,
-                    "delayed_fill": "#a9deab13",
-                    "fill": "#11517e0b",
+                    "delayed_fill": "#7ff307aa",
+                    "fill": "#2e9a0c68",
                     "max": 100.0,
                     "value": 100.0
                   }
@@ -9860,7 +9860,7 @@
                 "name": "Bar1",
                 "sibling_order": 49
               },
-              "id": "#53244aaa",
+              "id": "#90a074cd",
               "key": "#d7ecda9f",
               "node": "#0b48a7fd"
             },
@@ -9896,7 +9896,7 @@
                   "fields": {
                     "name": "Lost"
                   },
-                  "id": "#6a9311b9",
+                  "id": "#640281a4",
                   "key": "#5a42418b",
                   "node": "#73683792"
                 },
@@ -9932,7 +9932,7 @@
                     "name": "Fill",
                     "sibling_order": 1
                   },
-                  "id": "#b4e125d8",
+                  "id": "#e0563fe7",
                   "key": "#4c36154d",
                   "node": "#d408bc31"
                 }
@@ -9960,8 +9960,8 @@
                   "fields": {
                     "catch_up_speed": 1.5,
                     "delay": 0.3,
-                    "delayed_fill": "#6a9311b9",
-                    "fill": "#b4e125d8",
+                    "delayed_fill": "#640281a4",
+                    "fill": "#e0563fe7",
                     "max": 100.0,
                     "value": 100.0
                   }
@@ -9980,7 +9980,7 @@
                 "name": "Bar2",
                 "sibling_order": 50
               },
-              "id": "#6edcc7b5",
+              "id": "#16ab62b7",
               "key": "#fa9cd46a",
               "node": "#04ce3ef2"
             },
@@ -10016,7 +10016,7 @@
                   "fields": {
                     "name": "Lost"
                   },
-                  "id": "#cc4d6853",
+                  "id": "#f7d6bcad",
                   "key": "#aa257b5b",
                   "node": "#9a6611ea"
                 },
@@ -10052,7 +10052,7 @@
                     "name": "Fill",
                     "sibling_order": 1
                   },
-                  "id": "#11e02667",
+                  "id": "#3b8e072f",
                   "key": "#cf8379fd",
                   "node": "#7b9ae685"
                 }
@@ -10080,8 +10080,8 @@
                   "fields": {
                     "catch_up_speed": 1.5,
                     "delay": 0.3,
-                    "delayed_fill": "#cc4d6853",
-                    "fill": "#11e02667",
+                    "delayed_fill": "#f7d6bcad",
+                    "fill": "#3b8e072f",
                     "max": 100.0,
                     "value": 100.0
                   }
@@ -10100,7 +10100,7 @@
                 "name": "Bar3",
                 "sibling_order": 51
               },
-              "id": "#a2dbf35e",
+              "id": "#bcaa60c5",
               "key": "#5c28c06a",
               "node": "#932aa3c5"
             },
@@ -10136,7 +10136,7 @@
                   "fields": {
                     "name": "Lost"
                   },
-                  "id": "#a959a6e2",
+                  "id": "#2746cad8",
                   "key": "#966fbddd",
                   "node": "#647bec16"
                 },
@@ -10172,7 +10172,7 @@
                     "name": "Fill",
                     "sibling_order": 1
                   },
-                  "id": "#b0de4b9a",
+                  "id": "#73809196",
                   "key": "#8202d867",
                   "node": "#45a84dfe"
                 }
@@ -10200,8 +10200,8 @@
                   "fields": {
                     "catch_up_speed": 1.5,
                     "delay": 0.3,
-                    "delayed_fill": "#a959a6e2",
-                    "fill": "#b0de4b9a",
+                    "delayed_fill": "#2746cad8",
+                    "fill": "#73809196",
                     "max": 100.0,
                     "value": 100.0
                   }
@@ -10220,7 +10220,7 @@
                 "name": "Bar4",
                 "sibling_order": 52
               },
-              "id": "#db279dba",
+              "id": "#a9ac8ee9",
               "key": "#24abee47",
               "node": "#27aab598"
             },
@@ -10261,7 +10261,7 @@
                   "fields": {
                     "name": "ResultText"
                   },
-                  "id": "#e073b5f7",
+                  "id": "#11aebdab",
                   "key": "#f0ad7737",
                   "node": "#c1ff4cd4"
                 },
@@ -10303,7 +10303,7 @@
                     "name": "HeadF",
                     "sibling_order": 1
                   },
-                  "id": "#1cefe5c1",
+                  "id": "#b659708e",
                   "key": "#dc202070",
                   "node": "#232cb671"
                 },
@@ -10345,7 +10345,7 @@
                     "name": "HeadI",
                     "sibling_order": 2
                   },
-                  "id": "#8f13fb52",
+                  "id": "#a209b693",
                   "key": "#73919b6a",
                   "node": "#eea62cd9"
                 },
@@ -10384,7 +10384,7 @@
                     "name": "ResultHero1",
                     "sibling_order": 3
                   },
-                  "id": "#062b9e07",
+                  "id": "#3e2d85de",
                   "key": "#fa781b04",
                   "node": "#14a05c3d"
                 },
@@ -10424,7 +10424,7 @@
                     "name": "ResultHere1",
                     "sibling_order": 4
                   },
-                  "id": "#7dd19267",
+                  "id": "#80f22029",
                   "key": "#c74ebab2",
                   "node": "#921d6e29"
                 },
@@ -10465,7 +10465,7 @@
                     "name": "ResultAll1",
                     "sibling_order": 5
                   },
-                  "id": "#a13016c7",
+                  "id": "#7b05f7e6",
                   "key": "#5e2664ca",
                   "node": "#479a8033"
                 },
@@ -10504,7 +10504,7 @@
                     "name": "ResultHero2",
                     "sibling_order": 6
                   },
-                  "id": "#91b8d2b7",
+                  "id": "#15fc73d4",
                   "key": "#6f6b08af",
                   "node": "#9d37426a"
                 },
@@ -10544,7 +10544,7 @@
                     "name": "ResultHere2",
                     "sibling_order": 7
                   },
-                  "id": "#663da281",
+                  "id": "#3c08219a",
                   "key": "#92498891",
                   "node": "#912ce8b6"
                 },
@@ -10585,7 +10585,7 @@
                     "name": "ResultAll2",
                     "sibling_order": 8
                   },
-                  "id": "#1398985b",
+                  "id": "#d7a94e66",
                   "key": "#c5ef7a15",
                   "node": "#6f89ac02"
                 },
@@ -10624,7 +10624,7 @@
                     "name": "ResultHero3",
                     "sibling_order": 9
                   },
-                  "id": "#005baf74",
+                  "id": "#1dccac6d",
                   "key": "#d80174e9",
                   "node": "#10745581"
                 },
@@ -10664,7 +10664,7 @@
                     "name": "ResultHere3",
                     "sibling_order": 10
                   },
-                  "id": "#c2953ba3",
+                  "id": "#8df58f48",
                   "key": "#a87459aa",
                   "node": "#b6320616"
                 },
@@ -10705,7 +10705,7 @@
                     "name": "ResultAll3",
                     "sibling_order": 11
                   },
-                  "id": "#cdbec612",
+                  "id": "#62ae104c",
                   "key": "#8ab14998",
                   "node": "#c018e67e"
                 },
@@ -10744,7 +10744,7 @@
                     "name": "ResultHero4",
                     "sibling_order": 12
                   },
-                  "id": "#e6955c21",
+                  "id": "#99f31120",
                   "key": "#7a54592a",
                   "node": "#6ff24d32"
                 },
@@ -10784,7 +10784,7 @@
                     "name": "ResultHere4",
                     "sibling_order": 13
                   },
-                  "id": "#10b2fea7",
+                  "id": "#19a78c65",
                   "key": "#0836104a",
                   "node": "#e91adf27"
                 },
@@ -10825,7 +10825,7 @@
                     "name": "ResultAll4",
                     "sibling_order": 14
                   },
-                  "id": "#18f0646a",
+                  "id": "#1286e4ab",
                   "key": "#da62226a",
                   "node": "#7ea6a129"
                 },
@@ -10863,7 +10863,7 @@
                     "name": "ResultTorchIcon",
                     "sibling_order": 15
                   },
-                  "id": "#04a4a336",
+                  "id": "#38952068",
                   "key": "#c75f0a8f",
                   "node": "#1824470d"
                 },
@@ -10903,7 +10903,7 @@
                     "name": "ResultTorch",
                     "sibling_order": 16
                   },
-                  "id": "#0a4b627b",
+                  "id": "#e7692de6",
                   "key": "#eaafc664",
                   "node": "#f2149d1e"
                 },
@@ -10943,7 +10943,7 @@
                     "name": "ResultHint",
                     "sibling_order": 17
                   },
-                  "id": "#a2622e86",
+                  "id": "#5eecbe42",
                   "key": "#bc8821e8",
                   "node": "#cf5bcfec"
                 }
@@ -11011,7 +11011,7 @@
                 "sibling_order": 53,
                 "visible": false
               },
-              "id": "#744cfe34",
+              "id": "#a54b6720",
               "key": "#93d59faa",
               "node": "#a9dd018c"
             },
@@ -11048,7 +11048,7 @@
                 "sibling_order": 54,
                 "visible": false
               },
-              "id": "#b9dddd27",
+              "id": "#a2015aac",
               "key": "#3dc507fb",
               "node": "#5025b015"
             },
@@ -11085,7 +11085,7 @@
                 "sibling_order": 55,
                 "visible": false
               },
-              "id": "#afe2e415",
+              "id": "#a9d7b7c4",
               "key": "#45cb2860",
               "node": "#5fcf2794"
             },
@@ -11127,7 +11127,7 @@
                       "fields": {
                         "name": "Caption"
                       },
-                      "id": "#b7f97dff",
+                      "id": "#5ec3e24a",
                       "key": "#5728780f",
                       "node": "#54eff576"
                     },
@@ -11166,7 +11166,7 @@
                           "fields": {
                             "name": "Caption"
                           },
-                          "id": "#5fe77c64",
+                          "id": "#19b36a70",
                           "key": "#3afe1ce4",
                           "node": "#d1dd1757"
                         }
@@ -11249,7 +11249,7 @@
                         "name": "Resume",
                         "sibling_order": 1
                       },
-                      "id": "#fc8eee20",
+                      "id": "#605f174b",
                       "key": "Resume",
                       "node": "#6c6a4f2c"
                     },
@@ -11288,7 +11288,7 @@
                           "fields": {
                             "name": "Caption"
                           },
-                          "id": "#29abd8db",
+                          "id": "#842552cc",
                           "key": "#3afe1ce4",
                           "node": "#d1dd1757"
                         }
@@ -11371,7 +11371,7 @@
                         "name": "Settings",
                         "sibling_order": 2
                       },
-                      "id": "#a982de94",
+                      "id": "#a48970e0",
                       "key": "Settings",
                       "node": "#00712f24"
                     },
@@ -11410,7 +11410,7 @@
                           "fields": {
                             "name": "Caption"
                           },
-                          "id": "#fbae90e2",
+                          "id": "#0dca2e25",
                           "key": "#3afe1ce4",
                           "node": "#d1dd1757"
                         }
@@ -11493,7 +11493,7 @@
                         "name": "GiveUp",
                         "sibling_order": 3
                       },
-                      "id": "#a6c05133",
+                      "id": "#c2b48966",
                       "key": "GiveUp",
                       "node": "#a5f9ecf0"
                     },
@@ -11532,7 +11532,7 @@
                           "fields": {
                             "name": "Caption"
                           },
-                          "id": "#f262ed0e",
+                          "id": "#c5eea976",
                           "key": "#3afe1ce4",
                           "node": "#d1dd1757"
                         }
@@ -11615,7 +11615,7 @@
                         "name": "MainMenu",
                         "sibling_order": 4
                       },
-                      "id": "#0dda814e",
+                      "id": "#db18ea86",
                       "key": "MainMenu",
                       "node": "#fead79f0"
                     }
@@ -11646,7 +11646,7 @@
                   "fields": {
                     "name": "Frame"
                   },
-                  "id": "#dfe2ab5e",
+                  "id": "#7ef88cf5",
                   "key": "#090037fc",
                   "node": "#9c5901ae"
                 }
@@ -11696,7 +11696,7 @@
                 "sibling_order": 56,
                 "visible": false
               },
-              "id": "#5461a6cc",
+              "id": "#e81be16b",
               "key": "#b3d85734",
               "node": "#6a9ebfe3"
             },
@@ -11738,7 +11738,7 @@
                       "fields": {
                         "name": "Caption"
                       },
-                      "id": "#cc988cff",
+                      "id": "#82668591",
                       "key": "#01259615",
                       "node": "#3651bea6"
                     },
@@ -11776,7 +11776,7 @@
                         "name": "MusicLabel",
                         "sibling_order": 1
                       },
-                      "id": "#ef357092",
+                      "id": "#ffa2ad3f",
                       "key": "#8f218bd1",
                       "node": "#3e38b44a"
                     },
@@ -11810,7 +11810,7 @@
                           "fields": {
                             "name": "Groove"
                           },
-                          "id": "#6420d095",
+                          "id": "#6d5e9244",
                           "key": "#7a07f0f3",
                           "node": "#c059fb5b"
                         },
@@ -11843,7 +11843,7 @@
                             "name": "Fill",
                             "sibling_order": 1
                           },
-                          "id": "#05b99cd3",
+                          "id": "#f1665fbc",
                           "key": "#eeb7351a",
                           "node": "#954e32cc"
                         },
@@ -11874,7 +11874,7 @@
                             "name": "Handle",
                             "sibling_order": 2
                           },
-                          "id": "#42a04745",
+                          "id": "#e176caf6",
                           "key": "#ef9292d3",
                           "node": "#8dcfeb7f"
                         }
@@ -11897,15 +11897,15 @@
                         {
                           "class": "UiSliderComponent",
                           "fields": {
-                            "fill": "#05b99cd3",
-                            "handle": "#42a04745",
+                            "fill": "#f1665fbc",
+                            "handle": "#e176caf6",
                             "hover_image": "textures/ui.atlas#button-orange",
                             "hover_sound": "audio/sfx/hover.wav",
                             "nav_step": 0.1,
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange",
                             "step": 0.05,
-                            "target": "#42a04745",
+                            "target": "#e176caf6",
                             "value": 1.0,
                             "value_binding": "{{settings:audio.music_volume}}"
                           }
@@ -11915,7 +11915,7 @@
                         "name": "Music",
                         "sibling_order": 2
                       },
-                      "id": "#44b6ee51",
+                      "id": "#0586dcbc",
                       "key": "#228786aa",
                       "node": "#1007b69b"
                     },
@@ -11953,7 +11953,7 @@
                         "name": "EffectsLabel",
                         "sibling_order": 3
                       },
-                      "id": "#b33c6c5c",
+                      "id": "#07f84c15",
                       "key": "#d9313d40",
                       "node": "#93a7cc89"
                     },
@@ -11987,7 +11987,7 @@
                           "fields": {
                             "name": "Groove"
                           },
-                          "id": "#6b4505b1",
+                          "id": "#fbebdf1b",
                           "key": "#80b16ee6",
                           "node": "#08357600"
                         },
@@ -12020,7 +12020,7 @@
                             "name": "Fill",
                             "sibling_order": 1
                           },
-                          "id": "#90664a3d",
+                          "id": "#8878bfa3",
                           "key": "#e950c641",
                           "node": "#03495725"
                         },
@@ -12051,7 +12051,7 @@
                             "name": "Handle",
                             "sibling_order": 2
                           },
-                          "id": "#f10814aa",
+                          "id": "#3e72d128",
                           "key": "#645b82cb",
                           "node": "#f8f1db79"
                         }
@@ -12074,15 +12074,15 @@
                         {
                           "class": "UiSliderComponent",
                           "fields": {
-                            "fill": "#90664a3d",
-                            "handle": "#f10814aa",
+                            "fill": "#8878bfa3",
+                            "handle": "#3e72d128",
                             "hover_image": "textures/ui.atlas#button-orange",
                             "hover_sound": "audio/sfx/hover.wav",
                             "nav_step": 0.1,
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange",
                             "step": 0.05,
-                            "target": "#f10814aa",
+                            "target": "#3e72d128",
                             "value": 1.0,
                             "value_binding": "{{settings:audio.sfx_volume}}"
                           }
@@ -12092,7 +12092,7 @@
                         "name": "Effects",
                         "sibling_order": 4
                       },
-                      "id": "#e5f6253f",
+                      "id": "#ed55c431",
                       "key": "#c1c3e4ce",
                       "node": "#7eabaf69"
                     },
@@ -12130,7 +12130,7 @@
                         "name": "BrightnessLabel",
                         "sibling_order": 5
                       },
-                      "id": "#f660e219",
+                      "id": "#0f3b2931",
                       "key": "#895d0818",
                       "node": "#1215f581"
                     },
@@ -12164,7 +12164,7 @@
                           "fields": {
                             "name": "Groove"
                           },
-                          "id": "#c2d7b718",
+                          "id": "#b64a8238",
                           "key": "#81c67079",
                           "node": "#9518bb10"
                         },
@@ -12197,7 +12197,7 @@
                             "name": "Fill",
                             "sibling_order": 1
                           },
-                          "id": "#4d1867c6",
+                          "id": "#8c7a90c6",
                           "key": "#d511f09e",
                           "node": "#ae676e85"
                         },
@@ -12228,7 +12228,7 @@
                             "name": "Handle",
                             "sibling_order": 2
                           },
-                          "id": "#dfe5f0be",
+                          "id": "#2d138a87",
                           "key": "#9d02cde3",
                           "node": "#31953647"
                         }
@@ -12251,8 +12251,8 @@
                         {
                           "class": "UiSliderComponent",
                           "fields": {
-                            "fill": "#4d1867c6",
-                            "handle": "#dfe5f0be",
+                            "fill": "#8c7a90c6",
+                            "handle": "#2d138a87",
                             "hover_image": "textures/ui.atlas#button-orange",
                             "hover_sound": "audio/sfx/hover.wav",
                             "max": 1.5,
@@ -12261,7 +12261,7 @@
                             "pressed_image": "textures/ui.atlas#button-down-orange",
                             "selected_image": "textures/ui.atlas#button-orange",
                             "step": 0.05,
-                            "target": "#dfe5f0be",
+                            "target": "#2d138a87",
                             "value": 1.0,
                             "value_binding": "{{settings:game.brightness}}"
                           }
@@ -12271,7 +12271,7 @@
                         "name": "Brightness",
                         "sibling_order": 6
                       },
-                      "id": "#78cf6077",
+                      "id": "#83376b0e",
                       "key": "#5386fb78",
                       "node": "#0b4a0306"
                     },
@@ -12309,7 +12309,7 @@
                         "name": "FullscreenLabel",
                         "sibling_order": 7
                       },
-                      "id": "#3052a4e6",
+                      "id": "#0004caf9",
                       "key": "#1946960b",
                       "node": "#d295ec53"
                     },
@@ -12341,7 +12341,7 @@
                           "fields": {
                             "name": "Check"
                           },
-                          "id": "#01dbb99c",
+                          "id": "#24eeff8e",
                           "key": "#d2dae75b",
                           "node": "#91bf1ef4"
                         }
@@ -12372,7 +12372,7 @@
                         {
                           "class": "UiToggleComponent",
                           "fields": {
-                            "checkmark": "#01dbb99c",
+                            "checkmark": "#24eeff8e",
                             "hover_image": "textures/ui.atlas#button-orange",
                             "hover_sound": "audio/sfx/hover.wav",
                             "is_on_binding": "{{settings:video.fullscreen}}",
@@ -12385,7 +12385,7 @@
                         "name": "Fullscreen",
                         "sibling_order": 8
                       },
-                      "id": "#f071d082",
+                      "id": "#cc18e0a6",
                       "key": "#befaf819",
                       "node": "#ae78c608"
                     },
@@ -12424,7 +12424,7 @@
                           "fields": {
                             "name": "Caption"
                           },
-                          "id": "#f718d32b",
+                          "id": "#67eca49d",
                           "key": "#3afe1ce4",
                           "node": "#d1dd1757"
                         }
@@ -12507,7 +12507,7 @@
                         "name": "Back",
                         "sibling_order": 9
                       },
-                      "id": "#89910bb5",
+                      "id": "#e8c8ba43",
                       "key": "Back",
                       "node": "#f55848e6"
                     }
@@ -12538,7 +12538,7 @@
                   "fields": {
                     "name": "Frame"
                   },
-                  "id": "#7abb91ca",
+                  "id": "#29f726ee",
                   "key": "#5410d1cc",
                   "node": "#0581089f"
                 }
@@ -12595,7 +12595,7 @@
                 "sibling_order": 57,
                 "visible": false
               },
-              "id": "#43699988",
+              "id": "#d908e6e2",
               "key": "SettingsPanel",
               "node": "#c3b3703f"
             }
@@ -12618,9 +12618,10 @@
             {
               "class": "PrefabInstanceComponent",
               "fields": {
+                "overrides": ". ScriptComponent slots\n",
                 "prefab": "prefabs/level_ui.prefab",
                 "synced_nodes": "#00712f24 #04ce3ef2 #0a4d171b #0b48a7fd #10745581 #13b239c9 #14a05c3d #16cab81b #1824470d #232cb671 #267c41d9 #27aab598 #34a49287 #3a56806d #3fd9d1ea #45a84dfe #479a8033 #4ba6aeb5 #4dc2b591 #5025b015 #50aceab2 #518ff45e #51b34646 #54eff576 #5fce3bf3 #5fcf2794 #5ff39d62 #647bec16 #657ba544 #6829ddff #692abeee #6a3d2f2e #6a72e1ef #6a9ebfe3 #6c6a4f2c #6f89ac02 #6ff24d32 #73683792 #762de4ff #79a21db0 #7b9ae685 #7ea6a129 #8b2d6e0c #8b7215b1 #8da50661 #90594be8 #912ce8b6 #921d6e29 #932aa3c5 #971545b9 #9a6611ea #9c5901ae #9d37426a #9de1791a #a256f2b7 #a257348c #a3daaf7f #a5f9ecf0 #a9dd018c #b1145c73 #b260f74f #b5828076 #b6320616 #b6796cfb #b7ea0620 #bd748a3e #c018e67e #c1ff4cd4 #c3b3703f #cf5bcfec #d1b926fe #d408bc31 #d4b998ac #da59b304 #dc86e7bc #e09c6155 #e2beae4d #e6a1c9d0 #e91adf27 #ea53d181 #ebe46be5 #eea62cd9 #eff7ea45 #f2149d1e #f72ed947 #f9ae7157 #fead79f0 #ff1ed4e7 #ff8ac7b9",
-                "synced_revision": "4859eadbd65a08c2"
+                "synced_revision": "2f2b1990657cb744"
               }
             },
             {
@@ -12659,9 +12660,25 @@
                             "class_name": "Music",
                             "enabled": true,
                             "params": {
-                              "$list": []
+                              "$obj": {
+                                "fields": {
+                                  "music": "cellars"
+                                }
+                              }
                             },
                             "script": "scripts/arcade/music.py"
+                          }
+                        }
+                      },
+                      "3": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "PartySounds",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/arcade/party_sounds.py"
                           }
                         }
                       }
@@ -12680,7 +12697,7 @@
           "fields": {
             "name": "LevelUi"
           },
-          "id": "#2fa05a2c",
+          "id": "#7c4d798b",
           "key": "LevelUi"
         }
       ]

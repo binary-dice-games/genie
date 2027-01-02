@@ -21,6 +21,7 @@ Exits with 0 when everything went as expected, 1 when not, and 77 when this comp
 renderer. ctest runs them (tests/CMakeLists.txt). ARCADE_SCREENSHOTS names a folder to keep the pictures in.
 """
 import base64
+import heapq
 import json
 import math
 import os
@@ -32,6 +33,9 @@ import tempfile
 import time
 import urllib.request
 import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_levels                     # noqa: E402
 
 SKIP = 77
 WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -81,7 +85,7 @@ def key(name, **more):
 
 
 class Game:
-    def __init__(self, app, project, renderer, scene):
+    def __init__(self, app, project, renderer, scene, run=None):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
@@ -89,6 +93,11 @@ class Game:
         self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
+        if run:                                 # one that the menu can continue
+            saves = os.path.join(self.folder, 'genie', 'Arcade', 'saves')
+            os.makedirs(saves)
+            with open(os.path.join(saves, 'storage.json'), 'w') as f:
+                json.dump({'run': run}, f)
         self.process = subprocess.Popen([app, '--project=' + project, '--mode=game', '--rebake=false',
                                          '--scene=scenes/%s.scene' % scene, '--width=640', '--height=360',
                                          '--renderer=' + renderer, '--mcp_port=%d' % self.port],
@@ -188,6 +197,8 @@ class Game:
         right = min(right, len(rows[0]) // step)
         top, bottom = (int((y * 16 - camera[1]) * scale + len(rows) / 2) for y in (y0, y1))
         seen = [row[x * step:x * step + 3] for row in rows[max(0, top):bottom] for x in range(max(0, left), right)]
+        if not seen:                            # not in the picture
+            return 0, 0
         return sum(sum(p) / 3 for p in seen) / len(seen), sum(max(p) - min(p) for p in seen) / len(seen)
 
     def all(self, name):
@@ -760,11 +771,11 @@ def traps(game):
     check(True, 'the red potion is still there, and heals him')
 
 
-def begin(game, title):
+def begin(game, title, torch='2:00'):
     """The title of a level stands there for two seconds; until then the torch does not burn."""
     check(game.field('Title', 'TextComponent', 'text') == title and shown(game, 'Title'), 'the title of the level')
     joins(game, 1, pad(1, 'button_south'))
-    check(game.field('Time', 'TextComponent', 'text') == '2:00', 'the torch waits for the light')
+    check(game.field('Time', 'TextComponent', 'text') == torch, 'the torch waits for the light')
     game.until(lambda: not shown(game, 'Title'), 'the title to go')
 
 
@@ -841,14 +852,251 @@ def level_3(game):
     check(keys(game) == 0 and height() == 0, 'the key opens the door to the stairs')
     game.walk(1, (26, 38), (33, 40), (36.5, 40), throw=True)
     push(game, 1, 1, 0, 900)
-    points, _ = done(game, 'level_3', 'YOU DID IT', '')
+    done(game, 'level_3', 'LEVEL DONE', ' + 1:30')
+    next_level(game)
+    check(game.field('Title', 'TextComponent', 'text') == '4 - BARRACKS', 'the fourth level follows')
+
+
+# A run that has come to the last level, with a knight who has found what most have until there.
+RUNS = {'level_9': {'scene': 'scenes/level_9.scene', 'level': 9, 'torch': 300.0, 'heroes': {
+    '1': {'kind': 'knight', 'health': 100, 'points': 0, 'before': 0, 'potions': 3,
+          'powers': {'whetstone': 3, 'shield': 2, 'boots': 1, 'quiver': 1}}}}}
+
+
+def go_on_from_menu(game):
+    """Continues the run that was saved."""
+    def press(control):
+        game.send(pad(1, control, hold=True), {'type': 'wait', 'ms': 150}, {'type': 'release_all'},
+                  {'type': 'wait', 'ms': 150})
+    time.sleep(1.3)
+    press('dpad_down')
+    press('button_south')
+    game.until(lambda: game.find('HeroesPanel') and shown(game, 'HeroesPanel'), 'who goes on')
+    time.sleep(0.3)
+    press('button_south')
+    press('button_south')
+    game.until(lambda: game.find('Hero1'), 'the level')
+
+
+class Guide:
+    """Finds the way through a level in its plan, and walks it alone.
+
+    What bars the way is opened in the order asked for. The monsters and buildings are taken away first, or
+    each run would be another one; only the King stays."""
+    def __init__(self, game, level):
+        self.game, self.map, self.opened = game, check_levels.Map(check_levels.Plan(level)), set()
+        self.cell = tuple(self.map.plan.cells('@')[0])
+        kinds = [name.capitalize() for name in check_levels.BUILDINGS.values()]
+        targets = [o for o in game.call('find_objects', tag='target', limit=300)['objects']]
+        buildings = [o for o in targets if o['name'] in kinds]
+        check(len(buildings) == len(self.map.buildings) / 4, 'all %d buildings of the plan are there' % len(buildings))
+        gone = [o['id'] for o in targets if o['name'] in kinds] + \
+               [o['id'] for o in game.call('find_objects', tag='monster', limit=300)['objects'] if o['name'] != 'King']
+        game.call('delete_objects', objects=gone)
+
+    def cells(self, goal):
+        """The shortest way, a little aside from walls and edges, cell by cell."""
+        todo, came = [(0, self.cell, None)], {}
+        while todo:
+            far, cell, before = heapq.heappop(todo)
+            if cell in came:
+                continue
+            came[cell] = before
+            if cell == goal:
+                break
+            for to in self.map.steps(cell, self.opened):
+                if self.map.at(to) == '%':
+                    continue
+                around = [(to[0] + x, to[1] + y) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+                floors = [-9 if self.map.at(c) == '%' else self.map.height(c) for c in around]
+                narrow = sum(floor is None or floor < floors[4] - 1 for floor in floors)
+                heapq.heappush(todo, (far + 1 + 0.3 * narrow + 2 * (self.map.at(to) == '^'), to, cell))
+        if goal not in came:
+            raise Failure('the plan has no way to %s, %s' % goal)
+        cells = [goal]
+        while came[cells[-1]]:
+            cells.append(came[cells[-1]])
+        return cells[::-1]
+
+    def way(self, goal):
+        """The places where the way turns."""
+        cells = self.cells(goal)
+        turns = [b for a, b, c in zip(cells, cells[1:], cells[2:])
+                 if (b[0] - a[0], b[1] - a[1]) != (c[0] - b[0], c[1] - b[1])]
+        return turns + [goal]
+
+    def go(self, goal):
+        for x, y in self.way(goal):
+            self.game.walk(1, (x + 0.5, y + 0.5))
+        self.cell = goal
+
+    def key(self, goal):
+        had = keys(self.game)
+        self.go(goal)
+        self.game.until(lambda: keys(self.game) == had + 1, 'the key', 3)
+
+    def lever(self, goal, gate):
+        self.go(goal)
+        time.sleep(0.6)
+        self.opened.add(self.map.gates[gate - 1])
+
+    def door(self, cell):
+        """The next way may lead through it."""
+        self.opened.add(self.map.taken[cell])
+
+    def stairs(self):
+        x, y = min(self.map.plan.cells('%'))
+        self.go((x - 1, y))
+        self.game.walk(1, (x - 0.5, y + 1))
+        self.game.send(pad(1, 'button_south', hold=True), pad(1, 'left_stick_x', value=1, hold=True),
+                       {'type': 'wait', 'ms': 900}, keep=True)          # still throwing when the result comes
+
+
+def level_4(game):
+    begin(game, '4 - BARRACKS')
+    guide = Guide(game, 'level_4')
+    guide.lever((7, 25), 2)
+    guide.go((14, 15))
+    game.look('level_4_spikes', 0, 0, 52, 40)
+    guide.go((28, 14))
+    game.look('level_4_yard', 0, 0, 52, 40)
+    guide.lever((16, 36), 1)
+    guide.key((48, 5))
+    guide.door((33, 23))
+    guide.stairs()
+    done(game, 'level_4', 'LEVEL DONE', ' + 1:30')
+
+
+def level_5(game):
+    begin(game, '5 - THE DARK HALL')
+    guide = Guide(game, 'level_5')
+    guide.go((18, 32))
+    game.look('level_5_dark', 0, 0, 48, 48)
+    guide.key((45, 45))
+    guide.door((40, 7))
+    guide.stairs()
+    done(game, 'level_5', 'LEVEL DONE', ' + 1:45')
+
+
+def level_6(game):
+    begin(game, '6 - SHRINE')
+    guide = Guide(game, 'level_6')
+    guide.go((15, 17))
+    game.look('level_6_shrine', 0, 0, 52, 44)
+    guide.key((28, 19))
+    game.look('level_6_up', 0, 0, 52, 44)
+    guide.door((25, 7))
+    guide.stairs()
+    done(game, 'level_6', 'LEVEL DONE', ' + 1:45')
+
+
+def level_7(game):
+    def height():
+        return game.field('Hero1', 'PoseComponent', 'position')[2]
+    begin(game, '7 - THE WELL')
+    guide = Guide(game, 'level_7')
+    guide.go((22, 36))
+    game.look('level_7_bottom', 0, 0, 48, 56)
+    guide.go((31, 20))
+    check(height() == 16, 'the first ramp leads to the lower gallery')
+    game.look('level_7_middle', 0, 0, 48, 56)
+    guide.go((37, 20))
+    check(height() == 32, 'the second to the upper one')
+    guide.key((11, 32))
+    game.look('level_7_top', 0, 0, 48, 56)
+    guide.go((11, 37))
+    check(height() == 0, 'he jumps down both floors at once')
+    guide.door((10, 42))
+    guide.stairs()
+    done(game, 'level_7', 'LEVEL DONE', ' + 2:00')
+
+
+def level_8(game):
+    begin(game, '8 - MAZE OF GATES')
+    guide = Guide(game, 'level_8')
+    guide.lever((44, 38), 2)
+    guide.key((4, 3))
+    guide.door((31, 27))
+    game.look('level_8_maze', 0, 0, 60, 48)
+    guide.lever((49, 13), 1)
+    guide.key((39, 3))
+    guide.door((53, 5))
+    guide.stairs()
+    done(game, 'level_8', 'LEVEL DONE', ' + 2:00')
+
+
+def king_falls(game):
+    """Throws at the King from afar, and walks around him in a circle when he comes near."""
+    middle, end, fleeing = (27.5, 17.5), time.time() + 180, False
+    while time.time() < end:
+        kings = game.living('King')
+        if not kings:
+            break
+        here = game.place(1)
+        there = [v / 16 for v in kings[0]['components']['PoseComponent']['position'][:2]]
+        x, y = there[0] - here[0], there[1] - here[1]
+        away = max(math.hypot(x, y), 0.01)
+        fleeing = away < (5 if fleeing else 3.2)
+        if fleeing:                             # along the circle, on the side away from him
+            out = here[0] - middle[0], here[1] - middle[1]
+            far = max(math.hypot(*out), 0.01)
+            side = 1 if -out[1] * x + out[0] * y < 0 else -1
+            pull = (5 - far) / 3
+            x = (-out[1] * side + out[0] * pull) / far
+            y = (out[0] * side + out[1] * pull) / far
+            away = max(math.hypot(x, y), 0.01)
+        push, throw = 1, False
+        if not fleeing:                         # a weapon flies in one of eight directions: he has to stand in line
+            turn = round(math.atan2(y, x) / (math.pi / 4)) * math.pi / 4
+            line = math.cos(turn), math.sin(turn)
+            beside = x * line[1] - y * line[0]
+            throw = abs(beside) < 1
+            x, y = line if throw else (line[1] * beside, -line[0] * beside)
+            push, away = (0.3, 1) if throw else (0.6, abs(beside))
+        game.send(pad(1, 'left_stick_x', value=x / away * push, hold=True),
+                  pad(1, 'left_stick_y', value=y / away * push, hold=True),
+                  *([pad(1, 'button_south', hold=True)] if throw else []),
+                  keep=True)
+    game.send({'type': 'release_all'})
+    check(not game.living('King'), 'the King falls')
+
+
+def level_9(game):
+    begin(game, "9 - THE KING'S FLOOR", '5:00')
+    guide = Guide(game, 'level_9')
+    guide.lever((6, 14), 1)
+    guide.lever((49, 14), 2)
+    guide.go((32, 30))                          # the red potion is in this chest, the star in the other one
+    guide.go((23, 30))
+    guide.go((27, 24))
+    time.sleep(0.5)
+    game.look('level_9_king', 0, 0, 56, 56)
+    print('the King wakes: health %d' % game.health(1))
+    began = time.time()
+    king_falls(game)
+    print('the King is dead after %d s: health %d' % (time.time() - began, game.health(1)))
+    guide.cell = tuple(int(v) for v in game.place(1))
+    for thing in ('coins', 'key'):
+        for lies in [o['components']['PoseComponent']['position'] for o in game.all(thing)]:
+            if math.hypot(lies[0] / 16 - guide.cell[0], lies[1] / 16 - guide.cell[1]) < 12:     # not if he has it
+                game.walk(1, (lies[0] / 16, lies[1] / 16))
+    guide.cell = tuple(int(v) for v in game.place(1))
+    game.until(lambda: keys(game) == 1, 'the key the King left', 3)
+    check(int(game.field('Points1', 'TextComponent', 'text')) >= 2500, 'and his points')
+    guide.door((27, 7))
+    guide.stairs()
+    the_end(game, 'level_9')
+
+
+def the_end(game, level):
+    points, _ = done(game, level, 'YOU DID IT', '')
 
     check(game.field('ResultHint', 'TextComponent', 'text') == 'ENTER YOUR NAME', 'he is among the best')
     time.sleep(1.3)
     for y in (1, -1, 0):                        # one letter on, one back, and A as it is
         if y:
             game.send(pad(1, 'left_stick_y', value=y, hold=True), {'type': 'wait', 'ms': 90}, {'type': 'release_all'})
-        game.look('level_3_name', 0, 0, 40, 20)
+        game.look('name', 0, 0, 40, 20)
         game.send(pad(1, 'button_south', hold=True), {'type': 'wait', 'ms': 250}, {'type': 'release_all'},
                   {'type': 'wait', 'ms': 250})
     game.until(lambda: game.find('ScoresPanel') and shown(game, 'ScoresPanel'), 'the table of the best')
@@ -856,7 +1104,7 @@ def level_3(game):
     game.look('scores', 0, 0, 28, 16)
     best = [game.field(name, 'TextComponent', 'text') for name in
             ('ScoreNames', 'ScoreHeroes', 'ScoreLevels', 'ScorePoints')]
-    check(best == ['B9A', 'KNIGHT', '1', points], 'with his name (%s)' % best)
+    check(best == ['B9A', 'KNIGHT', level[-1], points], 'with his name (%s)' % best)
 
 
 def menu(game):
@@ -962,21 +1210,30 @@ def menu(game):
 
 
 SCENES = {'menu': 'menu', 'level_1': 'level_1', 'level_2': 'level_2', 'level_3': 'level_3',
-          'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde', 'party': 'party', 'below': 'party',
+          **{'level_%d' % n: 'level_%d' % n for n in range(4, 9)}, 'level_9': 'menu',
+          'traps': 'traps', 'torch': 'torch', 'strains': 'strains', 'horde': 'horde',
+          'party': 'party', 'below': 'party',
           'join': 'heroes', 'dark': 'dark_room', 'stairs': 'dark_room', 'fight': 'fight', 'hunt': 'fight'}
 
 
 def main():
     app, project, what = sys.argv[1:4]
-    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what])
+    game = Game(app, project, sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl', SCENES[what],
+                RUNS.get(what))
     try:
+        if what in RUNS:
+            go_on_from_menu(game)
         {'join': join, 'dark': dark, 'stairs': stairs, 'fight': fight, 'hunt': hunt, 'party': party, 'below': below,
          'strains': strains, 'horde': horde, 'torch': torch,
-         'traps': traps, 'menu': menu, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3}[what](game)
-        wrong = [line for line in game.output().splitlines() if '[genie]' in line and ' error ' in line or 'cannot play' in line]
+         'traps': traps, 'menu': menu, 'level_1': level_1, 'level_2': level_2, 'level_3': level_3, 'level_4': level_4,
+         'level_5': level_5, 'level_6': level_6, 'level_7': level_7, 'level_8': level_8, 'level_9': level_9}[what](game)
+        wrong = [line for line in game.output().splitlines()
+                 if '[genie]' in line and ' error ' in line or 'cannot play' in line]
         check(not wrong, 'no errors in the log, and every sound was found ' + ' '.join(wrong))
     except Failure as failure:
         print('FAILED: %s' % failure)
+        if game.find('Bar1'):
+            print('health %d' % game.health(1))
         print(game.output()[-3000:])
         return 1
     finally:

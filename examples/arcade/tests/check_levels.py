@@ -6,20 +6,25 @@
   they drop off, the stairs can still be reached. So can every key, lever and thing to pick up.
 - Ways are two cells wide or more, so that giants get through. Doors of one cell are the exception.
 - At most 8 torches are in any picture, as the engine draws 16 lights, and the heroes have 4 of them.
-- From a platform one sees a wall of two floors (H) on every side, or one would look into the next room.
+- From a platform nobody sees over a wall into the next room: there it is higher (H, or W for the upper ones). To the
+  south of a room low walls are better, as a wall hides as many rows behind it as it has floors.
 """
 import glob
+import math
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
-from paint_level import Plan            # noqa: E402
+from paint_level import BUILDINGS, Plan # noqa: E402
 
 PICTURE = 27, 15                        # cells
+SIGHT = 9                               # how far a hero sees
 SIDES = (1, 0), (-1, 0), (0, 1), (0, -1)
 DOORS, GATES = '-=|$', '+!'
-SOLID = '#Ho' + 'xucC' + '1234'         # crates break, but must not be needed to
+SOLID = '#HWo' + 'xucC' + '1234'        # crates break, but must not be needed to
+RAMPS = {'>': 1, '<': -1, '}': 1, '{': -1}  # where up is
+BEHIND = ['#HWPQ', 'HWQ', 'W']          # what a torch can hang on, on the ground and on each platform
 
 
 class Map:
@@ -37,9 +42,10 @@ class Map:
                             whole.append((x + dx, y + dy))
                 for cell in whole:
                     self.taken[cell] = frozenset(whole)
-        self.buildings = {(x + i, y + j) for x, y in plan.cells('1234') for i in (0, 1) for j in (0, 1)}
+        above = [cell for cell, word in plan.words.items() if word.split(':')[0] in BUILDINGS.values()]
+        self.buildings = {(x + i, y + j) for x, y in plan.cells('1234') + above for i in (0, 1) for j in (0, 1)}
         for x, y in self.buildings:
-            if plan.at(x, y) not in '1234.':
+            if plan.at(x, y) not in '1234.PQ':
                 self.say('a building at %d,%d stands on something' % (x, y))
         self.gates = sorted({self.taken[tuple(c)] for c in plan.cells(GATES)}, key=lambda g: min((y, x) for x, y in g))
 
@@ -55,11 +61,11 @@ class Map:
         sign = self.at(cell)
         if sign in SOLID or cell in self.buildings:
             return None
-        if sign in '<>':
+        if sign in RAMPS:
             x, y = cell
-            up = x + (1 if sign == '>' else -1)
-            return 0.5 if self.at((up, y)) == sign else 1.0      # the middle of each of the two cells, rounded up
-        return 2 if sign == 'P' else 0
+            low = 0 if sign in '<>' else 2
+            return low + (0.5 if self.at((x + RAMPS[sign], y)) == sign else 1.0)  # the middle of each cell, rounded up
+        return {'P': 2, 'Q': 4}.get(sign, 0)
 
     def steps(self, cell, opened):
         """Where a hero can go from a cell: level, along a ramp, or off an edge."""
@@ -69,7 +75,7 @@ class Map:
             there = self.height(to)
             if there is None or to in self.taken and self.taken[to] not in opened:
                 continue
-            ramp = {self.at(cell), self.at(to)} & set('<>')
+            ramp = {self.at(cell), self.at(to)} & set(RAMPS)
             if there <= here or (ramp and dy == 0 and there - here <= 1):
                 yield to
 
@@ -93,7 +99,7 @@ class Map:
             opened |= more
 
     def holds_key(self, cell):
-        return self.at(cell) == 'Y' or self.plan.words.get(cell) == 'key'
+        return self.at(cell) == 'Y' or self.plan.words.get(cell) in ('key', 'king')
 
     def near(self, cell, seen):
         """A chest or crate is taken from beside it."""
@@ -102,7 +108,7 @@ class Map:
     def check_ways(self):
         plan = self.plan
         start = tuple(plan.cells('@')[0])
-        keys = [tuple(c) for c in plan.cells('Y')] + [c for c, word in plan.words.items() if word == 'key']
+        keys = [tuple(c) for c in plan.cells('Y')] + [c for c, word in plan.words.items() if word in ('key', 'king')]
         doors = {self.taken[tuple(c)] for c in plan.cells(DOORS)}
         stairs = [tuple(c) for c in plan.cells('%')]
         if not stairs:
@@ -130,9 +136,9 @@ class Map:
                 self.say('no way back to the stairs from %s' % trapped[:5])
                 return
         everywhere, _ = self.reach(start, doors)
-        for sign in 'Y*xucCltP':
+        for sign in 'Y*xucCltPQ':
             for x, y in plan.cells(sign):
-                if sign == 'P' and (x, y) not in plan.words:
+                if sign in 'PQ' and (x, y) not in plan.words:
                     continue
                 if (x, y) not in everywhere and not self.near((x, y), everywhere):
                     self.say('nobody reaches the %s at %d,%d' % (sign, x, y))
@@ -144,11 +150,12 @@ class Map:
         for y in range(self.plan.height):
             for x in range(self.plan.width):
                 if free((x, y)) and self.at((x, y)) not in DOORS and not any(
-                        all(free((x + i - a, y + j - b)) for i in (0, 1) for j in (0, 1)) for a in (0, 1) for b in (0, 1)):
+                        all(free((x + i - a, y + j - b)) for i in (0, 1) for j in (0, 1))
+                        for a in (0, 1) for b in (0, 1)):
                     self.say('only one cell wide at %d,%d' % (x, y))
 
     def check_lights(self):
-        torches = self.plan.cells('Tt')
+        torches = self.plan.cells('Tt') + [list(cell) for cell, word in self.plan.words.items() if word == 'torch']
         wide, high = PICTURE
         for left, _ in torches:
             for _, top in torches:
@@ -156,26 +163,30 @@ class Map:
                 if len(seen) > 8:
                     self.say('%d torches in the picture from %d,%d' % (len(seen), left, top))
         for x, y in torches:
-            if self.at((x, y - 1)) not in '#HP':
+            if self.at((x, y - 1)) not in BEHIND[' PQ'.find(self.at((x, y))) if self.at((x, y)) in 'PQ' else 0]:
                 self.say('no wall behind the torch at %d,%d' % (x, y))
 
     def check_tall_walls(self):
-        """A room with a platform is closed by tall walls; a way out of it is at most three cells wide."""
-        def closed(cell):
-            sign = self.at(cell)
-            return sign == 'H' or any(all('H' in [self.at((cell[0] + side * dx * n, cell[1] + side * dy * n))
-                                                  for n in range(1, 4)] for side in (1, -1)) for dx, dy in ((1, 0), (0, 1)))
-        seen = {tuple(c) for c in self.plan.cells('P')}
-        todo = list(seen)
-        for x, y in todo:
-            if x in (0, self.plan.width - 1) or y in (0, self.plan.height - 1):
-                self.say('from a platform one sees over a low wall, out to %d,%d' % (x, y))
-                return
-            for dx, dy in SIDES:
-                to = x + dx, y + dy
-                if to not in seen and not closed(to):
-                    seen.add(to)
-                    todo.append(to)
+        """From a platform nobody sees over a wall into a room that is not open to him."""
+        for sign, tall in (('P', 'HW'), ('Q', 'W')):
+            up = [tuple(c) for c in self.plan.cells(sign)]
+            near = self.around(up, lambda cell: self.at(cell) not in '#HW', SIGHT + 3)
+            over = self.around(up, lambda cell: self.at(cell) not in tall, SIGHT + 3)
+            for x, y in sorted(over - near):
+                if self.at((x, y)) not in '#HW' and any(math.hypot(x - a, y - b) <= SIGHT for a, b in up):
+                    self.say('from a platform %s one sees over a low wall, to %d,%d' % (sign, x, y))
+                    return
+
+    def around(self, cells, passes, steps):
+        """What is at most so many steps away from the cells, by cells that pass."""
+        seen = last = set(cells)
+        while last and steps:
+            last = {(x + dx, y + dy) for x, y in last for dx, dy in SIDES} - seen
+            last = {(x, y) for x, y in last
+                    if 0 <= x < self.plan.width and 0 <= y < self.plan.height and passes((x, y))}
+            seen = seen | last
+            steps -= 1
+        return seen
 
     def check(self):
         self.check_ways()

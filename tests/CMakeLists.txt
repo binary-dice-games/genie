@@ -456,11 +456,12 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/arcade/resources
       VERBATIM)
   add_dependencies(genie_arcade_assets genie_asset_processor)
-  foreach(game join dark stairs fight hunt party below strains horde torch traps menu level_1 level_2 level_3)
+  foreach(game join dark stairs fight hunt party below strains horde torch traps menu level_1 level_2 level_3
+          level_4 level_5 level_6 level_7 level_8 level_9)
     add_test(NAME example_arcade_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/arcade/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/arcade ${game})
-    set_tests_properties(example_arcade_${game} PROPERTIES TIMEOUT 120 RESOURCE_LOCK genie_window
+    set_tests_properties(example_arcade_${game} PROPERTIES TIMEOUT 240 RESOURCE_LOCK genie_window
                          SKIP_RETURN_CODE 77)
   endforeach()
 endif()

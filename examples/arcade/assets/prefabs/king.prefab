@@ -80,6 +80,7 @@
                       "params": {
                         "$obj": {
                           "fields": {
+                            "holds": "key",
                             "kind": "king",
                             "strain": "king"
                           }
