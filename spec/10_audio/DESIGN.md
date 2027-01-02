@@ -96,6 +96,9 @@ finishes (the one place a plain field write happens outside those methods).
 A `play()` after `"sound_name"` changed replaces a sound that still plays; the
 change alone does not. Effects that should overlap use
 `genie.audio.play_sound()` (`play_ui_sound()`): one sound per call, no position.
+Sounds of things that are gone at once (a shot that hits, a coin) use
+`play_sound_at()`: one sound per call at a fixed place, which needs no object.
+It feeds the spatial group like a source, and ends when its scene is left.
 `audio_manager` — not the component — owns the map from a scene object's
 stable `"id"` field to its live `ma_sound`: a live `ma_sound` is mutable,
 time-varying, per-session runtime state, not a re-derivable cache the way

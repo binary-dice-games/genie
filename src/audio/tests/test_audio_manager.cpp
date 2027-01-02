@@ -313,6 +313,54 @@ TEST_F(AudioManagerTest, PlaySoundOverlapsItself) {
   EXPECT_EQ(std::count_if(items.begin(), items.end(), [](const auto& i) { return i.name == "shot.wav"; }), 2);
 }
 
+TEST_F(AudioManagerTest, ASoundAtAPlaceNeedsNoObjectAndEndsWithTheScene) {
+  dynamic params;
+  params["sound_name"_key] = write_sandboxed_wav("sfx/hit.wav", 48000, 480000);
+  params["x"_key] = 10.0f;
+  params["y"_key] = 20.0f;
+  params["z"_key] = 30.0f;
+  audio->call("play_sound_at"_key, params);
+  audio->play_ui_sound(write_sandboxed_wav("sfx/menu.wav", 48000, 480000), 1.0f);
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  audio->tick(*sc);
+  ASSERT_EQ(audio->debug_placed_sounds().size(), 1u);
+  EXPECT_FLOAT_EQ(audio->debug_placed_sounds()[0].x, 10.0f);
+  EXPECT_FLOAT_EQ(audio->debug_placed_sounds()[0].y, 20.0f);
+
+  (*sc)["physics_plane"_key] = "Vertical"_key; // a side view hears the height
+  ASSERT_TRUE(sc->vertical_physics());
+  audio->tick(*sc);
+  EXPECT_FLOAT_EQ(audio->debug_placed_sounds()[0].y, -30.0f);
+
+  audio->release_scene_state();
+  EXPECT_TRUE(audio->debug_placed_sounds().empty());
+  std::vector<genie::perf::memory_item> items;
+  audio->memory_usage(items);
+  EXPECT_TRUE(std::any_of(items.begin(), items.end(), [](const auto& i) { return i.name == "menu.wav"; }));
+}
+
+TEST_F(AudioManagerTest, PitchMakesASoundFaster) {
+#ifdef __EMSCRIPTEN__
+  if (!audio->debug_has_real_device())
+    GTEST_SKIP() << "no Web Audio device to drive the mixer";
+#endif
+  const auto path = write_sandboxed_wav("sfx/long.wav", 48000, 48000 * 60);
+  const auto sounding = [&] {
+    std::vector<genie::perf::memory_item> items;
+    audio->memory_usage(items);
+    return std::count_if(items.begin(), items.end(), [](const auto& i) { return i.name == "long.wav"; });
+  };
+  for (const float pitch : {1.0f, 600.0f}) { // a minute, and a tenth of a second
+    audio->play_ui_sound(path, 1.0f, pitch);
+    audio->play_sound_at(path, {}, 1.0f, pitch);
+  }
+  ASSERT_EQ(sounding(), 4);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  tick_until(*sc, 300, [&] { return sounding() == 2; });
+  EXPECT_EQ(sounding(), 2);
+}
+
 TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoExplicitCleanup) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
   ASSERT_TRUE(load_sound(path));
