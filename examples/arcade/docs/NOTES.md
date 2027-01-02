@@ -504,7 +504,8 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     `Player/Potion` and `Player/Pause`. An instance in `level_ui`, behind the result and the pause; another one in the hero selection,
     with a smaller stick and button, without potion and pause, but with a *Back* button, which so is seen on touch screens only.
   - *Art* in `tools/make_art.py`: `textures/touch/`. The pictures on the buttons are those the game has.
-  - `"platforms"` in `genie.project`: a phone fills its screen, and a touch screen has no cursor.
+  - `"platforms"` in `genie.project`: a phone fills its screen and draws at most 720 pixels of its shorter side
+    (`render.max_resolution`, spec/76_arcade_level_performance), and a touch screen has no cursor.
   - *Hero* stands still while throwing, and can turn (GDD, decision 1).
 - **By hand:** open `level_ui`, *Create > UI > Touch Controls* on it, set each *Action*, drag the images in; *Create Prefab* from it. Start the
   game with `--platform=android --width=874 --height=360`: the mouse is one finger. *File > Build*, then start
