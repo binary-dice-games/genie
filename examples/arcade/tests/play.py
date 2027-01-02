@@ -908,6 +908,18 @@ def menu(game):
     game.until(lambda: not shown(game, 'PausePanel'), 'the game to go on')
     check(text('Time') <= left, 'back twice, and the game goes on')
 
+    game.send({'type': 'gamepad', 'gamepad': 3, 'connected': True}, {'type': 'wait', 'ms': 300},
+              {'type': 'gamepad', 'gamepad': 3, 'connected': False}, {'type': 'wait', 'ms': 300})
+    check(not shown(game, 'PausePanel'), 'a gamepad nobody plays with may go')
+    game.send({'type': 'gamepad', 'gamepad': 2, 'connected': False}, {'type': 'wait', 'ms': 300})
+    open_panel('PausePanel')
+    left = text('Time')
+    time.sleep(1.5)
+    check(text('Time') == left, 'a player loses his gamepad, and the game waits')
+    press(2, 'button_east')                     # it is back, and has the same hero
+    game.until(lambda: not shown(game, 'PausePanel'), 'the game to go on')
+    check(game.find('Hero2'), 'and goes on with him')
+
     press(1, 'button_start')
     open_panel('PausePanel')
     for _ in range(3):

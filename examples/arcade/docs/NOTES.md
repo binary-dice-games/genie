@@ -415,8 +415,7 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
   - To continue, each joins again: who joins first gets the hero of player 1. Who does not join is not in the party, and his hero is given up.
   - Hero selection is a panel of `menu.scene`, not a scene of its own: nothing to load between title and choice.
 - **Check:** `tests/play.py menu`, and `level_3` for the letters and the table of scores, both on both renderers.
-  A lost gamepad was tried once by hand, in a copy of the project that publishes `gamepad_disconnected` itself (gap 27): a player's own
-  pauses the game and the torch, one that nobody uses does not.
+  The first also unplugs gamepads: a player's own pauses the game and the torch, one that nobody uses does not.
   ![](images/24_title.png) ![](images/25_heroes.png) ![](images/26_pause.png) ![](images/27_name.png)
 - **Learned:**
   - **A focus nobody sees.** A panel gives its first button the focus, but shows it only after the first key or stick. With a gamepad
@@ -459,7 +458,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 24 | Things that appear at a hero's feet | His touch is not noticed: the new object has a body before its script has started, and `on_enter` is lost | `tests/play.py ... traps`: the map from a chest lay under the knight and stayed there; he left, came back, and had it. Then read the order of a frame in `src/server/session_tick.cpp` and `spawned` in `src/scripting/script_runtime.cpp` | closed in the engine: what happens to a new object waits until its `on_start` has run |
 | 25 | Doors that stand in the perspective of their wall | A sprite is an upright picture. In a wall from north to south it stands straight while the wall slants, and it has no top and no side | Seen by the user in a picture of the gate. Then tried in the running game: a second Tilemap with two `panel` blocks as the door. It follows the wall, and stops light, sight and bodies by itself, but its far half is hidden by the wall behind it: ![](images/20_door_as_blocks.png) | closed in the engine with your idea: the sprite is drawn as a trapezoid. No door made of blocks |
 | 26 | Health bars and a black curtain: areas of one color | A Sprite without an *Image* is never drawn, in the game or the editor, and no message says so. But the docs of the game UI say that all widgets of *Create > UI* are made of such plain, tinted sprites, so a new Panel, Button or Progress Bar shows at most its text | The bars of `level_ui` had the right size and color and were not in the picture. Then read `scene_walk::image_of()` in `src/imgui/scene_geometry.cpp` | closed in the engine, with your yes: such a Sprite is an area in its *Color*. One whose image is missing, or whose video has no frame yet, is still not drawn |
-| 27 | A test for the pause when a gamepad's battery is empty | `send_input` plays gamepads but cannot unplug one, so what a game does then is not tested by any example | `docs/mcp.md` and `src/mcp/tools_input.cpp` name no way | open |
+| 27 | A test for the pause when a gamepad's battery is empty | It can: `send_input` takes `{"type": "gamepad", "gamepad": 2, "connected": false}` | Reported as missing after a search for the wrong word; `docs/mcp.md` has it | no gap: my mistake |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

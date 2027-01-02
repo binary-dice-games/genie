@@ -185,7 +185,6 @@ None of these is worked around ([rules](../../CLAUDE.md#when-the-engine-falls-sh
 | 24 | Things that appear at a hero's feet | A new object gets its body in the same frame, but its scripts start after the physics step: `on_enter` came before there was a script, and was lost | Such events [wait](../../../docs/scripting.md) until `on_start` has run, as messages do |
 | 25 | Doors that stand in the perspective of their wall | A side door was one upright picture: away from the middle of the screen it stood straight, while its wall slanted | Your idea, a trapezoid: a sprite has a [*Ground Depth*](../../../docs/perspective.md), its length on the ground, and the perspective slants it like a wall. It stays a sprite, with its art and its animation. On the way the engine also learned to order the blocks of several maps right |
 | 26 | Health bars, a black curtain: areas of one color | A Sprite without an *Image* is not drawn, and nothing says so. The docs promise plain widgets in *Create > UI* made of such sprites | **Closed.** It is drawn as an area in its *Color* |
-| 27 | A test for a lost gamepad | `send_input` simulates gamepads but cannot unplug one | **Open.** Proposal: an event `{"type": "disconnect", "device": "gamepad1"}`, and `connect` |
 
 **Open, for later**
 
