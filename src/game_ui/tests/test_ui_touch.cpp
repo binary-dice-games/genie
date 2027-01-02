@@ -270,6 +270,30 @@ TEST_F(UiTouchTest, TheGroupShowsOnTouchScreensOnly) {
   EXPECT_TRUE(group->visible());
 }
 
+TEST_F(UiTouchTest, AnotherPlayersGamepadLeavesTheControlsToTheFinger) {
+  const int finger = input->add_player("touch");
+  const int pad = input->add_player("gamepad1");
+  ASSERT_GT(pad, 0);
+  frame({at(1, -120, 50)});
+  frame({at(1, -80, 50)});
+  ASSERT_GT(input->action_value2d("Move", finger).x, 0.9f);
+
+  input->debug_set_gamepad(1, "button_south", 1.0f);
+  for (int i = 0; i < 3; ++i) {
+    frame({at(1, -80, 50)});
+    EXPECT_TRUE(group->visible());
+    EXPECT_GT(input->action_value2d("Move", finger).x, 0.9f) << "the finger keeps the stick";
+  }
+
+  input->remove_player(finger);
+  input->debug_set_gamepad(1, "button_south", 0.0f);
+  frame({});
+  input->debug_set_gamepad(1, "button_south", 1.0f);
+  frame({});
+  draw();
+  EXPECT_FALSE(group->visible()) << "without a player of the touch screen the gamepad hides them";
+}
+
 TEST_F(UiTouchTest, TheGroupHidesForScriptsAndOpenPanels) {
   input->set_touch_controls_visible(false);
   frame({});

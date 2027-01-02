@@ -49,7 +49,8 @@ void ui_manager::show_touch_controls(scene& sc) {
     return;
   const bool asked = !input_ || input_->touch_controls_visible();
   const input_device device = input_ ? input_->last_device() : input_device::keyboard_mouse;
-  const bool touch = device == input_device::touch || (platform::current().touch && device != input_device::gamepad);
+  const bool touch = device == input_device::touch || (platform::current().touch && device != input_device::gamepad) ||
+      (input_ && input_->touch_has_player());
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     lyr.for_each_component<ui_touch_controls_component>(
         "UiTouchControlsComponent"_key, [&](object& obj, ui_touch_controls_component& group) {

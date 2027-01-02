@@ -135,7 +135,7 @@ drive [input actions](../spec/12_input/DESIGN.md), so the game's scripts stay as
 
 | Component | Field | Meaning |
 |---|---|---|
-| `UiTouchControlsComponent` | `show` | `Touch`: on touch screens, unless a gamepad is in use; a computer shows them once its screen is touched. `Always`: on every device. |
+| `UiTouchControlsComponent` | `show` | `Touch`: on touch screens, unless a gamepad is in use; a computer shows them once its screen is touched. They stay while a [local player](input.md#local-players) has the device `touch`, whatever the others use. `Always`: on every device. |
 | Button and stick | `action` | `"<map>/<action>"`, or an action's name in any map. The control is *Disabled* while no enabled map has it. |
 | `UiTouchButtonComponent` | `value` | What an axis action gets while it is held, e.g. -1 for left. |
 | `UiTouchStickComponent` | `axes` | `Both`, `Horizontal` or `Vertical`. |

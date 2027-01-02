@@ -38,7 +38,8 @@ void draw_touch_controls(const context& gs, const ui::edges4& insets) {
     return;
   const std::shared_ptr<touch_overlay>& overlay = gs.input_manager->get_touch_overlay();
   if (!overlay || !gs.input_manager->touch_controls_visible() || gs.input_manager->captured() ||
-      gs.input_manager->last_device() == input_device::gamepad || (gs.ui_manager && gs.ui_manager->top_panel() != 0))
+      (gs.input_manager->last_device() == input_device::gamepad && !gs.input_manager->touch_has_player()) ||
+      (gs.ui_manager && gs.ui_manager->top_panel() != 0))
     return;
 
   const ImGuiViewport* main = ImGui::GetMainViewport();

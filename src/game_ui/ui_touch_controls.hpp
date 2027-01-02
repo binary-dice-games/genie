@@ -18,7 +18,7 @@ namespace bdg::genie {
 /**
  * @brief Shows its object, and so the touch controls below it, while they are
  *        of use: `"show"` is `Touch` (on a touch screen, unless a gamepad is
- *        in use) or `Always`. Hidden in both cases while a panel is open in
+ *        in use and no player has the device `touch`) or `Always`. Hidden in both cases while a panel is open in
  *        front of it and after `genie.input.show_touch_controls(False)`.
  *        Only while the game runs; it then owns the object's `"visible"`.
  */

@@ -375,6 +375,10 @@ can turn them on without touching a scene.
 - `src/imgui/touch_controls.cpp` draws them over a Game view and calls
   `set_view()`. A frame without that call releases everything, so each reason
   to hide them (paused, captured, open panel, gamepad in use) is in one place.
+- A gamepad in use hides them only while no player has the device `touch`
+  (`touch_has_player()`). `last_device()` is that of the whole app: in a party
+  it changes with every press, and one frame without controls makes the
+  finger let go for good.
 - SDL makes the first finger down the mouse. Once that finger took a control,
   `owns_pointer()` keeps the mouse button and the pointer from the game up to
   the frame in which it lifts, even when the control goes away before.

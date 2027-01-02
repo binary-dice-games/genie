@@ -206,6 +206,10 @@ class input_manager : public bison::dynamic {
   /// @brief The device of @p player, empty if there is no such player.
   std::string player_device(int player) const;
 
+  /// @brief True while a player has the device `touch`. Its touch controls
+  ///        then stay, whatever device another player uses.
+  bool touch_has_player() const;
+
   /**
    * @brief From now on, a device without a player that presses @p action (a
    *        button action of an enabled map, `"<map>/<action>"` or its bare

@@ -18,8 +18,9 @@ namespace bdg::genie::viewport {
  *        and tell the overlay where it is.
  *
  * Nothing shows, and nothing can be touched, while the game does not run, a
- * menu panel is open, a gamepad is in use or a script hid the controls. A
- * control also hides while the action map of its action is disabled.
+ * menu panel is open, a gamepad is in use (and no player has the touch
+ * screen) or a script hid the controls. A control also hides while the action
+ * map of its action is disabled.
  * @param insets  The view's unsafe edges (notches): left, top, right, bottom, in window
  *                pixels.
  */

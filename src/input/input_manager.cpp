@@ -1226,6 +1226,10 @@ bool input_manager::captured() const {
   return impl_->captured;
 }
 
+bool input_manager::touch_has_player() const {
+  return impl_->owner_of(input_device::touch, 0, {}) != impl::kNoPlayer;
+}
+
 input_device input_manager::last_device() const {
   return impl_->last_device;
 }
