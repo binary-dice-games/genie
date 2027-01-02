@@ -18,7 +18,7 @@ cells. genie has no good place for it:
 |---|---|
 | Painted on walls | Slanted: the picture is already isometric. |
 | A Card block | One cell wide, cut to the cell, gaps between cards. |
-| A block stamp (62 section 5) | Cuts a render across three faces of a box; for one view direction, and nothing may leave the box. |
+| A block stamp (removed by this project) | Cuts a render across three faces of a box; for one view direction, and nothing may leave the box. |
 | A `SpriteComponent` | One object per building, sorted by one point: a barrel in front of a 3x2 factory's wall is drawn behind it. |
 
 This project adds the **building**: a box of W x D x H cells placed on a tilemap
@@ -69,7 +69,7 @@ camera_component, scene), `src/render/tile_quads`, `src/imgui`, `src/physics`,
 | `variants` | One tile per look (a red and a blue house), with weights, as stamps have. |
 | `color` | Of the blocks drawn where there is no picture; also the palette's. |
 | `solid` | D strings of W characters, north row first: `#` stops bodies, `.` does not. Default all `#`. For the lowest level; higher ones are solid throughout. |
-| `shadow` | `Box` (default) or `None`, for art with its shadow painted in. |
+| `shadow` | `Picture` (default), `Box`, or `None` for art with its shadow painted in (4.7). |
 
 Each variant's `tile_def` names its art: `image` for every view, and optionally
 `image_top` and `image_side` in place of it in those pitches. All may be empty.
@@ -165,8 +165,9 @@ One upright card, never foreshortened, as 61 draws sprites.
 - **Pivot.** The image's pivot pixel lies on the box's near corner (isometric: the
   south corner of the diamond, in any direction) or on the middle of its near edge
   (`Top`, `Side`), at the height of its lowest level.
-- **Default pivot**, for an image whose pivot is the unset one, its middle in the atlas's `"pivots"`: its
-  bottom edge, with the image centred on the box's width. So a picture cut to its
+- **Default pivot**, for an image without an entry in the atlas's `"pivots"` (or
+  with the unset value, its middle): its bottom edge, with the image centred on the
+  box's width. So a picture cut to its
   box needs no pivot, and one with a painted shadow or a wide roof needs one.
 - A level is no whole number of pixels high, so where whole pixels are asked for
   (3.6) a card on an upper level is moved to the nearest one.
@@ -245,8 +246,18 @@ coordinates: the cell's corners take the middles of the image's edges.
 6. **Light.** The card is lit as an upright sprite standing on its pivot: one
    ground position for the whole picture. It receives no shadows. The blocks are
    lit as blocks.
-7. **Shadows.** With the map's `"cast_shadows"` and `"shadow": "Box"`, the box's
-   faces cast as a block's do. `"None"` casts nothing.
+7. **Shadows**, with the map's `"cast_shadows"`. `"Picture"` projects the picture
+   the view shows, as a sprite's card is (33 section 3.2): a box is a poor outline
+   for a well or a fir. The card stands across the middle of the footprint, so a
+   pixel's height is how far above that line it is drawn; what is below it is the
+   front of the base and casts nothing. A sprite's card always faces the viewer and
+   its shadow fades when the light shines along it. A building has a known
+   footprint, so its card runs across all of it as the light sees it, halfway between
+   the near and the far edge (`shadow::footprint_line`), and no light shines along it. Every light sees the same
+   picture; its left and right swap when the light crosses the view's horizontal. A
+   flat roof casts up to half the footprint's drawn depth too far.
+   `"Box"`, a view without a picture and the Blocks mode cast the box's faces as a
+   block's. `"None"` casts nothing.
 8. The Blocks mode of the editor draws every building as blocks.
 
 ## 5. Physics, navigation, occlusion
@@ -272,8 +283,7 @@ reach past that chunk.
 - **Placing.** The ghost shows picture and footprint under the pointer, red where
   another building is in the way. One click places one, a drag places more without
   overlap. `[` and `]` turn it, as they turn blocks; variants are in the panel's
-  combo. Rectangle fills an area with whole ones. The surface choice is ignored, as
-  for block stamps.
+  combo. Rectangle fills an area with whole ones. The surface choice is ignored.
 - **From blocks.** Over blocks that fill exactly a box of the brush's size, in
   either orientation, the ghost takes their place and turn, so a click replaces
   that part of a block-out.
@@ -363,7 +373,7 @@ keeps what was added to the entry and to the tileset.
 - **D7. Diamond art is a texture mapping, not a grid.** 61 removed isometric grids
   because every feature needed a second implementation. This adds none.
 - **D8. One card, one light position.** Splitting the picture over the box's faces
-  (as block stamps do) would light each side, but resamples the picture and loses
+  would light each side, but resamples the picture and loses
   what leaves the box. It can be added later for the part inside the box.
 
 ## 9. Constraints and invariants
@@ -382,7 +392,7 @@ keeps what was added to the entry and to the tileset.
 - Under ground perspective the picture is scaled at its pivot like any billboard;
   its painted base does not converge with the ground.
 - Painted shadows leave the footprint and fall on neighbours drawn before. Use
-  `"shadow": "Box"` or separate shadow images on a floor.
+  `"shadow": "Picture"` or separate shadow images on a floor.
 - A character under a canopy is drawn in front of all of it. Make the canopy a
   building of its own on the level above.
 - Art that does not fill its box, or exceeds it, stands beside its lot: the guide

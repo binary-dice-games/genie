@@ -18,6 +18,9 @@ using ojson = nlohmann::ordered_json;
 
 // ── Enum <-> string ──────────────────────────────────────────────────────────
 
+/// Names of `building_shadow`, in order.
+constexpr const char* kBuildingShadows[] = {"Picture", "Box", "None"};
+
 namespace tileset_json {
 
 bool check_orientation(const json& grid, std::string& error) {
@@ -240,11 +243,12 @@ bool read_group(const json& d, tile_group& g, std::string& error) {
   }
   if (const json* shadow = member(d, "shadow")) {
     const std::string value = read_string(shadow).value_or("");
-    if (value != "Box" && value != "None") {
-      error = "group \"" + g.name + "\" shadow must be \"Box\" or \"None\"";
+    const auto* known = std::find(std::begin(kBuildingShadows), std::end(kBuildingShadows), value);
+    if (known == std::end(kBuildingShadows)) {
+      error = "group \"" + g.name + "\" shadow must be \"Picture\", \"Box\" or \"None\"";
       return false;
     }
-    g.box_shadow = value == "Box";
+    g.shadow = static_cast<building_shadow>(known - std::begin(kBuildingShadows));
   }
   if (!member(d, "anchor") && member(d, "size"))
     g.anchor = {0, g.size[1] - 1};
@@ -634,7 +638,7 @@ std::string serialize_tileset(const tileset_definition& def) {
       j["box"] = g.box;
       if (!g.solid.empty())
         j["solid"] = g.solid;
-      j["shadow"] = g.box_shadow ? "Box" : "None";
+      j["shadow"] = kBuildingShadows[static_cast<size_t>(g.shadow)];
       j["variants"] = g.variants;
       if (!g.variant_weights.empty())
         j["variant_weights"] = g.variant_weights;
@@ -931,7 +935,7 @@ std::vector<uint8_t> encode_tileset(const tileset_definition& def) {
     (*n)[key_t{"variant_weights"}] = g.variant_weights;
     (*n)[key_t{"box"}] = std::vector<int32_t>(g.box.begin(), g.box.end());
     (*n)[key_t{"solid"}] = make_string_list(g.solid);
-    (*n)[key_t{"box_shadow"}] = g.box_shadow;
+    (*n)[key_t{"shadow"}] = static_cast<int32_t>(g.shadow);
     return n;
   });
   (*root)[key_t{"tiles"}] = make_list(def.tiles, [](const tile_def& t) {
@@ -996,7 +1000,7 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
         malformed("\"box\"");
       std::copy(box.begin(), box.end(), g.box.begin());
       g.solid = read_string_list(n, "solid");
-      g.box_shadow = get<bool>(n, "box_shadow");
+      g.shadow = static_cast<building_shadow>(enum_of(n, "shadow", 3));
       def.groups.push_back(std::move(g));
     });
     read_list(root, "tiles", [&](const dynamic& n) {

@@ -173,7 +173,7 @@ TEST_F(TilesetToolchainTest, BuildingVariantsAreOneTileEach) {
   EXPECT_EQ(tile("factory-b")["image_top"], "factory-b-top");
   // An animated image goes by its animation, as the atlas names it.
   EXPECT_EQ(out_["groups"][1]["variants"][0], json::array({tile("mill_turn")["id"]}));
-  EXPECT_EQ(out_["groups"][1]["shadow"], "Box");
+  EXPECT_EQ(out_["groups"][1]["shadow"], "Picture");
 }
 
 TEST_F(TilesetToolchainTest, BuildingsKeepTheirIdsWhateverTheirArt) {
@@ -306,4 +306,10 @@ TEST_F(TilesetToolchainTest, InvalidDefinitionSourceFailsNamingTheFile) {
 }
 
 } // namespace
+
+TEST(TilesetToolchains, BakeAgainWhenTheBakedFormatChanges) {
+  EXPECT_EQ(tileset_toolchain{}.output_version(), baked::kTilesetFormatVersion);
+  EXPECT_EQ(tileset_definition_toolchain{}.output_version(), baked::kTilesetFormatVersion);
+}
+
 } // namespace bdg::genie::toolchains

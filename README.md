@@ -57,7 +57,8 @@ sit at `(x, y, z)`); [tile sprites](docs/tilemaps.md#tile-sprites) are
 upright tile art that moves freely and casts
 [shadows](docs/shadows.md#tilemaps); maps add walls, raised floors and
 [ramps](docs/tilemaps.md#walls-ramps-and-levels) that navigation paths and floor agents climb, each level its own physics world,
-[blocks](docs/tilemaps.md#blocks) (stairs, columns, cones, ... in solid colors or painted with tiles), and optional
+[blocks](docs/tilemaps.md#blocks) (stairs, columns, cones, ... in solid colors or painted with tiles),
+[buildings](docs/tilemaps.md#buildings) (boxes of cells drawn pixel for pixel with isometric or top-down art, [design](spec/75_buildings/DESIGN.md)), and optional
 [ambient occlusion](docs/tilemaps.md#ambient-occlusion) where floors and walls meet; paint a tileset's tile properties in the
 Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),
 [Tiled import](docs/importing.md)
@@ -214,7 +215,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
 | [docs/texture_filtering.md](docs/texture_filtering.md) | Nearest, linear or antialiased pixel art per project, layer, component or atlas; mipmaps and atlas padding. |
 | [docs/perspective.md](docs/perspective.md) | Ground perspective: the camera setting, Flat/Upright objects, tilemap floors and walls, limits. |
-| [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
+| [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, blocks, buildings, collision, the tile tools, scripting. |
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, touch buttons and sticks, panels, widget events, settings bindings, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
 | [docs/importing.md](docs/importing.md) | Importing assets from other formats: sounds (WAV, MP3, FLAC, Ogg Vorbis), sprite sheets, Tiled `.tmx` maps (top-down and side view) and `.tsx` tilesets, Aseprite sprites and animations, GLB 3D models rendered to sprites and tilesets. |

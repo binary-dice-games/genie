@@ -314,13 +314,28 @@ TEST(DemoContentTilesets, TilesReferenceExistingImagesAndGroups) {
     const std::string atlas = fs::path(ts["atlas"].get<std::string>()).stem().string();
     const auto images = atlas_image_names(atlas);
     ASSERT_FALSE(images.empty()) << file << ": atlas " << atlas;
-    std::set<int> groups;
-    for (const auto& g : ts["groups"])
+    std::set<int> groups, buildings;
+    for (const auto& g : ts["groups"]) {
       groups.insert(g["id"].get<int>());
+      if (g.value("kind", "Terrain") == "Building")
+        buildings.insert(g["id"].get<int>());
+    }
+    // A building's picture may have one image per side. The hall has none on
+    // purpose: it shows as blocks.
+    const auto drawn = [&](const std::string& image) {
+      const auto side = images.lower_bound(image + "-");
+      return image.empty() || image == "hall" || images.count(image) ||
+          (side != images.end() && side->starts_with(image + "-"));
+    };
     std::set<int> ids;
     for (const auto& t : ts["tiles"]) {
       EXPECT_TRUE(ids.insert(t["id"].get<int>()).second) << file << ": duplicate tile " << t["id"];
-      EXPECT_TRUE(images.count(t["image"].get<std::string>())) << file << ": " << t["image"];
+      if (buildings.count(t.value("group", 0))) {
+        for (const char* view : {"image", "image_top", "image_side"})
+          EXPECT_TRUE(drawn(t.value(view, ""))) << file << ": " << t["id"] << " " << view;
+      } else {
+        EXPECT_TRUE(images.count(t["image"].get<std::string>())) << file << ": " << t["image"];
+      }
       if (t.contains("group"))
         EXPECT_TRUE(groups.count(t["group"].get<int>())) << file << ": tile " << t["id"];
       for (const auto& c : t.value("corners", nlohmann::json::array()))

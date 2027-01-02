@@ -65,8 +65,10 @@ shadow would be a flat line, so it fades out.
 
 ## Tilemaps
 
-A **TilemapComponent** is floor: shadows lie on its tiles and it never
-casts. Upright tiles are a **TileSpriteComponent** (see
+A **TilemapComponent** is floor: shadows lie on its tiles. With its Cast
+Shadows, its walls, [blocks](tilemaps.md#blocks) and
+[buildings](tilemaps.md#buildings) cast; a building's shadow is its picture's.
+Upright tiles are a **TileSpriteComponent** (see
 [tilemaps.md](tilemaps.md#tile-sprites)), whose fields under "Shadows" apply
 to every tile:
 

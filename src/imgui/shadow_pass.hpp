@@ -59,6 +59,12 @@ struct shadow_caster {
   vec2 at[4]{};                ///< Corners around `base`: TL, TR, BR, BL.
   float z[4]{};                ///< Their heights.
   vec3 normal{};               ///< Outward: ground x, y and up. Only lit faces cast.
+  float v[4]{};                ///< Texture v of the corners.
+  /// The picture of a building (spec/75_buildings DESIGN 4.7): a `solid` whose
+  /// `at` is its footprint. Its face stands across the middle of that, turned to
+  /// each light (`shadow::footprint_line`), so no light shines along it.
+  bool picture = false;
+  float over[2]{0.0f, 1.0f};   ///< Where the picture starts and ends, in shares of that line.
 };
 
 /// @brief A drawn sprite cell, recorded in draw order. Upright cells hide the
@@ -178,6 +184,18 @@ uint64_t block_shadow_part(tile_coord cell, int32_t level);
 ///        view space. @p centre is the cell's, on the ground.
 shadow_caster make_block_shadow_caster(const std::array<vec2, 4>& ground, const std::array<float, 4>& heights,
     vec3 normal, vec2 centre, const void* owner, uint64_t part, ImTextureID white);
+
+/// @brief Builds the caster of a building's picture (`shadow_caster::picture`).
+///        False when nothing of it is above the ground.
+/// @param footprint  Corners of its box on the ground, in order, in view space.
+/// @param foot    The ground point the picture stands on, in view space.
+/// @param card    The picture from there: screen right and down.
+/// @param bottom  Height of @p foot above the ground.
+/// @param squash  `view_2d::ground_squash()`: how deep the picture shows the
+///                footprint. The caster's ground line runs across the middle of it.
+/// @param uv      Of @p card in @p albedo.
+bool make_picture_shadow_caster(const std::array<vec2, 4>& footprint, vec2 foot, const rect& card, float bottom,
+    float squash, const rect& uv, const void* owner, uint64_t part, ImTextureID albedo, shadow_caster& out);
 
 /// @brief Builds the card of a wall face standing on the ground segment
 ///        @p left to @p right (view space), spanning heights @p bottom to

@@ -26,6 +26,11 @@ namespace bdg::genie {
 ///        placed as one thing (spec/75_buildings/DESIGN.md section 3.1).
 enum class tile_group_kind { Terrain, Stamp, Building };
 
+/// @brief What a building's shadow is the outline of: the picture a view shows
+///        (its box without one), its box, or nothing, for art with a shadow
+///        painted in.
+enum class building_shadow { Picture, Box, None };
+
 /// @brief Type of a tile property (DESIGN 3.4). `Key` values are strings
 ///        naming one of a fixed set (e.g. `collision`'s `None`/`Full`/...).
 enum class tile_property_type { Bool, Int, Float, String, Key, FloatList };
@@ -75,7 +80,7 @@ struct tile_group {
   /// The lowest level's cells, `box[1]` rows from north to south of `box[0]`
   /// characters: `#` stops bodies, `.` does not. Empty = all solid.
   std::vector<std::string> solid;
-  bool box_shadow = true; ///< The box casts a shadow; false for art with one painted in.
+  building_shadow shadow = building_shadow::Picture;
   friend bool operator==(const tile_group&, const tile_group&) = default;
 };
 
@@ -165,8 +170,9 @@ bool validate_tileset(const tileset_definition& def, std::string& error);
 
 namespace baked {
 
-/// @brief Bumped whenever the baked tileset tree changes shape.
-constexpr uint32_t kTilesetFormatVersion = 4; // 4: buildings
+/// @brief Bumped whenever the baked tileset tree changes shape: the toolchains
+///        that write one then bake it again.
+constexpr uint32_t kTilesetFormatVersion = 5; // 5: a building's shadow
 
 /// @brief Encode @p def (already validated) as a baked `.tileset` file.
 std::vector<uint8_t> encode_tileset(const tileset_definition& def);

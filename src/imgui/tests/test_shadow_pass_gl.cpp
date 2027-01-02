@@ -261,6 +261,83 @@ TEST_F(ShadowPassGlTest, ShadowFallsOnAnAngledWallOfAnIsometricView) {
   EXPECT_EQ(mask_at(res, -9, -4.5f - 3), 0);
 }
 
+// ── A building's picture (spec/75_buildings section 4.7) ─────────────────────
+
+namespace {
+
+/// A square of half diagonal 10 seen as a diamond, with a picture 20 wide that
+/// shows the footprint (10 high) and 20 of height over its middle.
+genie::shadow_caster diamond_building(ImTextureID albedo, const void* owner) {
+  genie::shadow_caster c;
+  EXPECT_TRUE(genie::make_picture_shadow_caster({{{0, -10}, {10, 0}, {0, 10}, {-10, 0}}}, {0, 10},
+      {{-10, -25}, {10, 0}}, 0.0f, 0.5f, {{0, 0}, {1, 1}}, owner, 1, albedo, c));
+  return c;
+}
+
+} // namespace
+
+TEST_F(ShadowPassGlTest, ABuildingsPictureStandsOnTheMiddleOfItsFootprint) {
+  int owner = 0;
+  const genie::shadow_caster c = diamond_building(white_, &owner);
+  // The foot is the near corner, drawn 5 below the middle: the lowest fifth of
+  // the picture is in front of it.
+  EXPECT_NEAR(c.z[0], 20, 1e-4f);
+  EXPECT_NEAR(c.z[3], 0, 1e-4f);
+  EXPECT_NEAR(c.v[3], 0.8f, 1e-4f);
+  EXPECT_NEAR(c.over[0], 0, 1e-4f);
+  EXPECT_NEAR(c.over[1], 1, 1e-4f);
+
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(c);
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_GT(mask_at(r, 0, 2), 200);
+  EXPECT_GT(mask_at(r, 8, 18), 200);
+  EXPECT_EQ(mask_at(r, 0, 22), 0);
+  EXPECT_EQ(mask_at(r, 12, 10), 0);
+}
+
+TEST_F(ShadowPassGlTest, ABuildingsPictureTurnsToTheLightInsteadOfFading) {
+  int owner = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(diamond_building(white_, &owner));
+  genie::shadow_light side = sun();
+  side.desc.travel = {1, 0};
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {side}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_GT(mask_at(r, 15, 7), 200);
+  EXPECT_GT(mask_at(r, 15, -7), 200);
+  EXPECT_EQ(mask_at(r, 25, 0), 0);
+  EXPECT_EQ(mask_at(r, -5, 0), 0);
+}
+
+TEST_F(ShadowPassGlTest, ASpriteBesideABuildingIsInItsShadow) {
+  int owner = 0, other = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(diamond_building(white_, &owner));
+  // The sun shines along the ground from the left; the line faces it, from
+  // y -10 to 10. The sprite stands at y 3, halfway along it.
+  genie::shadow_light side = sun();
+  side.desc.travel = genie::vec2{1.0f, 0.2f} / std::sqrt(1.04f);
+  genie::shadow_receiver receiver;
+  receiver.owner = &other;
+  receiver.world = genie::transform2d::from_trs({12, 3}, 0.0f, {1, 1});
+  receiver.local = {{-3, -6}, {3, 0}};
+  receiver.uv_max = {1, 1};
+  receiver.albedo = white_;
+  layer.cells.push_back(receiver);
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {side}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_GT(mask_at(r, 12, 1), 200);
+  // On the other side it stands in the sun.
+  layer.cells[0].world = genie::transform2d::from_trs({-14, 3}, 0.0f, {1, 1});
+  r = genie::render_shadow_pass(*renderer_, {layer}, {side}, params());
+  EXPECT_EQ(mask_at(r, -14, 1), 0);
+}
+
 TEST_F(ShadowPassGlTest, SoftnessBlursTheEdgeAndHardStaysCrisp) {
   int owner = 0;
   genie::shadow_layer layer;

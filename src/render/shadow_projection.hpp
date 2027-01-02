@@ -14,6 +14,7 @@
 #include "src/math/vec2.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace bdg::genie::shadow {
@@ -74,6 +75,61 @@ inline vec2 light_facing_axis(const light_desc& light, vec2 base) {
 inline float parallel_fade(vec2 a, vec2 axis = {1.0f, 0.0f}) {
   return smoothstep(0.05f, 0.4f, std::fabs(a.y * axis.x - a.x * axis.y));
 }
+
+/// @brief The line a building's picture stands on for one light
+///        (spec/75_buildings DESIGN 4.7): across the whole width of a footprint
+///        as the light sees it, halfway between its near and its far edge. It is
+///        bent where a corner of the footprint is, hardly leaves the footprint and
+///        never jumps as the light turns.
+class footprint_line {
+ public:
+  /// @param corners  Of a rectangle on the ground, in any order.
+  /// @param a        Unit direction the shadow travels.
+  footprint_line(std::array<vec2, 4> corners, vec2 a) : a_(a), side_(a.y < 0.0f ? vec2{-a.y, a.x} : vec2{a.y, -a.x}) {
+    std::sort(corners.begin(), corners.end(), [&](vec2 l, vec2 r) { return l.dot(side_) < r.dot(side_); });
+    std::array<float, 4> along{};
+    for (size_t i = 0; i < 4; ++i) {
+      across_[i] = corners[i].dot(side_);
+      along[i] = corners[i].dot(a);
+    }
+    // Halfway between corner @p i and the edge from @p end to @p other.
+    const auto middle = [&](size_t i, size_t end, size_t other) {
+      const float length = across_[other] - across_[end];
+      const float share = std::fabs(length) > 1e-6f ? (across_[i] - across_[end]) / length : 0.0f;
+      return 0.5f * (along[i] + along[end] + (along[other] - along[end]) * share);
+    };
+    along_[1] = middle(1, 0, 2);
+    along_[2] = middle(2, 3, 1);
+    // A light along an edge sees two corners at the end: then it is halfway
+    // too. It bends toward a lone corner slowly, for that is a spike in the
+    // shadow of a wide roof.
+    const float band = std::max(0.5f * (across_[3] - across_[0]), 1e-6f);
+    along_[0] = along_[1] + (along[0] - along_[1]) * std::min((across_[1] - across_[0]) / band, 1.0f);
+    along_[3] = along_[2] + (along[3] - along_[2]) * std::min((across_[3] - across_[2]) / band, 1.0f);
+  }
+
+  /// @brief The line's point at @p share of its width, from the one on the left
+  ///        of the view. Beyond its ends it goes on square to the light.
+  vec2 at(float share) const {
+    const float u = across_[0] + (across_[3] - across_[0]) * share;
+    size_t i = 0;
+    while (i < 2 && u > across_[i + 1])
+      ++i;
+    const float length = across_[i + 1] - across_[i];
+    const float t = length > 1e-6f ? std::clamp((u - across_[i]) / length, 0.0f, 1.0f) : 0.0f;
+    return side_ * u + a_ * (along_[i] + (along_[i + 1] - along_[i]) * t);
+  }
+
+  /// @brief The shares where it bends, 0 <= first <= second <= 1.
+  std::array<float, 2> bends() const {
+    const float width = std::max(across_[3] - across_[0], 1e-6f);
+    return {(across_[1] - across_[0]) / width, (across_[2] - across_[0]) / width};
+  }
+
+ private:
+  vec2 a_, side_;
+  std::array<float, 4> across_{}, along_{};
+};
 
 /// @brief Effective light height for a Point light (at least 1).
 inline float point_height(const light_desc& light) { return std::max(light.height, 1.0f); }

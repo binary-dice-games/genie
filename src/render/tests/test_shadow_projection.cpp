@@ -199,3 +199,38 @@ TEST(ShadowProjection, CardAlongTheYAxisCastsSideways) {
   // Along the card it fades out instead.
   EXPECT_NEAR(sh::project_to_ground(sun({0.0f, 1.0f}, 0.7853982f), {50, 0}, 0.0f, 20.0f, axis).alpha, 0.0f, 1e-3f);
 }
+
+// ── A footprint's line (spec/75_buildings section 4.7) ───────────────────────
+
+TEST(ShadowProjection, AFootprintsLineRunsBetweenTheCornersTheLightSeesOutermost) {
+  // The diamond an isometric view makes of a square.
+  const std::array<vec2, 4> diamond{{{0, -10}, {10, 0}, {0, 10}, {-10, 0}}};
+  for (const float y : {-1.0f, 1.0f}) { // from either side, left stays left
+    const sh::footprint_line line(diamond, {0, y});
+    EXPECT_NEAR(line.at(0).x, -10, 1e-4f);
+    EXPECT_NEAR(line.at(1).x, 10, 1e-4f);
+    for (const float share : {0.0f, 0.3f, 0.5f, 1.0f})
+      EXPECT_NEAR(line.at(share).y, 0, 1e-4f) << share;
+  }
+  // A light from the side sees it from the near to the far corner.
+  const sh::footprint_line side(diamond, {1, 0});
+  EXPECT_NEAR(std::fabs(side.at(0).y - side.at(1).y), 20, 1e-4f);
+}
+
+TEST(ShadowProjection, AFootprintsLineStaysInItAndDoesNotJumpAsTheLightTurns) {
+  const std::array<vec2, 4> box{{{-15, -10}, {15, -10}, {15, 10}, {-15, 10}}};
+  sh::footprint_line before(box, {0, 1});
+  for (float angle = 0.01f; angle < 1.56f; angle += 0.01f) {
+    const vec2 a{std::sin(angle), std::cos(angle)}, across{a.y, -a.x};
+    const sh::footprint_line line(box, a);
+    for (const float share : {0.0f, 0.1f, 0.5f, 0.8f, 1.0f}) {
+      const vec2 p = line.at(share);
+      EXPECT_LT((p - before.at(share)).length(), 2.0f) << angle << " " << share;
+      EXPECT_LT(std::fabs(p.x), 17.0f) << angle << " " << share;
+      EXPECT_LT(std::fabs(p.y), 12.0f) << angle << " " << share;
+    }
+    const float width = 2.0f * (15 * std::fabs(across.x) + 10 * std::fabs(across.y));
+    EXPECT_NEAR((line.at(1) - line.at(0)).dot(across), width, 1e-3f) << angle;
+    before = line;
+  }
+}

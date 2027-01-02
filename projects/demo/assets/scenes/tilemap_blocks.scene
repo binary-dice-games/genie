@@ -141,7 +141,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/cull_volumes.scene"
+                                      "next_scene": "scenes/tilemap_buildings.scene"
                                     }
                                   }
                                 },

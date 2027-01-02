@@ -245,6 +245,10 @@ saying that diamonds do not fit a tilemap), `docs/importing.md`,
 **Tests:** the scene in `tests/test_demo_lighting.cpp` on both backends: the
 character in front of and behind a building, blocks where there is no art.
 
+**Status:** done (`DemoScreenshotTest.BuildingsHide*` on both backends,
+`demo_scene_tilemap_buildings`). The art is rendered from small models by
+`tools/demo_content/sprites/town.py`; the town was laid out through the MCP tools.
+
 ## Step 10: no block stamps
 
 **Goal:** one way to put pre-rendered isometric art on a map. Block stamps (62
@@ -261,10 +265,28 @@ Flat stamps stay.
 **Tests:** the block stamp tests go; a source with `block_depth` fails with its
 message; flat stamps paint as before.
 
+**Status:** done. Done before step 9, so that the documentation describes buildings
+only. The importer refuses `--output tileset` for the isometric view and writes
+only the sprite for the default output.
+
+## Step 11: shadows from the picture
+
+**Goal:** a building's shadow looks like the building. Added after the demo: the
+box's shadow (step 4) is a poor outline for a well or a pointed roof.
+
+**Deliverables:** `"shadow": "Picture"`, the default; `shadow_caster::picture` and
+`shadow::footprint_line`; `"Box"` stays as a choice and where a view has no picture.
+
+**Tests:** the line for every direction of the light, without jumps; the shadow's
+place for a light along and across the view; a sprite beside a building.
+
+**Status:** done.
+
 ## Completion criteria
 
 - Buildings placed in the editor, by script and by MCP look and collide the same.
 - The pixel tests of steps 1, 5 and 8 pass on both backends.
 - A scene laid out without art keeps every placement when art is added.
 - Maps without buildings draw the same pictures at the same cost as before.
-- Linux, wasm and MSVC builds pass; documentation is in step.
+- Linux, wasm and MSVC builds pass; documentation is in step. (Linux: done. The wasm
+  and MSVC builds have not been run on this project's changes yet.)
