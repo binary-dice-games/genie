@@ -16,7 +16,9 @@
 #include "src/server/genie_registry.hpp"
 #include "src/vision/vision_manager.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <memory>
 
@@ -288,6 +290,70 @@ TEST_F(VisionManagerTest, TilemapAnswersSightAsTileProperties) {
   EXPECT_FALSE(ask(1, "illuminated"));
   EXPECT_FALSE(ask(6, "visible"));
   EXPECT_FALSE(ask(6, "explored"));
+}
+
+// A map looks only at the sources that reach a cell; the answer has to be that
+// of the queries, which ask all of them.
+TEST_F(VisionManagerTest, AMapAgreesWithTheQueriesInEveryCell) {
+  auto seer = add<genie::vision_component>(*add_object("Seer", {-60, 10}), "VisionComponent"_key);
+  (*seer)["range"_key] = 90.0f;
+  auto careful = add<genie::vision_component>(*add_object("Careful", {50, -20}), "VisionComponent"_key);
+  (*careful)["range"_key] = 120.0f;
+  (*careful)["requires_light"_key] = true;
+  (*careful)["light_threshold"_key] = 0.3f;
+  add_wall(20);
+  const struct {
+    const char* name;
+    vec2 pos;
+    const char* type;
+    float intensity;
+  } lights[] = {{"Torch", {60, 0}, "Point", 0.9f}, {"Far", {-140, 90}, "Point", 1.5f}, {"Spot", {0, 60}, "Spot", 1.0f},
+      {"Sky", {0, 0}, "Ambient", 0.05f}, {"Sun", {0, 0}, "Directional", 0.1f}};
+  for (const auto& l : lights) {
+    auto light = add<genie::light_component>(*add_object(l.name, l.pos), "LightComponent"_key);
+    (*light)["light_type"_key] = bdg::bison::key_t{l.type};
+    (*light)["range"_key] = 80.0f;
+    (*light)["inner_range"_key] = 20.0f;
+    (*light)["intensity"_key] = l.intensity;
+    (*light)["occlusion"_key] = true;
+  }
+  auto map_object = add_object("Map", {3, 5});
+  auto map = add<genie::vision_map_component>(*map_object, "VisionMapComponent"_key);
+  const auto check = [&] {
+    vision->tick(*sc, 0.1f);
+    const genie::vision_grid grid = genie::vision_map_grid(*map, *map_object);
+    int seen = 0, lit = 0;
+    for (int y = -14; y <= 14; ++y)
+      for (int x = -14; x <= 14; ++x) {
+        const genie::tile_coord c{x, y};
+        const vec2 centre = grid.grid.cell_centre(c);
+        std::vector<vec2> points{centre};
+        for (const vec2& p : grid.grid.cell_polygon(c))
+          points.push_back(centre + (p - centre) * 0.6f);
+        int visible = 0;
+        float level = 0.0f;
+        for (const vec2& p : points) {
+          const vec2 at = grid.to_world.apply(p);
+          visible += vision->can_see(*sc, at) ? 1 : 0;
+          level += std::clamp(vision->light_level(*sc, at), 0.0f, 1.0f);
+        }
+        const genie::vision_cell cell = map->cell(c);
+        // Farther from every source than a map looks.
+        if (cell.empty())
+          level = 0.0f;
+        ASSERT_EQ(cell.visible, std::round(static_cast<float>(visible) / 5.0f * 255.0f)) << x << "," << y;
+        ASSERT_EQ(cell.illuminated, std::round(level / 5.0f * 255.0f)) << x << "," << y;
+        seen += visible > 0 ? 1 : 0;
+        lit += cell.illuminated > 60 ? 1 : 0;
+      }
+    EXPECT_GT(seen, 10);
+    EXPECT_GT(lit, 10);
+  };
+  check();
+  // What is no longer seen or lit is given up again.
+  (*seer)["enabled"_key] = false;
+  (*careful)["range"_key] = 60.0f;
+  check();
 }
 
 // Not an assertion on time: prints what a busy tick costs (PLAN step 4).

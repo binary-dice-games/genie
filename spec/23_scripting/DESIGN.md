@@ -194,7 +194,11 @@ routes them through a per-VM accounting allocator (`pocketpy_alloc.cpp`,
 5.5). It also redirects `clock()`: the watchdog compares `clock()` (process
 CPU time over every thread, and a 32-bit `clock_t` on wasm32 that wraps
 after ~36 minutes) against its deadline, so `clock` becomes
-`genie_pk_clock()`, a monotonic wall clock reset at each VM entry.
+`genie_pk_clock()`, a monotonic wall clock reset at each VM entry. The
+watchdog asks after every bytecode, and in a browser the time costs more than
+the bytecode: the real clock is read every 256th time. So a script goes on for
+up to 255 bytecodes after its time is over, which a limit of seconds, there to
+end endless loops, does not notice.
 
 ### 5.2 Layer 2: VM scrub at creation
 
@@ -618,10 +622,11 @@ The reverse direction matters for "every public capability is a bison field
 or method". `script_manager.call_script(object, slot, method, params)` and
 `get_script_state(object, slot)` are bison methods, so a `genie::client`,
 or the MCP server can
-poke and inspect script state with no Python on their side. The state is a
-snapshot of the instance's public `bool`/`int`/`float`/`str` attributes,
-taken at the end of every tick (so reading it never enters the VM from a
-foreign thread).
+poke and inspect script state with no Python on their side. The state is the
+instance's public `bool`/`int`/`float`/`str` attributes, read when asked for
+under the runtime's lock, so never in the middle of a tick. (Copying them for
+every instance at the end of every tick was the largest script cost of a game
+with many scripts.)
 
 ## 8. `script_manager` (`src/scripting/script_manager.hpp/.cpp`)
 

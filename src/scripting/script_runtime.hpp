@@ -169,8 +169,8 @@ class script_runtime {
   /// @brief How often the active and global scenes were walked for scripts:
   ///        only after their objects or components changed. For tests.
   std::uint64_t scene_walks();
-  /// @brief Public primitive attributes of a slot's instance as of the last
-  ///        tick (DESIGN 7.6), plus `"net"`: the object's NetVars
+  /// @brief Public primitive attributes of a slot's instance, read now
+  ///        (DESIGN 7.6), plus `"net"`: the object's NetVars
   ///        (spec/39_networking section 12.3); null if no such instance.
   bison::dynamic_ptr script_state(std::uint32_t object_id, int32_t slot);
   /**

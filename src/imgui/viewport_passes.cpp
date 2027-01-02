@@ -114,7 +114,7 @@ void fill_post_inputs(const viewport_frame& f, post_frame_inputs& in) {
   in.tone = cam.component ? cam.component->tone_mapper() : post::tonemapper::None;
   in.viewport_width = f.width;
   in.viewport_height = f.height;
-  in.upscale_nearest = cam.component ? cam.component->upscale_nearest() : true;
+  in.upscale_nearest = !f.limited && (!cam.component || cam.component->upscale_nearest());
   const vec2 at = f.view.camera;
   const float zoom = f.view.zoom;
   in.camera = {at.x, at.y, zoom, cam.component ? cam.component->orthographic_size() : 360.0f};

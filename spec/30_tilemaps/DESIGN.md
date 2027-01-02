@@ -340,7 +340,10 @@ render_viewport_deferred()
 Each 16 × 16 chunk is one quad-tree entry (`mesh_cell_ref` with the chunk
 index), its AABB grown by the tileset's largest image overhang (section
 6.5). The renderer culls tiles within a visible chunk against the view
-rect; a chunk wholly inside it skips the per-tile test. Only the visible
+rect; a chunk wholly inside it skips the per-tile test. Blocks and built
+faces are tested against the screen itself (`face_view::screen`): a chunk of
+a level can hold many more than show, and each costs several quads and its
+occlusion. Shadow casters are not culled by it. Only the visible
 chunks are read, each by one index lookup (`chunk_tiles()`), and each tile
 id resolves its image once per pass. An animated tile picks its frame from the session clock
 (`frame = floor(t * frame_rate) mod n`), so every copy animates in step and

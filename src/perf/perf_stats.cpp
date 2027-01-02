@@ -182,7 +182,7 @@ summary summarize(const snapshot& snap, double budget_ms, uint64_t view) {
   }
   std::stable_sort(out.attributions.begin(), out.attributions.end(),
       [](const attribution_summary& a, const attribution_summary& b) { return a.avg_ms > b.avg_ms; });
-  std::array<size_t, 2> kept{};
+  std::array<size_t, kAttributionKindCount> kept{};
   std::erase_if(out.attributions,
       [&](const attribution_summary& a) { return ++kept[static_cast<size_t>(a.kind)] > kTopAttributions; });
   return out;

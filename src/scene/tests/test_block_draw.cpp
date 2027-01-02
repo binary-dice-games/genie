@@ -110,6 +110,53 @@ TEST_F(BlockDraw, SidesAgainstAColoredNeighbourAreLeftOut) {
     }
 }
 
+TEST_F(BlockDraw, BlocksOutsideTheScreenAreLeftOutAndNoneThatShows) {
+  std::vector<tile_coord> chunks;
+  for (int32_t y = -1; y <= 0; ++y)
+    for (int32_t x = -1; x <= 0; ++x)
+      chunks.push_back({x, y});
+  for (int32_t y = -16; y < 16; ++y)
+    for (int32_t x = -16; x < 16; ++x)
+      put({x, y}, (x + y) & 1 ? 2 : 0, x % 3 == 0 ? "wedge" : "cube");
+  for (const genie::view_pitch pitch : {genie::view_pitch::top, genie::view_pitch::side, genie::view_pitch::isometric})
+    for (const float perspective : {0.0f, 0.5f})
+      for (const view_heading heading : {view_heading::north, view_heading::east, view_heading::south, view_heading::west})
+        for (const float lift : {0.0f, 40.0f}) {
+          const bool isometric = pitch == genie::view_pitch::isometric;
+          if (isometric && perspective != 0.0f)
+            continue; // always parallel
+          genie::view_2d view{{40.0f, 10.0f}, 1.0f, {200.0f, 150.0f}, {}, perspective};
+          view.pitch = pitch;
+          view.heading = isometric ? genie::diagonal_heading(heading) : heading;
+          view.horizon = perspective != 0.0f ? 16.0f : 0.0f;
+          view.lift = lift;
+          genie::face_view shows = genie::face_view_of(view);
+          const auto all = genie::visible_walls(*map_, chunks, 0.0, shows);
+          shows.screen = view;
+          const auto kept = genie::visible_walls(*map_, chunks, 0.0, shows);
+          EXPECT_LT(kept.size(), all.size() / 2);
+          const genie::view_2d north = view.facing_north();
+          size_t on_screen = 0;
+          for (const genie::wall_draw& w : all) {
+            bool shown = false;
+            for (const genie::block_quad& q : genie::block_quads(w, view.heading, true))
+              for (size_t i = 0; i < 4; ++i) {
+                const vec2 g = view.turn(q.ground[i]);
+                const vec2 clip = north.to_clip_raised(g, {g.x, g.y - q.heights[i]});
+                shown = shown || (std::abs(clip.x) < 1.0f && std::abs(clip.y) < 1.0f);
+              }
+            if (!shown)
+              continue;
+            ++on_screen;
+            EXPECT_TRUE(std::any_of(kept.begin(), kept.end(), [&](const genie::wall_draw& k) {
+              return k.cell == w.cell && k.at == w.at;
+            })) << "cell " << w.cell.x << ", " << w.cell.y << " pitch " << static_cast<int>(pitch) << " perspective "
+                << perspective << " heading " << static_cast<int>(heading) << " lift " << lift;
+          }
+          EXPECT_GT(on_screen, 5u);
+        }
+}
+
 TEST_F(BlockDraw, FacesTowardHiddenSidesOfTheCellAreSkippedWithoutLosingAny) {
   // Every shape and turn, left and right of the eye.
   int32_t n = 0;

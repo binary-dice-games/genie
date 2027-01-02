@@ -154,13 +154,20 @@ inline float light_level(const std::vector<light>& lights, vec2 p) {
   return level;
 }
 
-/// @brief `classify()` plus the light test of a `requires_light` eye.
-inline verdict judge(const eye& e, vec2 p, const std::vector<light>& lights) {
+/// @brief `classify()` plus the light test of a `requires_light` eye, where
+///        @p level_at is called as `float()` for the light level at @p p when needed.
+template <typename LevelFn>
+verdict judge_with(const eye& e, vec2 p, LevelFn&& level_at) {
   const verdict v = classify(e, p);
-  if (v == verdict::visible && e.requires_light && light_level(lights, p) < e.light_threshold) {
+  if (v == verdict::visible && e.requires_light && level_at() < e.light_threshold) {
     return verdict::dark;
   }
   return v;
+}
+
+/// @brief `judge_with()` for the light level of @p lights.
+inline verdict judge(const eye& e, vec2 p, const std::vector<light>& lights) {
+  return judge_with(e, p, [&] { return light_level(lights, p); });
 }
 
 // ── Line of sight ───────────────────────────────────────────────────────────

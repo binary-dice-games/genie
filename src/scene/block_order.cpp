@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <queue>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -61,7 +62,7 @@ struct sight {
 /// @brief One of the map's own items: where it is in view space.
 struct solid {
   size_t item = 0;
-  std::vector<vec2> foot; ///< (screen column, view depth).
+  std::span<const vec2> foot; ///< (screen column, view depth).
   float left = 0.0f, right = 0.0f;
   float bottom = 0.0f, top = 0.0f; ///< In levels.
   std::tuple<int64_t, float, float, int, float> key;
@@ -70,7 +71,7 @@ struct solid {
 };
 
 /// @brief Depth range of outline @p foot on screen column @p s.
-std::pair<float, float> depth_span(const std::vector<vec2>& foot, float s) {
+std::pair<float, float> depth_span(std::span<const vec2> foot, float s) {
   float lo = 1e30f, hi = -1e30f;
   const auto add = [&](float y) {
     lo = std::min(lo, y);
@@ -173,7 +174,19 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
   const bool diagonal = is_diagonal(grid.heading);
 
   // ── The map's own items, by cell ──────────────────────────────────────────
+  const auto foot_of = [](const volume_item& item) -> const std::vector<vec2>& {
+    return item.shape ? item.shape->foot : whole_cell();
+  };
+  size_t walls = 0, points = 0;
+  for (const volume_item& item : items)
+    if (item.wall) {
+      ++walls;
+      points += foot_of(item).size();
+    }
+  std::vector<vec2> feet; ///< Of all solids, one after the other.
+  feet.reserve(points);
   std::vector<solid> solids;
+  solids.reserve(walls);
   bool boxes = false; ///< Any of several cells: they have no order of their own.
   for (size_t i = 0; i < items.size(); ++i) {
     const volume_item& item = items[i];
@@ -184,11 +197,13 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     const vec2 corner = grid.origin + vec2{static_cast<float>(item.cell.x) * grid.cell.x,
                                           static_cast<float>(item.cell.y) * grid.cell.y};
     float near = -1e30f;
-    for (const vec2 p : item.shape ? item.shape->foot : whole_cell()) {
+    const size_t first_point = feet.size();
+    for (const vec2 p : foot_of(item)) {
       const vec2 q = view.to_view(corner + vec2{p.x * grid.cell.x, p.y * grid.cell.y});
-      s.foot.push_back({view.column(q), q.y});
+      feet.push_back({view.column(q), q.y});
       near = std::max(near, q.y);
     }
+    s.foot = std::span<const vec2>(feet).subspan(first_point);
     s.left = std::min_element(s.foot.begin(), s.foot.end(), [](vec2 a, vec2 b) { return a.x < b.x; })->x;
     s.right = std::max_element(s.foot.begin(), s.foot.end(), [](vec2 a, vec2 b) { return a.x < b.x; })->x;
     const float z = item.z / grid.unit;
@@ -215,7 +230,7 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
       s.key = {std::lround(q.x + q.y), 0.0f, height, part, near};
     else
       s.key = {std::lround(q.y), -std::abs(middle.x - view.camera.x), height, part, near};
-    solids.push_back(std::move(s));
+    solids.push_back(s);
   }
   std::stable_sort(solids.begin(), solids.end(), [](const solid& a, const solid& b) { return a.key < b.key; });
   // Ties between solids follow this order, so with nothing between them it is
@@ -230,14 +245,15 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
 
   // ── Nodes: the solids, then the objects ───────────────────────────────────
   struct node {
-    std::vector<size_t> items; ///< Objects of one group stay together.
+    size_t item = 0;
+    std::vector<size_t> more; ///< The other objects of its group: they stay together.
     float depth = 0.0f;
     size_t last = SIZE_MAX; ///< The last node tied after this one.
     size_t waits = 0;
   };
   std::vector<node> nodes(solids.size());
   for (size_t i = 0; i < solids.size(); ++i) {
-    nodes[i].items = {solids[i].item};
+    nodes[i].item = solids[i].item;
     const auto& c = solids[i].cells;
     nodes[i].depth = view.to_view(grid.origin +
         vec2{static_cast<float>(c[0] + c[2]) * 0.5f * grid.cell.x,
@@ -249,11 +265,11 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     const volume_item* last = i > 0 ? &items[i - 1] : nullptr;
     if (last && !last->wall && last->point.x == items[i].point.x && last->point.y == items[i].point.y &&
         last->z == items[i].z) {
-      nodes.back().items.push_back(i);
+      nodes.back().more.push_back(i);
       continue;
     }
     node n;
-    n.items = {i};
+    n.item = i;
     n.depth = items[i].point.y;
     nodes.push_back(std::move(n));
   }
@@ -275,32 +291,43 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
   // Columns are measured from the camera; the strips from a grid corner.
   const float corner = view.to_view(grid.origin).x - view.camera.x;
   // The strips objects can look into are kept whole, the others only their end.
-  std::unordered_map<int32_t, std::vector<size_t>> by_strip;
+  int32_t first_strip = INT32_MAX, last_strip = INT32_MIN;
+  for (const solid& s : solids) {
+    const auto [lo, hi] = strips(s.left - corner, s.right - corner);
+    first_strip = std::min(first_strip, lo);
+    last_strip = std::max(last_strip, hi);
+  }
+  struct strip_members {
+    size_t end = SIZE_MAX; ///< The last solid.
+    bool looked_into = false;
+    std::vector<size_t> all;
+  };
+  std::vector<strip_members> by_strip(solids.empty() ? 0 : static_cast<size_t>(last_strip - first_strip) + 1);
+  const auto strip_at = [&](int32_t k) {
+    return k < first_strip || k > last_strip ? nullptr : &by_strip[static_cast<size_t>(k - first_strip)];
+  };
   for (size_t n = solids.size(); n < nodes.size(); ++n) {
-    const volume_item& object = items[nodes[n].items[0]];
+    const volume_item& object = items[nodes[n].item];
     const float reach = std::max(object.half_width, 0.1f * grid.cell.x) / view.depth(object.point.y);
     const float x = view.column(object.point) - corner;
     const auto [lo, hi] = strips(x - reach, x + reach);
-    for (int32_t k = lo; k <= hi; ++k)
-      by_strip[k];
+    for (int32_t k = std::max(lo, first_strip); k <= std::min(hi, last_strip); ++k)
+      strip_at(k)->looked_into = true;
   }
-  std::unordered_map<int32_t, size_t> ends;
   std::map<int32_t, std::vector<size_t>> all_by_strip; ///< With boxes: instead of the chains.
   for (size_t i = 0; i < solids.size(); ++i) {
     const auto [lo, hi] = strips(solids[i].left - corner, solids[i].right - corner);
     for (int32_t k = lo; k <= hi; ++k) {
       if (boxes) {
         all_by_strip[k].push_back(i);
-        if (const auto it = by_strip.find(k); it != by_strip.end())
-          it->second.push_back(i);
-        continue;
+      } else {
+        size_t& end = strip_at(k)->end;
+        if (end != SIZE_MAX && nodes[end].last != i)
+          tie(end, i);
+        end = i;
       }
-      const auto [end, first] = ends.try_emplace(k, i);
-      if (!first && nodes[end->second].last != i)
-        tie(end->second, i);
-      end->second = i;
-      if (const auto it = by_strip.find(k); it != by_strip.end())
-        it->second.push_back(i);
+      if (strip_members& members = *strip_at(k); members.looked_into)
+        members.all.push_back(i);
     }
   }
 
@@ -380,13 +407,13 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
     objects.push_back(n);
   std::stable_sort(objects.begin(), objects.end(), [&](size_t a, size_t b) { return nodes[a].depth < nodes[b].depth; });
   for (const size_t n : objects) {
-    const volume_item& object = items[nodes[n].items[0]];
+    const volume_item& object = items[nodes[n].item];
     const float reach = std::max(object.half_width, 0.1f * grid.cell.x) / view.depth(object.point.y);
     const float x = view.column(object.point) - corner;
     const auto [lo, hi] = strips(x - reach, x + reach);
     for (int32_t k = lo; k <= hi; ++k) {
-      if (const auto it = by_strip.find(k); it != by_strip.end())
-        for (const size_t i : it->second) {
+      if (const strip_members* members = strip_at(k))
+        for (const size_t i : members->all) {
           if (std::exchange(met[i], n + 1) == n + 1)
             continue;
           if (const int r = relation(object, solids[i]); r > 0)
@@ -448,7 +475,8 @@ std::vector<size_t> block_draw_order(const std::vector<volume_item>& items, cons
       nodes[i].waits = 0;
       --waiting;
     }
-    order.insert(order.end(), nodes[i].items.begin(), nodes[i].items.end());
+    order.push_back(nodes[i].item);
+    order.insert(order.end(), nodes[i].more.begin(), nodes[i].more.end());
     for (uint32_t k = from[i]; k < from[i + 1]; ++k)
       if (node& n = nodes[after[k]]; n.waits > 0 && --n.waits == 0) {
         --waiting;

@@ -504,7 +504,8 @@ Color*, and a Text `LOADING` with *Font* `fonts/tiny.otf` and *Font Size* 16. Sa
     `Player/Potion` and `Player/Pause`. An instance in `level_ui`, behind the result and the pause; another one in the hero selection,
     with a smaller stick and button, without potion and pause, but with a *Back* button, which so is seen on touch screens only.
   - *Art* in `tools/make_art.py`: `textures/touch/`. The pictures on the buttons are those the game has.
-  - `"platforms"` in `genie.project`: a phone fills its screen, and a touch screen has no cursor.
+  - `"platforms"` in `genie.project`: a phone fills its screen and draws at most 720 pixels of its shorter side
+    (`render.max_resolution`, spec/76_arcade_level_performance), and a touch screen has no cursor.
   - *Hero* stands still while throwing, and can turn (GDD, decision 1).
 - **By hand:** open `level_ui`, *Create > UI > Touch Controls* on it, set each *Action*, drag the images in; *Create Prefab* from it. Start the
   game with `--platform=android --width=874 --height=360`: the mouse is one finger. *File > Build*, then start
@@ -563,6 +564,7 @@ What the engine lacks or gets wrong, found while designing. Suggestions are in t
 | 29 | Sounds of things that are gone at once | A sound is cut off when its object is destroyed; `genie.audio` has music for scripts, but no single sound, neither with a place nor without. No pitch either, so each variant is a file | The same recording: 0.2 of a second were heard of one | closed: `main` brought `genie.audio.play_sound()`; we added `play_sound_at()`, and a pitch for both |
 | 30 | Trying a value of a script while the game runs | A Param changed in a running game (Inspector or MCP `set_fields`) is stored in the component, but the running script keeps the old value; no message, and `docs/scripting.md` does not say so | *Nobody Is Hurt* of a level switched on by `set_fields`: `get_object` showed it on, the knight still died. `script_runtime.cpp` reads the params only when it makes the instance | closed in the engine: the value counts from the next tick, and `on_param_changed(name)` tells the script |
 | 31 | A finger and a gamepad in one party | *UI Touch Controls* hide while a gamepad is the device used last. So as soon as another player presses a button, they are gone for a frame, and the finger on the stick loses its hold: the hero stands until the finger is lifted and put down again | One finger held the stick, then gamepad 1 pressed South: the hero's speed went from 80 to 0 and stayed. Then read `show_touch_controls()` in `src/game_ui/ui_manager_touch.cpp` | closed in the engine: they stay while a local player has the device `touch` |
+| 32 | A sharp picture in a phone's browser | The web player draws the game in CSS pixels and scales it up: 861 x 358 on a screen of 2265 x 945. Cheap, but soft | An emulated phone while measuring level 3, `spec/76_arcade_level_performance` | open |
 | | Docs: a sprite with its own shader is not darkened from behind | It is | Trial | docs corrected |
 
 ## Ideas for the tutorial

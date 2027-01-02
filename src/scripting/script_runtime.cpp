@@ -69,20 +69,6 @@ std::size_t string_bytes(const std::string& s) {
   return s.capacity() > std::string{}.capacity() ? s.capacity() + 1 : 0;
 }
 
-/// Estimated size of @p d and the objects nested in it.
-std::size_t estimate_bytes(const dynamic& d) {
-  std::size_t bytes = sizeof(dynamic);
-  d.forEach([&](key_t, const field& f) {
-    bytes += sizeof(std::pair<const key_t, field>) + kNodeOverhead;
-    if (f.is<std::string>())
-      bytes += string_bytes(f.as<std::string>());
-    else if (f.is<std::vector<float>>())
-      bytes += f.as<std::vector<float>>().capacity() * sizeof(float);
-    else if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
-      bytes += estimate_bytes(*f.as<dynamic_ptr>());
-  });
-  return bytes;
-}
 constexpr const char* kLogComponent = "script";
 /// A class that got stuck in so many objects has an endless loop: all its
 /// instances stop.
@@ -360,7 +346,6 @@ struct script_runtime::impl
     std::vector<coroutine_id> coroutines;
     std::set<std::int64_t> generators;
     std::vector<subscription_id> subscriptions;
-    dynamic_ptr snapshot;
   };
 
   using inst_key = std::tuple<std::uint32_t, std::uint32_t, int32_t>;
@@ -2205,7 +2190,6 @@ struct script_runtime::impl
       deliver_messages();
     apply_destroys();
     apply_loads();
-    update_snapshots();
     if (vm) {
       perf::scope perf_scope(perf::system_id::script_gc);
       vm->step_garbage_collection();
@@ -2584,21 +2568,21 @@ struct script_runtime::impl
     }
   }
 
-  void update_snapshots() {
+  /// @brief The public attributes of @p inst as they are now, or null.
+  dynamic_ptr public_state(const instance_rec& inst) {
+    if (!vm || inst.handle == 0)
+      return nullptr;
     script_vm::entry e(*vm);
-    py_Ref fn = py_getdict(api, py_name("_public_state"));
-    for (auto& [k, inst] : instances) {
-      if (inst->state != inst_state::ok || inst->handle == 0)
-        continue;
-      stack_mark mark;
-      py_Ref self = py_pushtmp();
-      if (!fetch(inst->handle, self) || !py_call(fn, 1, self)) {
-        continue;
-      }
-      field f;
-      if (script_bridge::from_python(py_retval(), f) && f.is<dynamic_ptr>())
-        inst->snapshot = f.as<dynamic_ptr>();
+    stack_mark mark;
+    py_Ref self = py_pushtmp();
+    if (!fetch(inst.handle, self) || !py_call(py_getdict(api, py_name("_public_state")), 1, self)) {
+      e.take_error();
+      return nullptr;
     }
+    field f;
+    if (!script_bridge::from_python(py_retval(), f) || !f.is<dynamic_ptr>())
+      return nullptr;
+    return f.as<dynamic_ptr>();
   }
 
   // ── storage (DESIGN 9.3) ─────────────────────────────────────────────────
@@ -4188,8 +4172,6 @@ void script_runtime::memory_usage(std::vector<perf::memory_item>& out) const {
         string_bytes(inst->error) + inst->coroutines.capacity() * sizeof(coroutine_id) +
         inst->generators.size() * (sizeof(std::int64_t) + kNodeOverhead) +
         inst->subscriptions.capacity() * sizeof(subscription_id);
-    if (inst->snapshot)
-      total.bytes += estimate_bytes(*inst->snapshot);
   }
   for (const auto& [path, total] : scripts)
     add(path, std::to_string(total.instances) + (total.instances == 1 ? " instance" : " instances"), total.bytes);
@@ -4332,9 +4314,9 @@ dynamic_ptr script_runtime::script_state(
   std::lock_guard lock(impl_->mutex);
   for (auto& [k, inst] : impl_->instances) {
     if (inst->object_id == object_id && inst->slot == slot) {
-      if (!inst->snapshot)
+      dynamic_ptr out = impl_->public_state(*inst);
+      if (!out)
         return dynamic_ptr{nullptr};
-      dynamic_ptr out{std::make_shared<dynamic>(inst->snapshot->clone())};
       // The object's NetVars (spec/39_networking section 12.3).
       auto o = impl_->find_object(object_id);
       auto* obj = dynamic_cast<object*>(o.get());

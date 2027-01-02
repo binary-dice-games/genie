@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for genie::script_vm and the PocketPy sandbox
 // (spec/23_scripting/DESIGN.md section 5, PLAN steps 1-2).
+#include "src/scripting/pocketpy_hooks.h"
 #include "src/scripting/script_vm.hpp"
 
 #include <gtest/gtest.h>
@@ -256,6 +257,20 @@ TEST(Sandbox, TheFramesBudgetIsSharedButStopsNothing) {
   EXPECT_TRUE(r.ok) << r.error;
   vm->begin_frame();
   EXPECT_EQ(vm->frame_used_ms(), 0.0);
+}
+
+// A browser takes longer to tell the time than to run a bytecode.
+TEST(Sandbox, TheWatchdogRarelyReadsTheRealClock) {
+  genie_pk_clock_reset();
+  const int64_t first = genie_pk_sampled_ns();
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  EXPECT_EQ(genie_pk_sampled_ns(), first) << "kept for some calls";
+  int64_t later = first;
+  for (int i = 0; i < 256 && later == first; ++i)
+    later = genie_pk_sampled_ns();
+  EXPECT_GE(later - first, 2000000) << "but not for long";
+  genie_pk_clock_reset();
+  EXPECT_LT(genie_pk_clock(), static_cast<clock_t>(CLOCKS_PER_SEC / 10)) << "a reset starts at the time of now";
 }
 
 // What others took must not shorten the time of who runs last.

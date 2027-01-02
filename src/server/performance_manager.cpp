@@ -106,7 +106,7 @@ json performance_manager::report(size_t window, bool in_editor) const {
     layers.push_back({{"name", l.name}, {"total", l.total}, {"visible", l.visible}});
   json attribution = json::array();
   for (const auto& a : s.attributions)
-    attribution.push_back({{"kind", a.kind == perf::attribution_kind::script ? "script" : "post_effect"},
+    attribution.push_back({{"kind", perf::attribution_kind_name(a.kind)},
         {"name", a.name}, {"avg_ms", a.avg_ms}, {"max_ms", a.max_ms}});
   json advice = json::array();
   for (const auto& a : perf::advise(s, performance_thresholds(), config::get_as<bool>("video.vsync", false), in_editor))

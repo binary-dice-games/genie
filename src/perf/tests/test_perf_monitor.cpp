@@ -161,6 +161,37 @@ TEST_F(PerfMonitorTest, AttributionAveragesOverTheWindow) {
   EXPECT_DOUBLE_EQ(s.attributions[0].max_ms, 6.0);
 }
 
+TEST(PerfScopeTest, TheEnginesShareOfScriptsIsAnEntryOfItsOwn) {
+  monitor& m = monitor::instance();
+  m.acquire();
+  m.begin_frame();
+  const auto spend = [&] {
+    for (const uint64_t start = m.now_ns(); m.now_ns() - start < 1'000'000;) {
+    }
+  };
+  {
+    scope all(system_id::scripts);
+    spend();
+    attributed_scope one(system_id::scripts, attribution_kind::script, "enemy.py");
+    spend();
+  }
+  {
+    scope other(system_id::physics);
+    spend();
+  }
+  m.end_frame();
+  const summary s = summarize(m.take_snapshot(1), 16.7);
+  m.release();
+  ASSERT_EQ(s.attributions.size(), 2u);
+  double credited = 0.0;
+  for (const attribution_summary& a : s.attributions) {
+    EXPECT_GE(a.avg_ms, 0.9);
+    EXPECT_EQ(a.name, a.kind == attribution_kind::engine ? "Running scripts" : "enemy.py");
+    credited += a.avg_ms;
+  }
+  EXPECT_NEAR(credited, s.system(system_id::scripts).last, 0.01);
+}
+
 // ── Statistics ───────────────────────────────────────────────────────────────
 
 TEST(PerfStatsTest, NearestRankPercentiles) {

@@ -21,9 +21,9 @@
 #include "src/server/scene_manager.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
-#include <set>
 #include <string>
 
 namespace bdg::genie {
@@ -114,12 +114,16 @@ sight::verdict best_verdict(
   return best;
 }
 
+/// A rectangle of cells, both ends included.
+struct cell_rect {
+  int32_t x0, y0, x1, y1;
+  bool contains(int32_t x, int32_t y) const {
+    return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  }
+};
+
 /// The cells of @p grid covering the circle @p center, @p radius.
-void add_cells_around(
-    const vision_grid& grid,
-    vec2 center,
-    float radius,
-    std::set<std::pair<int32_t, int32_t>>& out) {
+cell_rect cells_around(const vision_grid& grid, vec2 center, float radius) {
   const transform2d to_local = inverse_transform(grid.to_world);
   int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
   for (const vec2 d :
@@ -146,20 +150,63 @@ void add_cells_around(
     y0 = std::max<int32_t>(y0, c.y - half);
     y1 = std::min<int32_t>(y1, c.y + half);
   }
-  for (int32_t y = y0; y <= y1; ++y)
-    for (int32_t x = x0; x <= x1; ++x)
-      out.insert({x, y});
+  return {x0, y0, x1, y1};
 }
 
-/// The centre and inset corners of a cell, in world space.
-std::vector<vec2> cell_points(const vision_grid& grid, tile_coord c) {
+/// The centre (first) and inset corners of a cell, in world space.
+using cell_samples = std::array<vec2, kTileVertices + 1>;
+
+cell_samples cell_points(const vision_grid& grid, tile_coord c) {
   const tile_polygon poly = grid.grid.cell_polygon(c);
   const vec2 centre = grid.grid.cell_centre(c);
-  std::vector<vec2> out{grid.to_world.apply(centre)};
-  for (const vec2& p : poly)
-    out.push_back(grid.to_world.apply(centre + (p - centre) * 0.6f));
+  cell_samples out;
+  out[0] = grid.to_world.apply(centre);
+  for (size_t i = 0; i < poly.size(); ++i)
+    out[i + 1] = grid.to_world.apply(centre + (poly[i] - centre) * 0.6f);
   return out;
 }
+
+/// The eyes and lights that can reach a cell: most maps have many more.
+struct near_sources {
+  std::vector<const sight::eye*> eyes;
+  std::vector<const sight::light*> lights;
+
+  void find(const std::vector<sight::eye>& all_eyes, const std::vector<sight::light>& all_lights,
+      const cell_samples& points, uint32_t channel) {
+    eyes.clear();
+    lights.clear();
+    float radius2 = 0.0f;
+    for (const vec2& p : points) {
+      const vec2 d = p - points[0];
+      radius2 = std::max(radius2, d.x * d.x + d.y * d.y);
+    }
+    const float slack = std::sqrt(radius2) + 0.01f;
+    const auto reaches = [&](vec2 from, float range) {
+      const vec2 d = points[0] - from;
+      const float reach = std::max(range, 0.0f) + slack;
+      return d.x * d.x + d.y * d.y <= reach * reach;
+    };
+    for (const sight::eye& e : all_eyes)
+      if ((e.channel & channel) != 0 && reaches(e.position, e.range))
+        eyes.push_back(&e);
+    for (const sight::light& l : all_lights)
+      if (l.type != sight::light::kind::point || reaches(l.position, l.range))
+        lights.push_back(&l);
+  }
+
+  float light_level(vec2 p) const {
+    float level = 0.0f;
+    for (const sight::light* l : lights)
+      level += sight::contribution(*l, p);
+    return level;
+  }
+
+  bool sees(vec2 p, float level) const {
+    return std::any_of(eyes.begin(), eyes.end(), [&](const sight::eye* e) {
+      return sight::judge_with(*e, p, [&] { return level; }) == sight::verdict::visible;
+    });
+  }
+};
 
 vec2 point_of(const dynamic& p, key_t x, key_t y) {
   return {p.get_as<float>(x, 0.0f), p.get_as<float>(y, 0.0f)};
@@ -576,32 +623,18 @@ void vision_manager::update_maps(scene& sc, const world& w) {
               map->resolved_tileset(*assets_);
           }
           const vision_grid grid = vision_map_grid(comp, obj);
-          std::set<std::pair<int32_t, int32_t>> cells;
-          for (const sight::eye& e : w.eyes)
-            if ((e.channel & comp.channel()) != 0)
-              add_cells_around(grid, e.position, e.range, cells);
-          for (const sight::light& l : w.lights)
-            if (l.type == sight::light::kind::point)
-              add_cells_around(grid, l.position, l.range, cells);
-          // Cells seen or lit last time may no longer be.
-          mem.for_each([&](tile_coord c, const vision_cell& v) {
-            if (v.visible > 0 || v.illuminated > 0)
-              cells.insert({c.x, c.y});
-          });
-          for (const auto& [x, y] : cells) {
-            const tile_coord c{x, y};
-            const std::vector<vec2> points = cell_points(grid, c);
+          near_sources near;
+          const auto update_cell = [&](tile_coord c) {
+            const cell_samples points = cell_points(grid, c);
+            near.find(w.eyes, w.lights, points, comp.channel());
             int seen = 0;
             float level = 0.0f;
-            for (const vec2& p : points) {
-              seen += best_verdict(w.eyes, w.lights, p, comp.channel()) ==
-                      sight::verdict::visible
-                  ? 1
-                  : 0;
-              if (!w.lights.empty())
-                level += std::clamp(
-                    sight::light_level(w.lights, p), 0.0f, 1.0f);
-            }
+            if (!near.eyes.empty() || !near.lights.empty())
+              for (const vec2& p : points) {
+                const float at = near.light_level(p);
+                seen += near.sees(p, at) ? 1 : 0;
+                level += std::clamp(at, 0.0f, 1.0f);
+              }
             const float count = static_cast<float>(points.size());
             const float fraction = static_cast<float>(seen) / count;
             level /= count;
@@ -618,7 +651,33 @@ void vision_manager::update_maps(scene& sc, const world& w) {
                 v.explored = 255;
             }
             mem.set(c, v);
-          }
+          };
+
+          std::vector<cell_rect> areas;
+          for (const sight::eye& e : w.eyes)
+            if ((e.channel & comp.channel()) != 0)
+              areas.push_back(cells_around(grid, e.position, e.range));
+          for (const sight::light& l : w.lights)
+            if (l.type == sight::light::kind::point)
+              areas.push_back(cells_around(grid, l.position, l.range));
+          // The areas overlap: each cell is updated for the first that has it.
+          const auto covered = [&](int32_t x, int32_t y, size_t count) {
+            return std::any_of(areas.begin(), areas.begin() + static_cast<std::ptrdiff_t>(count),
+                [&](const cell_rect& a) { return a.contains(x, y); });
+          };
+          // Cells seen or lit last time may no longer be.
+          std::vector<tile_coord> left;
+          mem.for_each([&](tile_coord c, const vision_cell& v) {
+            if ((v.visible > 0 || v.illuminated > 0) && !covered(c.x, c.y, areas.size()))
+              left.push_back(c);
+          });
+          for (const tile_coord c : left)
+            update_cell(c);
+          for (size_t i = 0; i < areas.size(); ++i)
+            for (int32_t y = areas[i].y0; y <= areas[i].y1; ++y)
+              for (int32_t x = areas[i].x0; x <= areas[i].x1; ++x)
+                if (!covered(x, y, i))
+                  update_cell({x, y});
         });
   });
 }

@@ -27,6 +27,11 @@ constexpr std::int32_t kMagic = 0x67706b61; // "gpka"
 std::atomic<int> g_current_vm{0};
 std::atomic<std::int64_t> g_clock_epoch_ns{0};
 
+/// genie_pk_sampled_ns() reads the real clock every so many calls.
+constexpr unsigned kClockInterval = 256;
+unsigned g_clock_calls = 0;        // guarded by script_vm's VM mutex, like the VMs
+std::int64_t g_clock_sample_ns = 0;
+
 std::int64_t steady_ns() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -130,9 +135,15 @@ int genie_pk_alloc_cap_hit(int index) {
   return g_cap_hit[clamp_vm(index)].load(std::memory_order_relaxed);
 }
 
+int64_t genie_pk_sampled_ns(void) {
+  if (g_clock_calls++ % kClockInterval == 0)
+    g_clock_sample_ns = steady_ns();
+  return g_clock_sample_ns;
+}
+
 clock_t genie_pk_clock(void) {
   std::int64_t elapsed_ns =
-      steady_ns() - g_clock_epoch_ns.load(std::memory_order_relaxed);
+      genie_pk_sampled_ns() - g_clock_epoch_ns.load(std::memory_order_relaxed);
   if (elapsed_ns < 0) {
     elapsed_ns = 0;
   }
@@ -144,6 +155,7 @@ clock_t genie_pk_clock(void) {
 }
 
 void genie_pk_clock_reset(void) {
+  g_clock_calls = 0;
   g_clock_epoch_ns.store(steady_ns(), std::memory_order_relaxed);
 }
 

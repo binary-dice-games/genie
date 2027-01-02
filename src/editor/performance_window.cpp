@@ -622,7 +622,9 @@ void performance_window::fill_sections(const perf::summary& s) {
       line("Lights dropped", value(counter_id::lights_dropped)) + line("Post passes", value(counter_id::post_passes));
 
   for (const auto& a : s.attributions)
-    text[6] += line((a.kind == perf::attribution_kind::script ? "Script " : "Effect ") + a.name,
+    text[6] += line((a.kind == perf::attribution_kind::script ? "Script "
+                            : a.kind == perf::attribution_kind::engine ? "Engine: "
+                                                                       : "Effect ") + a.name,
         number(a.avg_ms) + " ms avg, " + number(a.max_ms) + " ms max");
   for (size_t i = 0; i < perf::kBackgroundCount; ++i)
     text[6] += line(std::string("Background ") + perf::background_name(static_cast<perf::background_id>(i)),

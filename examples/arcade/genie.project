@@ -31,6 +31,9 @@
   },
   "platforms": {
     "mobile": {
+      "render": {
+        "max_resolution": 720
+      },
       "video": {
         "fit": "expand"
       }

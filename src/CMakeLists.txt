@@ -1142,8 +1142,13 @@ if(GENIE_ENABLE_SDL3_GL)
     render/sdl3_cursor.hpp
     render/sdl3_cursor.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
-    ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
   )
+  # The GLES profile wraps it, to spare the context its questions.
+  if(EMSCRIPTEN OR GENIE_SDL3_GL_ES)
+    target_sources(genie_core PRIVATE render/imgui_gles_backend.cpp)
+  else()
+    target_sources(genie_core PRIVATE ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp)
+  endif()
   target_link_libraries(genie_core PRIVATE OpenGL::GL)
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GL_ENABLED)
   # GLES 3.0 profile (spec/20_webassembly/DESIGN.md section 3): always on
@@ -1152,8 +1157,7 @@ if(GENIE_ENABLE_SDL3_GL)
   # against Mesa's GLES driver.
   if(GENIE_SDL3_GL_ES AND NOT EMSCRIPTEN)
     target_compile_definitions(genie_core PUBLIC GENIE_GL_ES=1)
-    set_source_files_properties(${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
-        PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
+    set_source_files_properties(render/imgui_gles_backend.cpp PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
   endif()
 endif()
 

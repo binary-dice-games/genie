@@ -467,7 +467,10 @@ headers/libs (`find_package(OpenGL)`), no shader compiler.
 **GLES 3.0 / WebGL2 profile (`GENIE_GL_ES`).** The same class also runs on
 an OpenGL ES 3.0 context -- always in the browser build (`__EMSCRIPTEN__`,
 spec/20_webassembly/DESIGN.md), and natively with `-DGENIE_SDL3_GL_ES=ON`.
-The profile only changes three things: ES 3.0 context attributes,
+The profile changes four things: `render/imgui_gles_backend.cpp` wraps
+ImGui's GL backend and answers its `glGetIntegerv()`/`glIsEnabled()` questions
+itself (in a browser each waits for the GPU process; genie sets its own state
+before every use, so nothing has to be put back), ES 3.0 context attributes,
 `ImGui_ImplOpenGL3_Init("#version 300 es")`, and every shader passing through
 `gl_gbuffer_shaders::to_gles300()`, which swaps the `#version 330 core` line
 for `#version 300 es` plus default precisions. The sources are kept in the

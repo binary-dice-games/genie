@@ -65,6 +65,10 @@ struct face_view {
   /// The Blocks mode of the editor (spec/71_block_shapes 7): painted walls
   /// come as thin walls with a thickness instead of as tiles.
   bool solid = false;
+  /// The map's view, lifted by its object's height: blocks and faces wholly
+  /// outside the screen are left out (a chunk in view has many). Not set:
+  /// everything in the chunks, as for shadows.
+  std::optional<view_2d> screen{};
 };
 
 /// @brief World AABB of chunk @p chunk of @p map, grown by the map's
