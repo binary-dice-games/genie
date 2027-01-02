@@ -1292,7 +1292,8 @@ class Big(Behaviour):
   auto script = find("scripts/big.py");
   ASSERT_NE(script, items.end());
   EXPECT_EQ(script->detail, "2 instances");
-  EXPECT_GE(script->bytes, 200000u) << "the state published for the Inspector";
+  EXPECT_GT(script->bytes, 0u);
+  EXPECT_LT(script->bytes, 100000u) << "what the objects hold is in the heap, not copied";
   EXPECT_NE(find("Object index"), items.end());
 }
 

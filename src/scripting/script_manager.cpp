@@ -281,8 +281,8 @@ void register_script_manager() {
           },
           attr<DisplayName>("get_script_state"),
           attr<Description>(
-              "Public bool/int/float/str attributes of one slot's script instance, as of the last "
-              "tick, as \"state\".")});
+              "Public bool/int/float/str attributes of one slot's script instance, as they are "
+              "now, as \"state\".")});
   proto->addMethod(
       "param_schema"_rkey,
       method{

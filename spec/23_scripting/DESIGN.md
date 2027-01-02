@@ -622,10 +622,11 @@ The reverse direction matters for "every public capability is a bison field
 or method". `script_manager.call_script(object, slot, method, params)` and
 `get_script_state(object, slot)` are bison methods, so a `genie::client`,
 or the MCP server can
-poke and inspect script state with no Python on their side. The state is a
-snapshot of the instance's public `bool`/`int`/`float`/`str` attributes,
-taken at the end of every tick (so reading it never enters the VM from a
-foreign thread).
+poke and inspect script state with no Python on their side. The state is the
+instance's public `bool`/`int`/`float`/`str` attributes, read when asked for
+under the runtime's lock, so never in the middle of a tick. (Copying them for
+every instance at the end of every tick was the largest script cost of a game
+with many scripts.)
 
 ## 8. `script_manager` (`src/scripting/script_manager.hpp/.cpp`)
 
