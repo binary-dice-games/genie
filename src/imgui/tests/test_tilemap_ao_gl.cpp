@@ -4,6 +4,7 @@
 ///        shaders on a real `sdl3_gl_renderer`: the band darkens the albedo
 ///        toward its edge and leaves the other targets and transparent texels
 ///        alone (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.5).
+///        Also the haze of a layer (spec/25_camera_parallax/DESIGN.md 3.5).
 ///        Skipped when no OpenGL context can be created.
 #include <gtest/gtest.h>
 
@@ -30,11 +31,12 @@ using targets = std::vector<std::vector<uint8_t>>;
 
 /// The three G-buffer targets after a full-target tile of @p albedo_alpha,
 /// darkened along the edges of @p mask at strength 0.5 and radius 0.5.
-targets draw(genie::sdl3_gl_renderer& r, uint8_t albedo_alpha, genie::ao_mask mask) {
+targets draw(genie::sdl3_gl_renderer& r, uint8_t albedo_alpha, genie::ao_mask mask, const genie::color4& haze = {}) {
   const ImTextureID albedo = r.create_solid_texture(200, 100, 200, albedo_alpha);
   const ImTextureID normal = r.create_solid_texture(200, 60, 255, 255);
   genie::viewport::frame_builder frame;
   frame.begin(r.create_gpu_pipeline(genie::viewport::geometry_pipeline_desc()), albedo);
+  frame.set_haze(haze);
   const auto quad = [&](const std::array<genie::vec2, 4>& at, const std::array<float, 4>& alpha, float tint) {
     vertex verts[4];
     for (size_t i = 0; i < 4; ++i)
@@ -98,4 +100,30 @@ TEST(TilemapAoGlTest, BandsDarkenTheAlbedoOnly) {
   for (size_t i = 3; i < plain[0].size(); i += 4)
     ASSERT_NEAR(dark[0][i], plain[0][i], 1);
   EXPECT_EQ(clear_dark, clear_plain);
+}
+
+TEST(LayerHazeGlTest, MixesTheAlbedoTowardsItsColorAndKeepsTheRest) {
+  auto renderer = std::make_unique<genie::sdl3_gl_renderer>("layer haze test", 320, 240, 16);
+  try {
+    renderer->setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  renderer->begin_frame();
+  const targets plain = draw(*renderer, 255, 0);
+  const targets hazy = draw(*renderer, 255, 0, {0.0f, 1.0f, 200.0f / 255.0f, 0.5f});
+  const targets clear_plain = draw(*renderer, 0, 0);
+  const targets clear_hazy = draw(*renderer, 0, 0, {0.0f, 1.0f, 1.0f, 1.0f});
+  renderer->end_frame();
+  renderer->teardown();
+
+  // (200, 100, 200) half way to (0, 255, 200), and still opaque.
+  const size_t middle = (kSize / 2 * kSize + kSize / 2) * 4;
+  EXPECT_NEAR(hazy[0][middle], 100, 2);
+  EXPECT_NEAR(hazy[0][middle + 1], 178, 2);
+  EXPECT_NEAR(hazy[0][middle + 2], 200, 2);
+  EXPECT_EQ(hazy[0][middle + 3], plain[0][middle + 3]);
+  EXPECT_EQ(hazy[1], plain[1]);
+  EXPECT_EQ(hazy[2], plain[2]);
+  EXPECT_EQ(clear_hazy, clear_plain) << "nothing where the image is empty";
 }

@@ -174,7 +174,8 @@ step each axis takes the motion of the one that moved less along the
 velocity (a wall or body of either level stops it). It leaves the ramp on the
 level of the end it walks off; its slice, and so its main world, is the level
 its height is in. `physics.ray_cast`
-takes a level; without one it casts in every level.
+takes a level; without one it casts in the level of its `ignore` object's body,
+and only without that in every level (`spec/11_physics/DESIGN.md`, "Ray casting").
 
 - Floor faces above level 0 collide like floors today, on their level.
 - Wall strips (53 section 3.7) are on their level.

@@ -38,9 +38,11 @@ struct ray_cast_options {
   bison::key_t ignore_object{0U}; ///< Usually the caster itself.
   bool include_triggers = false;  ///< Also hit trigger sensors.
   /// The one world to cast in: a floor-plane scene's level, or a vertical-plane
-  /// scene's depth row (spec/54_tilemap_levels DESIGN 3.4). Every world when
-  /// unset.
+  /// scene's depth row (spec/54_tilemap_levels DESIGN 3.4). When unset, the
+  /// one `ignore_object` is simulated in, as bodies of different worlds never
+  /// touch; without such a body every world.
   std::optional<int32_t> slice;
+  bool all_slices = false; ///< Every world, whatever `slice` and the caster say.
   /// Only shapes on these collision layers, comma-separated; every one when
   /// empty.
   std::string layers;

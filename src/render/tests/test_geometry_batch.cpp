@@ -344,6 +344,21 @@ TEST_F(FrameBuilderTest, FadeScalesAlpha) {
   EXPECT_FLOAT_EQ(frame.last_quad()[3].a, 0.5f);
 }
 
+TEST_F(FrameBuilderTest, HazeIsInTheVerticesAndBreaksNoRun) {
+  add(brick);
+  frame.set_haze({0.0f, 0.2f, 1.0f, 0.6f});
+  add(brick);
+  ASSERT_EQ(frame.main.runs.size(), 1u);
+  EXPECT_EQ(frame.main.vertices[3].haze[3], 0);
+  const uint8_t expected[4] = {0, 51, 255, 153};
+  for (size_t v = 4; v < 8; ++v)
+    for (size_t i = 0; i < 4; ++i)
+      EXPECT_EQ(frame.main.vertices[v].haze[i], expected[i]);
+  start();
+  add(brick);
+  EXPECT_EQ(frame.main.vertices[0].haze[3], 0) << "begin() resets it";
+}
+
 TEST_F(FrameBuilderTest, OverlayQuadsGoApartWithoutAuxData) {
   frame.record_aux(true);
   add(brick);

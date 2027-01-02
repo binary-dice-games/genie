@@ -15,10 +15,9 @@
       {
         "class": "AnimatedSpriteComponent",
         "fields": {
-          "animation": "break",
           "frame_rate": 20.0,
           "image": "textures/movers.atlas#plank",
-          "playing": false
+          "loop": false
         }
       },
       {

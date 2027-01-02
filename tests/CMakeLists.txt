@@ -433,7 +433,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/platformer/resources
       VERBATIM)
   add_dependencies(genie_platformer_assets genie_asset_processor)
-  foreach(game levels hero results touch wide)
+  foreach(game levels hero moves patrol traps results touch wide)
     add_test(NAME example_platformer_${game}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/platformer/tests/play.py $<TARGET_FILE:genie>
             ${CMAKE_SOURCE_DIR}/examples/platformer ${game})

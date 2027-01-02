@@ -1,0 +1,9 @@
+{
+  "toolchain": "prefab",
+  "sources": [
+    {
+      "role": "prefab",
+      "path": "factory-hills.prefab"
+    }
+  ]
+}

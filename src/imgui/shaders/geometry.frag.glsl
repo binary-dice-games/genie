@@ -33,6 +33,7 @@ layout(location = 1) out vec4 out_normal;
 layout(location = 2) out vec4 out_facing;
 
 VARYING(6) flat in uint v_material;
+VARYING(7) flat in vec4 v_haze; // the layer's: mixed in before the light, which dims it too
 
 #include "texture_slots.glsl"
 
@@ -161,7 +162,7 @@ void main() {
     if (alpha < 0.001)
       discard;
     vec3 rgb = (v_color.rgb * a_fill + outline_color.rgb * a_outline * (1.0 - a_fill)) / alpha;
-    out_albedo = vec4(rgb, alpha);
+    out_albedo = vec4(mix(rgb, v_haze.rgb, v_haze.a), alpha);
     out_normal = vec4(0.5, 0.5, v_emissive, alpha);
     out_facing = vec4(0.0, 0.0, 0.0, alpha); // text is lit from every side
     return;
@@ -186,7 +187,7 @@ void main() {
     normal_xy = vec2(normal_xy.x - normal_xy.y, normal_xy.x + normal_xy.y) * 0.70710678;
   normal_xy += 0.5;
 
-  out_albedo = albedo;
+  out_albedo = vec4(mix(albedo.rgb, v_haze.rgb, v_haze.a), albedo.a);
   // Emissive in B, so alpha can carry coverage for the blend; the lighting
   // pass rebuilds normal z.
   out_normal = vec4(normal_xy, v_emissive, albedo.a);

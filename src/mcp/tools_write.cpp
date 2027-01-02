@@ -538,7 +538,7 @@ json set_scene_view(tool_context& tc, const json& a) {
 /// name, order and info have their own arguments or tools.
 const std::vector<std::string> kLayerFields = {
     "visible", "sort_mode", "sort_axis", "camera_distance", "screen_space", "perspective", "backdrop",
-    "after_post_processing"};
+    "after_post_processing", "haze"};
 
 /// The layer @p a names in "layer", refused for a sketch or a locked one.
 std::pair<key_t, layer*> require_editable_layer(const scene_handle& sc, const json& a) {
@@ -862,7 +862,7 @@ void register_write_tools(tool_registry& reg) {
   add("set_layer",
       "Rename, reorder or change a layer. \"index\" is the draw position among the layers, sketches not counted (0 = back). \"fields\": "
       "visible, sort_mode, sort_axis, camera_distance (parallax), screen_space, perspective, backdrop, "
-      "after_post_processing. Locked layers are refused. Describe a layer with set_info.",
+      "after_post_processing, haze ([r, g, b, strength]: the color a far layer fades into). Locked layers are refused. Describe a layer with set_info.",
       {{"scene", kSceneProp}, {"layer", {{"type", "string"}}}, {"name", {{"type", "string"}}},
        {"index", {{"type", "integer"}, {"minimum", 0}}}, {"fields", kFieldsProp}},
       {"layer"}, E, "Set layer", set_layer);

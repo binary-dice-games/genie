@@ -19,7 +19,7 @@
 namespace bdg::genie::viewport {
 
 static_assert(sizeof(geometry_vertex) == 14 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
-static_assert(sizeof(packed_vertex) == 28, "mirrors the vertex layout in the geometry shaders");
+static_assert(sizeof(packed_vertex) == 32, "mirrors the vertex layout in the geometry shaders");
 static_assert(sizeof(aux_vertex) == 16, "mirrors the aux stream layout");
 static_assert(sizeof(geometry_uniforms) == kTextStyles * 2 * 16, "std140: two vec4 arrays");
 
@@ -232,6 +232,7 @@ void frame_builder::begin(
   texture_slots_ = std::min(texture_slots, kTextureSlots);
   clip_.reset();
   fade_ = 1.0f;
+  haze_ = {};
   filter_.reset();
   textures_ = textures;
   sampled_ = {};
@@ -394,8 +395,11 @@ void frame_builder::append_quad(const quad_material& material, const geometry_ve
     }
   }
   ++run.quad_count;
-  for (const geometry_vertex& vert : verts)
+  const uint8_t haze[4] = {unorm8(haze_.r), unorm8(haze_.g), unorm8(haze_.b), unorm8(haze_.a)};
+  for (const geometry_vertex& vert : verts) {
     list.vertices.push_back(pack_vertex(vert, slots));
+    std::ranges::copy(haze, list.vertices.back().haze);
+  }
   if (recording_aux())
     append_aux_quad(aux, verts, list.aux);
 }

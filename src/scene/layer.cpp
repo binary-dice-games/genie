@@ -498,6 +498,13 @@ float layer::camera_distance() const {
   return std::clamp(d, kMinCameraDistance, std::numeric_limits<float>::max());
 }
 
+color4 layer::haze() const {
+  field* f = cached_field(*this, haze_field_, "haze"_key);
+  const color4 c = f ? static_cast<color4>(color4_field_view(*f)) : color4{};
+  return {std::clamp(c.r, 0.0f, 1.0f), std::clamp(c.g, 0.0f, 1.0f), std::clamp(c.b, 0.0f, 1.0f),
+      std::clamp(c.a, 0.0f, 1.0f)};
+}
+
 vec2 layer::sort_axis() const {
   vec2 axis = read_vec2_or(cached_field(*this, sort_axis_field_, "sort_axis"_key), {0.0f, 1.0f});
   const float len = std::sqrt(axis.x * axis.x + axis.y * axis.y);
@@ -649,6 +656,14 @@ void register_layer() {
                             "(a HUD that stays crisp). Always drawn above post-processed layers."),
           attr<Category>("Rendering"), attr<Order>(7)});
   add_texture_filter_field(*proto, "Rendering", 7);
+  proto->addField(
+      "haze"_rkey,
+      field{
+          std::vector<float>{1.0f, 1.0f, 1.0f, 0.0f},
+          attr<DisplayName>("Haze"),
+          attr<Description>("Mixes everything in the layer towards this color; the opacity says how much. With the "
+                            "color of the sky, far layers fade into it like distant hills, and stay opaque."),
+          attr<Category>("Rendering"), attr<Order>(8), attr<ColorField>()});
   proto->addField(
       "sort_mode"_rkey,
       field{

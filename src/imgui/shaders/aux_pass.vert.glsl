@@ -9,8 +9,9 @@ layout(location = 1) in vec2 in_uv;
 layout(location = 2) in vec4 in_color;
 layout(location = 3) in uint in_data0;
 layout(location = 4) in uint in_data1;
-layout(location = 5) in vec3 in_motion; // velocity px (x, y), depth 0..1
-layout(location = 6) in vec4 in_mask;   // mask rgb
+layout(location = 5) in vec4 in_haze; // unused
+layout(location = 6) in vec3 in_motion; // velocity px (x, y), depth 0..1
+layout(location = 7) in vec4 in_mask;   // mask rgb
 
 VARYING(0) out vec3 v_uv_alpha;
 VARYING(1) out vec3 v_motion;

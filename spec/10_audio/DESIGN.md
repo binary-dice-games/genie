@@ -93,6 +93,9 @@ fields: `"play_state"` (`"stopped"`/`"playing"`/`"paused"`) and
 written only by this component's own `play()`/`pause()`/`stop()` bison
 methods or by `audio_manager`'s tick itself when a non-looping sound naturally
 finishes (the one place a plain field write happens outside those methods).
+A `play()` after `"sound_name"` changed replaces a sound that still plays; the
+change alone does not. Effects that should overlap use
+`genie.audio.play_sound()` (`play_ui_sound()`): one sound per call, no position.
 `audio_manager` — not the component — owns the map from a scene object's
 stable `"id"` field to its live `ma_sound`: a live `ma_sound` is mutable,
 time-varying, per-session runtime state, not a re-derivable cache the way
@@ -327,20 +330,35 @@ other registrations already establish.
 
 ## Browser (WebAssembly) build
 
-In the browser build (spec/20_webassembly/DESIGN.md) miniaudio uses its Web
-Audio backend, whose JavaScript side (`window.miniaudio`, `AudioContext`)
-only exists on the browser main thread, while an `audio_manager` is built
-and destroyed on an RMI worker thread. The constructor therefore runs the
-default-backend `ma_engine_init()` on the main thread with
-`emscripten_proxy_sync()` (`run_on_browser_main_thread()` in
-`audio_manager.cpp`; a plain call in native builds), and the destructor
-tears such an engine down there too. The sounds are released before that, on
-the calling thread: releasing a stream waits for miniaudio's loader thread,
-whose file reads are proxied to the main thread, which cannot serve them from
-inside a proxied call (it froze the page when a game with music quit). The browser keeps the `AudioContext`
-suspended until a user gesture; miniaudio resumes it on the first click,
-touch or key press. Mixing runs in a `ScriptProcessorNode` callback on the
-main thread (miniaudio's AudioWorklet mode is not enabled yet).
+In the browser build (spec/20_webassembly/DESIGN.md) the engine has no device
+of its own. `browser_output` (`src/audio/browser_output.hpp`) opens an
+`AudioContext` at the device's own sample rate, and a thread mixes
+(`ma_engine_read_pcm_frames()`) into a ring buffer in the shared wasm memory,
+from which an `AudioWorklet` plays on the browser's audio thread. So a slow
+frame cannot interrupt the sound: miniaudio's own Web Audio device mixes in a
+`ScriptProcessorNode` callback on the page's main thread, which crackled as
+soon as a frame took longer than its 46 ms buffer, as on phones.
+
+- The thread mixes 50 ms ahead. Each time the worklet still runs dry, it mixes
+  25 ms further ahead, up to 200 ms (`output_pacer`).
+- A sound file up to 16 MB is read into memory when it opens. Each file read is
+  proxied to the main thread, and decoding a second of a stream takes many, so
+  slow frames also starved the music at its source.
+- miniaudio's AudioWorklet mode is not used: it needs `ASYNCIFY`, and mixes on
+  the audio thread, which may not wait for a lock.
+- The worklet reads the ring as raw memory; its script in `browser_output.cpp`
+  and `output_ring` change together. A ring is never freed, as the worklet
+  ends in its own time.
+- The context and its node only exist on the browser main thread, while an
+  `audio_manager` is built and destroyed on an RMI worker thread:
+  `run_on_browser_main_thread()` (`src/audio/main_thread.hpp`) proxies these
+  calls. The sounds are released on the calling thread: releasing a stream
+  waits for miniaudio's loader thread, whose file reads are proxied to the main
+  thread, which cannot serve them from inside a proxied call (it froze the page
+  when a game with music quit).
+- The browser keeps the context suspended until a user gesture; each click,
+  touch or key press resumes it, also after the system interrupted it.
+- A browser without worklets gets miniaudio's own device.
 
 miniaudio has no null backend on Emscripten, so where there is no Web
 Audio at all (the wasm unit tests under Node) the engine falls back to the

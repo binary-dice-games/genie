@@ -2,9 +2,10 @@
   "format": 1,
   "importer": "sheet",
   "version": 1,
-  "settings": "f3e432ab92526341",
+  "settings": "83c169c40ad59a69",
   "inputs": [
     {"path":"art/craftpix/4 Enemies/5/Attack.png","hash":"fdc507236371c124"},
+    {"path":"art/craftpix/4 Enemies/5/Fly.png","hash":"faa31ae7130e3fa"},
     {"path":"art/craftpix/4 Enemies/5/Idle.png","hash":"46e2affb94cd97e7"}
   ],
   "outputs": [
@@ -18,6 +19,12 @@
     {"path":"textures/crusher/crusher_color_attack_06.png","hash":"cff554f347fe075a"},
     {"path":"textures/crusher/crusher_color_attack_07.png","hash":"47b1ecdee7d8cb0d"},
     {"path":"textures/crusher/crusher_color_attack_08.png","hash":"b3f00bacfe13d39b"},
+    {"path":"textures/crusher/crusher_color_fly_01.png","hash":"274feae996ab5ac4"},
+    {"path":"textures/crusher/crusher_color_fly_02.png","hash":"91d632d2df9946e6"},
+    {"path":"textures/crusher/crusher_color_fly_03.png","hash":"39e82562dc207f5b"},
+    {"path":"textures/crusher/crusher_color_fly_04.png","hash":"62083c60f6ea4c8b"},
+    {"path":"textures/crusher/crusher_color_fly_05.png","hash":"c917f51fd4b4c834"},
+    {"path":"textures/crusher/crusher_color_fly_06.png","hash":"35d0433c671bfde0"},
     {"path":"textures/crusher/crusher_color_idle_01.png","hash":"5133fed9e48480ee"},
     {"path":"textures/crusher/crusher_color_idle_02.png","hash":"cea25ac848911c0a"},
     {"path":"textures/crusher/crusher_color_idle_03.png","hash":"248343db60063191"},

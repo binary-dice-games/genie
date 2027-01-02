@@ -124,7 +124,8 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 ## Step 10: sound
 
 - **Did:** `tools/make_audio.py` makes 17 sounds and three loops; `sound.py` plays them on the game's events.
-- **Check:** they play without an error in the log. **Nobody has listened to them yet.**
+- **Check:** the user listened on a phone: the effects cracked and got stuck (gaps 29 to 31). Since then the sound of the
+  browser game is recorded and measured: `tests/wasm/audio_test.cjs`.
 
 ## After the gaps 9 to 19 were closed
 
@@ -158,6 +159,37 @@ that is not kept; frames were cut out of the kit's strips by a small script, for
 
 *A phone's screen: the camera stops at the end of the level.*
 
+## Flat again, and what playing on a phone found
+
+![](images/12_meadow.png)
+![](images/12_factory.png)
+
+The user played it on a phone. Seven remarks, and one cause behind three of them.
+
+- **The cause:** what the scripts see and what bodies touch were not the same. Bodies in different depth rows never touch,
+  but a [cast](../../../docs/scripting.md#ray-casting) looked through **every** row. So walkers turned at pillars far
+  behind them until they stood trembling in one place, the first crusher took a far platform for the ground and never
+  fell, and the check for ground below the hero found scenery behind it: in mid-air, touching nothing, it could jump
+  again. That was the "double jump that does not always work". There were about 400 such places in each level.
+  Casts now stay in the row of their caster (gap 26), and the scenery is not solid.
+- **Flat:** tops and sides did not suit the kit, so *Perspective* is 0 and our own tiles are gone. Each slice of scenery
+  is a map of its own in a layer with a *Camera Distance*.
+- **Haze:** the scenery was first see-through, 40 % and 25 % opaque, and the user saw it at once: pillars showed
+  through hills. A layer's new *Haze* (gap 27) mixes it with the color of the wallpaper and keeps it solid.
+- **Filter:** `render.texture_filter` `PixelArt`, in `genie.project`.
+- **Second jump:** there was none. Now there is, with the kit's frames. A press also counts when a frame takes longer than the
+  0.1 seconds it is kept: before, a slow phone could lose it.
+- **Routes:** a *Path Follower* on each walking enemy, see the TDD's section 6.
+- **Crusher:** faster, seen from further, and its blow hurts also when it is already deep in the hero: the contact then
+  points to the side, and only pushed it away.
+- **Plank, coil, spring:** they rest with an empty *Animation*. `playing = False` keeps the frame reached, and the image of
+  the Sprite does not show while an animation is chosen.
+- **Grates:** gap 23.
+- **By hand:** *Layers > +* for `Hills`, `Far` and `Front`, drag them into place, set *Camera Distance*; drag the prefabs in
+  (in Tiled, their layers have `collision` off). Select an enemy and drag the end of its line.
+- **Check:** `tests/play.py` with `moves`, `patrol` and `traps`; the routes of all enemies of both levels watched for 20
+  seconds; the grates walked over both ways.
+
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while designing (1 to 8), building (9 to 19) and closing those (20). Not worked around: the user decides (see
@@ -187,16 +219,15 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
 | 20 | A picture of the map prefabs in the Assets panel | The thumbnail shows two flat colors: a prefab is drawn in an empty scene of its own, which is seen from above and has cells of 32, whatever the project's scenes use. It also logs "cell 16 x 16 does not divide the scene cell 32" | `meadow.prefab.thumbnail.png`, and the log after a build | Approved, done in `42c93ed8` |
 | 21 | The whole screen of a phone | With `video.fit` `expand` a wider screen shows more of the level, but a script could not ask how much: *Follow* stopped the camera too late, and the picture showed what lies past the end of the level | The left end of level 1 on a screen of 874 x 393 | Approved, done: `genie.camera.view_size` |
 | 22 | An ordinary button under a second finger | Only the first finger was the pointer: while the stick was held, the HUD's pause button did nothing | The third finger in `tests/play.py ... touch` | Approved, done: the next finger is the pointer |
-| 23 | A pause that stops the hero at once, also on a slow device | Below 12 frames a second physics runs at most 5 steps a frame but keeps the rest for later, without limit. So it goes on behind the pause menu until it has caught up: the hero walked on for two cells | `tests/play.py ... touch`, five at once to slow them down: 49 of 50 failed at the pause; then read in `src/physics/physics_manager.cpp`, `step_scene` | Approved, done in `4dc21a58` |
-
-## A jump that got lost
-
-- **Found:** the touch test failed about once in four runs: the hero ran, but did not jump.
-- **Why:** `hero.py` counted the time since the press *before* it compared it with *Early Jump* (0.1 s). One frame
-  longer than that, and a fresh press was already too old.
-- **Did:** count after comparing, so every press gets its chance once.
-- **Check:** 50 runs, five at a time so that frames are slow: no jump lost. They showed gap 23 instead.
-- **Learned:** ask first, then add `dt`, in every timer that a button starts.
+| 23 | A hero that walks over planks and grates and jumps past them | A one-way platform also pushed **sideways** with its thin ends, and the seam between a block and a plank in line with it stopped who walked on. The hero stood still in the middle of a walkway, and a jump beside a plank rose 1.3 tiles instead of 4.2 | The user, on a phone; level 2, the walkway at tile 49, height 13 | Approved, done |
+| 24 | Gravity after a pause without it | Setting *Gravity Scale* does not wake a body that fell asleep: the hero that comes back stands 1 unit above the ground until it moves | `hero.py`, `come_back()`; the height read while it stands | Approved, done |
+| 25 | Scenery from Tiled that is only a picture | A layer with `thickness` 0 is "only pictures" in `docs/importing.md`, but its tiles collide. *Collision* has to be turned off in each scene, three times in ten scenes | The imported prefabs | Approved, done: `thickness` 0 is not solid; the layer property `collision` decides otherwise |
+| 26 | A script that looks for ground, walls and edges in a level with depth rows | A cast met every depth row unless it named one with `level`, though the caster's body only touches its own | The user's doubt about the double jump; the old version scanned: 391 places in level 1 and 402 in level 2 where only scenery behind counted as ground | Approved, done: a cast with `ignore` stays in that object's row; `all_levels=True` for every one |
+| 27 | Far scenery that is pale and solid | A *Color* multiplies: it darkens, or makes see-through. Nothing mixes a layer with a color | The first parallax layers of this game; the user's remark | The user's idea, done: *Haze* of a layer, a color with a strength |
+| 28 | A pause that stops the game at once | Physics simulates at most 1/12 second a frame and keeps the rest for later frames, without a limit. After slow frames the game runs too fast until it has caught up, also while it is paused: the hero ran on for up to 1.7 tiles behind the pause panel | `tests/play.py touch` on a busy computer; `physics_manager::step_scene()`, whose comment promises to drop the rest | Approved, done: what is over the limit is dropped |
+| 29 | Sound in the browser | The sound was mixed on the thread that draws: each frame over 46 ms made a hole in it, heard as cracking | 21 holes in 8 seconds with a busy page; `tests/wasm/audio_test.cjs` | Done: a thread mixes, the browser's audio thread plays |
+| 30 | One source for several sounds | `play()` after assigning another sound repeated the old one while that still played | `test_audio_manager.cpp` | Done: it switches |
+| 31 | Effects that overlap | A source plays one sound, so a coin cut off the jump; menu sounds could overlap, but scripts could not use that | `sound.py` | Done: `genie.audio.play_sound()` |
 
 ## After shapes and particle areas (spec/73, spec/74)
 
@@ -207,6 +238,15 @@ What the engine lacks or gets wrong, found while designing (1 to 8), building (9
   scene's origin, and the goals stand at x 1970. The engine has no such limit any more unless *Bounds* is set.
 - **By hand:** select the saw, turn *Playing* on and drag the end of its line.
 - **Check:** `tests/play.py` with every part; both effects and the saw's path looked at in the Scene view.
+
+## A jump that got lost
+
+- **Found:** the touch test failed about once in four runs: the hero ran, but did not jump.
+- **Why:** `hero.py` counted the time since the press *before* it compared it with *Early Jump* (0.1 s). One frame
+  longer than that, and a fresh press was already too old.
+- **Did:** count after comparing, so every press gets its chance once.
+- **Check:** 50 runs, five at a time so that frames are slow: no jump lost. They showed gap 28 instead.
+- **Learned:** ask first, then add `dt`, in every timer that a button starts.
 
 ## A loading screen
 
@@ -219,6 +259,6 @@ Color*, and a Text `Loading` with *Font* `fonts/GenieSpritePx.ttf` and *Font Siz
 
 ## Ideas for the tutorial
 
-- Turn *Perspective* from 0 to 0.4 on a finished level: the best first picture.
+- Change the *Camera Distance* of the layer *Far* while the camera moves: the best first picture.
 - Change one tile in the kit's image and watch every level change.
 - Set the hero's *Gravity Scale* to 20 and 120: why platformers fall faster than stones.

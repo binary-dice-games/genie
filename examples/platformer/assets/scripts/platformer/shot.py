@@ -18,7 +18,8 @@ class Shot(Behaviour):
         p = self.object.pose.position
         x = p.x + self.way * self.speed * dt
         self.time -= dt
-        wall = genie.physics.ray_cast(self.scene, p.x, -p.z, x + self.way * 5, -p.z, layers='Default')
+        wall = genie.physics.ray_cast(self.scene, p.x, -p.z, x + self.way * 5, -p.z, ignore=self.object,
+                                        layers='Default')
         if self.time <= 0 or wall.hit:
             genie.scene.destroy(self.object)
         else:

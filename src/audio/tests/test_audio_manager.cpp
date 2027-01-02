@@ -275,6 +275,44 @@ TEST_F(AudioManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
   EXPECT_EQ(audio->debug_live_source_count(), 0u);
 }
 
+TEST_F(AudioManagerTest, PlayAfterAnotherSoundWasAssignedSwitchesToIt) {
+  const auto first = write_sandboxed_wav("sfx/first.wav", 48000, 480000);
+  const auto second = write_sandboxed_wav("sfx/second.wav", 48000, 480000);
+  ASSERT_TRUE(load_sound(first));
+  ASSERT_TRUE(load_sound(second));
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
+  auto& src = add_audio_source(*obj);
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  src.set_sound_name(first);
+  src.play();
+  audio->tick(*sc);
+  ASSERT_TRUE(wait_until_streaming("stream", "first.wav"));
+
+  src["sound_name"_key] = second; // a plain field write, as scripts may do
+  audio->tick(*sc);
+  EXPECT_TRUE(wait_until_streaming("stream", "first.wav")); // until play()
+  src.play();
+  audio->tick(*sc);
+  EXPECT_TRUE(wait_until_streaming("stream", "second.wav"));
+  EXPECT_EQ(audio->debug_live_source_count(), 1u);
+}
+
+TEST_F(AudioManagerTest, PlaySoundOverlapsItself) {
+  const auto path = write_sandboxed_wav("sfx/shot.wav", 48000, 480000);
+  for (int i = 0; i < 2; ++i) {
+    dynamic params;
+    params["sound_name"_key] = path;
+    audio->call("play_sound"_key, params);
+  }
+  std::vector<genie::perf::memory_item> items;
+  audio->memory_usage(items);
+  EXPECT_EQ(std::count_if(items.begin(), items.end(), [](const auto& i) { return i.name == "shot.wav"; }), 2);
+}
+
 TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoExplicitCleanup) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
   ASSERT_TRUE(load_sound(path));

@@ -511,6 +511,9 @@ add_library(genie_core STATIC
   assets/asset_manager.cpp
   audio/audio_manager.hpp
   audio/audio_manager.cpp
+  audio/browser_output.hpp
+  audio/browser_output.cpp
+  audio/main_thread.hpp
   animation/animation_manager.hpp
   animation/animation_manager.cpp
   animation/animatable.hpp

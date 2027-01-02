@@ -2061,6 +2061,31 @@ TEST_F(RenderViewportDeferredTest, FarLayerGeometryVerticesUseLayerView) {
   sa.stop();
 }
 
+TEST_F(RenderViewportDeferredTest, TheQuadsOfALayerCarryItsHaze) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  deferred_scene_layer(*gs)["haze"_key] = std::vector<float>{1.0f, 0.0f, 0.0f, 0.2f};
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_FALSE(renderer.uploads.empty());
+  const std::vector<std::byte>& bytes = renderer.uploads.front();
+  ASSERT_EQ(bytes.size(), 8 * sizeof(genie::viewport::packed_vertex)); // two quads
+  for (size_t i = 0; i < 8; ++i) {
+    genie::viewport::packed_vertex v;
+    std::memcpy(&v, bytes.data() + i * sizeof(v), sizeof(v));
+    EXPECT_EQ(v.haze[0], 255);
+    EXPECT_EQ(v.haze[1], 0);
+    EXPECT_EQ(v.haze[3], 51);
+  }
+
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, LightOnFarLayerIsProjectedToReferencePlane) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();

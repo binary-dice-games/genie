@@ -6,7 +6,8 @@
       "../../art/craftpix/1 Main Characters/3/Run.png",
       "../../art/craftpix/1 Main Characters/3/Jump.png",
       "../../art/craftpix/1 Main Characters/3/Fall.png",
-      "../../art/craftpix/1 Main Characters/3/Hit.png"
+      "../../art/craftpix/1 Main Characters/3/Hit.png",
+      "../../art/craftpix/1 Main Characters/3/Double_Jump.png"
     ],
     "options": {
       "frame": [
@@ -18,7 +19,8 @@
         "run",
         "jump",
         "fall",
-        "hit"
+        "hit",
+        "roll"
       ],
       "frame_rate": 20,
       "pivot": [

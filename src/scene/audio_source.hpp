@@ -86,9 +86,12 @@ class audio_source : public component {
   /// @brief Set the sound lookup name and invalidate the cached pointer.
   void set_sound_name(const std::string& name);
 
+  /// @brief The sound's lookup name (the `"sound_name"` field).
+  const std::string& sound_name() const;
+
   /// @brief The referenced `sound_asset`, resolving and caching it via
-  ///        @p manager on first access (or after `set_sound_name()` changes
-  ///        the name) -- line-for-line
+  ///        @p manager on first access (or after the `"sound_name"` field
+  ///        changed, however it was written) -- line-for-line
   ///        `text_component::resolved_font()`'s pattern.
   /// @return The resolved asset, or `nullptr` if `"sound_name"` is empty or
   ///         @p manager has no matching entry.
@@ -147,6 +150,7 @@ class audio_source : public component {
 
  private:
   std::shared_ptr<sound_asset> resolved_sound_;
+  std::string resolved_name_; ///< The name `resolved_sound_` was loaded by.
 
   mutable bison::field_cache sound_name_field_;
   mutable bison::field_cache play_state_field_;

@@ -15,10 +15,9 @@
       {
         "class": "AnimatedSpriteComponent",
         "fields": {
-          "animation": "jump",
           "frame_rate": 20.0,
           "image": "textures/traps.atlas#spring",
-          "playing": false
+          "loop": false
         }
       },
       {

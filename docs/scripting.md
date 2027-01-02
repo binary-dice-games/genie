@@ -196,7 +196,7 @@ pose.members()                           # what a reference exposes
 | `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. For an object made by `instantiate()`, that is after its scripts' `on_start`. |
 | `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events); [below](#events-by-channel). |
 | `genie.world(path)` | A `.world` asset: `to_world`, `to_scene`, `convert`, `scene_at`, `neighbour`, `bounds`, `scenes` ([worlds.md](worlds.md)). |
-| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once). |
+| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once; `genie.audio.play_sound('sfx/a.wav')` plays a short sound beside the others, without a position). |
 | `genie.nav.find_path(scene, x0, y0, x1, y1)`, `request_path(...)`, `take_path(ticket)`, `cancel_path(ticket)` | Paths on the baked grid. `find_path` searches now; `request_path` (same arguments) queues the search on the navigation worker thread and returns a ticket, so a long path never stalls a frame; on top-down grids it searches a cached hierarchical graph, so long paths cost about a fifteenth of `find_path`'s once warm. Poll `take_path(ticket)` each tick: `.status` is `'pending'`, `'ready'` (then `.found` and `.points`, handed over once) or `'unknown'`; the `nav_path_ready` event (`ticket`, `found`) also announces each answer. The search sees the grid as it was when requested: replan on `nav_grid_changed`. Example: `projects/demo` `scripts/demos/nav_agents.py`. `genie.nav.bake(scene)` builds the grid now; `bake_async(scene)` builds it on the worker (the scene keeps its old grid, or stays unbaked, until `bake_pending(scene)` is false and `nav_baked` (`scene`) has fired). |
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
@@ -369,8 +369,13 @@ physics shape on the segment: `hit`, `object` (`None` without a hit) and its
 `object_id`, `x`, `y`, `normal_x`, `normal_y`,
 `distance`. Optional keywords: `ignore` (an object, usually the caster),
 `include_triggers`, `level` (the level, or a side-scroller's depth row, to cast
-in; every one by default) and `layers` (a string: only shapes on these
+in), `all_levels` and `layers` (a string: only shapes on these
 [collision layers](#collision-layers), e.g. `'Default, Enemy'`). A shape the ray starts inside is not reported.
+
+Bodies in different levels or depth rows never touch, and a cast follows that: with
+`ignore`, it sees what that object's body could touch, in the same level or row. Without
+`ignore` and `level`, or with `all_levels=True`, it sees every one: the ground a hero in front
+finds may then be scenery far behind.
 
 `genie.physics.circle_cast(scene, from_x, from_y, to_x, to_y, radius)` moves a
 circle instead of a point: the path of a ball. It takes the same keywords and

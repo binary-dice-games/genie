@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "The frog: walks, and shoots its tongue 3 tiles far.",
+  "description": "The frog: walks its route, and shoots its tongue 3 tiles far.",
   "tags": [
     "enemy"
   ],

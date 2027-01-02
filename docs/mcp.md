@@ -95,8 +95,8 @@ actions with their kind, controls and current value, the players and the gamepad
 
 Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
 0 is the back) and sets `visible`, `sort_mode`, `sort_axis`,
-`camera_distance`, `screen_space`, `perspective`, `backdrop` and
-`after_post_processing`, as one undo step. `create_layer {name, index?, fields?, info?}` adds one, in front of the
+`camera_distance`, `screen_space`, `perspective`, `backdrop`,
+`after_post_processing` and `haze`, as one undo step. `create_layer {name, index?, fields?, info?}` adds one, in front of the
 others or at `index`. `delete_layer {layer, with_objects?}` deletes one; a layer
 with objects only when `with_objects` is true, and never the last layer. Layers
 the user locked, and sketch layers, are refused.

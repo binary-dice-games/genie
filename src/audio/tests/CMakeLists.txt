@@ -1,4 +1,5 @@
-genie_add_test(genie_audio_tests test_miniaudio_smoke.cpp test_audio_classes.cpp test_audio_manager.cpp)
+genie_add_test(genie_audio_tests test_miniaudio_smoke.cpp test_audio_classes.cpp test_audio_manager.cpp
+  test_browser_output.cpp)
 
 # test_miniaudio_smoke.cpp includes <miniaudio.h> directly to test the
 # vendored dependency itself, ahead of audio_manager existing to wrap it.

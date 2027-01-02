@@ -163,7 +163,8 @@ class audio_manager : public bison::dynamic {
 
   /**
    * @brief Play @p sound_name once, not spatialized, on the music group's
-   *        sibling (UI clicks, spec/44_game_ui section 6.1). Several may
+   *        sibling (UI clicks, spec/44_game_ui section 6.1, and scripts'
+   *        `genie.audio.play_sound()`). Several may
    *        overlap; finished ones are released by tick(). The sound is loaded
    *        if nothing did yet; one that cannot be played is reported in the
    *        log.
